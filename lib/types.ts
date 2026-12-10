@@ -113,12 +113,19 @@ export interface Slot {
 
 // ---------- 第3層: 空き申請 ----------
 
+export type ClaimUsageType = "genre" | "number" | "legacy";
+
 export interface Claim {
   id: string;
   slot_id: string;
   user_id: string;
+  date?: DateString;
+  room_id?: number;
   start_time: TimeString;
   end_time: TimeString;
+  usage_type?: ClaimUsageType;
+  genre_id?: number | null;
+  number_id?: string | null;
   purpose: string | null;
   created_at: string;
 }
@@ -172,13 +179,19 @@ export interface NotificationRow {
 export interface Attendance {
   id: string;
   user_id: string;
-  /** 公式練の出欠。number_event_id とは排他 */
+  /** 公式練の出欠 */
   slot_id: string | null;
-  /** ナンバー練の出欠。slot_id とは排他 */
+  /** ナンバー練の出欠 */
   number_event_id: string | null;
+  /** スタ練の出欠 (0013) */
+  genre_practice_id?: string | null;
+  /** 空き申請(ジャンル練・ナンバー練)の出欠 (0034) */
+  claim_id?: string | null;
   status: AttendanceStatus;
   /** late=到着予定時刻 / leave_early=退出予定時刻 */
   time_value: TimeString | null;
+  /** 遅刻・欠席・早退の理由 (0024) */
+  reason?: string | null;
   updated_at: string;
 }
 

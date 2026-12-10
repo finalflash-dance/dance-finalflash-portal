@@ -9,6 +9,7 @@
  * すべて 'HH:MM' 文字列のまま扱い Date を経由しない (lib/time.ts と同じ方針)。
  */
 
+import { GENRE_BY_ID, type GenreCode } from "@/lib/constants";
 import {
   CLAIM_STEP_MINUTES,
   fromMinutes,
@@ -17,7 +18,7 @@ import {
   splitRange,
   toMinutes,
 } from "@/lib/time";
-import type { TimeString } from "@/lib/types";
+import type { ClaimUsageType, TimeString } from "@/lib/types";
 
 export interface ClaimInfo {
   id: string;
@@ -25,8 +26,31 @@ export interface ClaimInfo {
   username: string;
   startTime: TimeString;
   endTime: TimeString;
+  usageType?: ClaimUsageType;
+  genreId?: number | null;
+  genreCode?: GenreCode | string | null;
+  numberId?: string | null;
+  numberName?: string | null;
+  /** 非参加ナンバーの空き申請ではナンバー名とメモを伏せる */
+  numberMasked?: boolean;
+  isMine?: boolean;
+  isParticipant?: boolean;
   purpose: string | null;
 }
+
+export interface ClaimGenreOption {
+  id: number;
+  code: GenreCode;
+}
+
+export interface ClaimNumberOption {
+  id: string;
+  name: string;
+}
+
+export type ClaimTargetInput =
+  | { usageType: "genre"; genreId: number | null; numberId?: null }
+  | { usageType: "number"; genreId?: null; numberId: string | null };
 
 export interface TimeRange {
   startTime: TimeString;
@@ -99,11 +123,14 @@ export function stepOptions(
 export type ClaimValidation = { ok: true } | { ok: false; message: string };
 
 /**
- * 申請内容の事前検証 (SPEC §6.1-2「クライアントで即時検証」)
+ * 申請内容の時間帯検証 (SPEC §6.1-2「クライアントで即時検証」)
  *
- * DB 側にも同じ制約がある (RLS ins_claims / 排他制約 / claims_ten_minutes CHECK)。
+ * DB 側にも同じ制約がある (RLS ins_claims / claims_room_time_no_overlap / claims_ten_minutes CHECK)。
  * ここは**その手前で分かりやすい日本語を出すため**のもので、
  * 認可の最終防衛線ではない (SPEC §13.2)。
+ *
+ * `claims` には対象空きコマの申請だけでなく、同日・同部屋の他コマの申請を含めて渡すことで
+ * 部屋×日×時間帯の重なりを申請前に弾ける。
  */
 export function validateClaim(
   slot: TimeRange,
@@ -139,4 +166,82 @@ export function validateClaim(
     };
   }
   return { ok: true };
+}
+
+/**
+ * 用途(自分の1・2・3ジャン / 参加中ナンバー)の事前検証。
+ * DB 側でも RLS (has_genre_now / is_number_member) で同じ制限を強制する。
+ */
+export function validateClaimTarget(
+  target: ClaimTargetInput,
+  myGenres: readonly ClaimGenreOption[],
+  myNumbers: readonly ClaimNumberOption[],
+): ClaimValidation {
+  if (target.usageType === "genre") {
+    if (target.genreId === null) {
+      return { ok: false, message: "ジャンルを選んでください。" };
+    }
+    const allowed = myGenres.some((g) => g.id === target.genreId);
+    if (!allowed) {
+      return {
+        ok: false,
+        message: "自分が所属している1・2・3ジャンから選んでください。",
+      };
+    }
+    return { ok: true };
+  }
+
+  if (myNumbers.length === 0) {
+    return {
+      ok: false,
+      message: "参加中のナンバーがありません。",
+    };
+  }
+  if (!target.numberId) {
+    return { ok: false, message: "ナンバーを選んでください。" };
+  }
+  const joined = myNumbers.some((n) => n.id === target.numberId);
+  if (!joined) {
+    return {
+      ok: false,
+      message: "参加中のナンバーから選んでください。",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * 画面に表示する申請ラベル。
+ * 非参加者のナンバー練はナンバー名を出さず「ナンバー練」に伏せる。
+ */
+export function claimDisplayLabel(
+  claim: Pick<
+    ClaimInfo,
+    | "usageType"
+    | "genreId"
+    | "genreCode"
+    | "numberName"
+    | "numberMasked"
+    | "purpose"
+  >,
+): string {
+  if (claim.usageType === "genre") {
+    const code =
+      claim.genreCode ??
+      (claim.genreId != null ? GENRE_BY_ID.get(claim.genreId)?.code : null);
+    return code ? `${code}練` : "ジャンル練";
+  }
+  if (claim.usageType === "number") {
+    if (claim.numberMasked) return "ナンバー練";
+    return claim.numberName?.trim() || "ナンバー練";
+  }
+  return claim.purpose?.trim() || "空き申請";
+}
+
+/** 非参加者にはナンバー練のメモも見せない */
+export function claimVisibleNote(
+  claim: Pick<ClaimInfo, "usageType" | "numberMasked" | "purpose">,
+): string | null {
+  if (claim.usageType === "number" && claim.numberMasked) return null;
+  return claim.purpose?.trim() || null;
 }

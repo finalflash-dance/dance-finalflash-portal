@@ -11,6 +11,7 @@
 | v1.5 | タブ①に**「今日の練習場所」施錠状況ボード**を追加(room_status新設。○=開錠済/×=施錠中、既定×、誰でも切替可。§6.1.1) |
 | v1.6 | **OB/OGロールを追加**。卒業者はアカウント削除ではなくOBへ移行し、タブ②③(ナンバー・マイカレンダー)のみ利用可能に。縦イベでのナンバー参加を継続できる(§3.6) |
 | v1.7 | **仕様変更2件**。①空き申請の時間粒度を**15分刻み→10分刻み**に変更(§6.1)。UI で丸めるだけでなく`claims`のCHECK制約でDB側でも強制する(クライアントからRLS経由で直接insertする設計のため、UIだけでは回避できてしまう)。②**タブ③のミニカレンダーをドット表示→予定ラベル表示**に変更(§6.0/§6.4)。タブ①②はドットのまま。あわせて`room_status.updated_at`をUPDATE時に更新するトリガを追加(§6.1.1の「3時間以上経過」判定が既定値のままでは機能しないため) |
+| v1.57 | **空き申請の用途制限・部屋×時間帯排他・出欠連携のDB基盤と申請UI刷新**(§5.2 / §6.1 / v1.57)。①個人占有(`個人練`/`自主練`)の新規申請を廃止し、用途を `ジャンル練`(自分の1・2・3ジャン)と `ナンバー練`(参加中のナンバー)のみに限定する(`claims.usage_type / genre_id / number_id / date / room_id`、既存データは `'legacy'` に移行。migration 0034) ②`claims`・`slots` 双方に `(date, room_id, timerange)` のGiST排他制約を張り、同部屋・同日・同時間帯の重複をDB側で防ぐ ③`claim_number_snapshots`(3役のみ閲覧可)に申請時のナンバー名を退避し、ナンバー削除後・非公開時でも3役が履歴を追えるようにする ④`attendances.claim_id` と対応RLS(`sel_att` / `mod_att`)を追加し、申請したジャンル練・ナンバー練への遅刻/欠席/早退連絡の基盤を用意する |
 | v1.56 | **ナンバー・ジャンルショーケース画面の刷新と3役の全ナンバー閲覧**(§5.2 / §6.3 / §6.7.12)。①3役(`admin`)が参加外のナンバー一覧・メンバー・日程・出欠表もそのまま閲覧できるようにする(migration 0033。編集は従来どおり主催のみ。参加外の3役には「3役閲覧モード」を出す) ②`/number-cal` の上部に `ナンバー` / `ジャンル練(スタ練)` の切り替えを置き、ナンバー一覧には人数・主催・次回練習日を出し、3役には `参加中` / `すべて(3役)` の切り替えと検索を足す ③`/numbers/[id]` を `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーで見渡せるようにする |
 | v1.55 | **? のヒントを絵とミニ部品でひと目で分かるようにする**(§6.7.9)。①開いている画面に合わせて最初の分類タブ(`カレンダー`・`出欠・メモ`・`空き申請`・`鍵・連絡`・`ナンバー`・`日程・折衝`・`初期設定`・`言葉`)を選ぶ ②長い文章をやめ、ピクトグラムと画面と同じ色のミニ見本(一覧/時間/部屋・出欠4ボタン・ジャンル練/ナンバー練・錠前と受け渡し・手順バー)で見せる ③その場でツアーや画面を開けるボタンを添える |
 | v1.54 | **割り振りの案で「なぜこのジャンルか」をコマごとに出す**(§6.8.4)。①結果のジャンルごとの枠に1ジャンの人数も添える ②案のコマ割り表でどのコマを押しても比較の窓が開き、9ジャンルの見込み人数(○・△・1ジャン・重なりで減る人数・部屋の広さを掛けた点数)と、効いた決まり(同じ時間の別部屋・1日の上限・連続・広い部屋の確保・同じ部屋での連続)を並べて出す ③「説明をコピー」で折衝がそのまま送れる文をコピーできる |
@@ -534,13 +535,19 @@ create table public.slots (
 );
 create index on public.slots (date, room_id);
 create index on public.slots (published, date);
--- 同一予約枠内でコマの時間が重ならないことをDB側でも保証する。
+-- 同一予約枠内および同部屋・同日内でコマの時間が重ならないことをDB側でも保証する。
 -- コマはクライアントからRLS経由で直接書くため、UIの検証だけでは
 -- 折衝係2人が同じ枠を同時に編集したときに重なりが通ってしまう。
 -- 範囲型は claims と同じ public.timerange を使う (定義は下の claims 節)。
 alter table public.slots
   add constraint slots_no_overlap exclude using gist (
     reservation_id with =,
+    public.timerange(start_time, end_time) with &&
+  );
+alter table public.slots
+  add constraint slots_room_time_no_overlap exclude using gist (
+    date with =,
+    room_id with =,
     public.timerange(start_time, end_time) with &&
   );
 
@@ -586,24 +593,44 @@ create table public.claims (
   id uuid primary key default gen_random_uuid(),
   slot_id uuid not null references public.slots(id) on delete cascade,
   user_id uuid not null references public.profiles(user_id) on delete cascade,
+  date date not null,                       -- slot_id からトリガで自動同期 (0034)
+  room_id smallint not null references public.rooms(id), -- slot_id からトリガで自動同期 (0034)
   start_time time not null,
   end_time time not null,
-  purpose text,                            -- 用途メモ(任意)
+  usage_type text not null check (usage_type in ('genre','number','legacy')), -- (0034)
+  genre_id smallint references public.genres(id),                            -- usage_type='genre' 時必須
+  number_id uuid references public.numbers(id) on delete set null,           -- usage_type='number' 時指定(削除時は null 化)
+  purpose text,                            -- 補足メモ(任意・40字まで)
   created_at timestamptz not null default now(),
   check (start_time < end_time),
-  exclude using gist (
-    slot_id with =,
+  constraint claims_usage_target check (
+    (usage_type = 'genre' and genre_id is not null and number_id is null)
+    or (usage_type = 'number' and genre_id is null)
+    or (usage_type = 'legacy' and genre_id is null and number_id is null)
+  ),
+  -- 同部屋・同日・同時間帯の重複をDB側で禁止 (0034 で slot_id 単位から拡張)
+  constraint claims_room_time_no_overlap exclude using gist (
+    date with =,
+    room_id with =,
     public.timerange(start_time, end_time) with &&
   ),
   -- 申請時間の粒度は10分刻み(§6.1・v1.7で15分から変更)。
-  -- claims はクライアントから RLS 経由で直接 insert する設計のため、
-  -- UI で丸めるだけでは API 直叩きで回避できる。DB でも強制する。
-  -- extract(epoch from time) は0時からの秒数。600秒=10分で割り切れるかを見れば
-  -- 分の粒度と秒がゼロであることを同時に検証できる。
   constraint claims_ten_minutes check (
     extract(epoch from start_time)::int % 600 = 0
     and extract(epoch from end_time)::int % 600 = 0
   )
+);
+-- 新規申請時は usage_type in ('genre','number') のみ許可(既存データは 'legacy' に移行)。
+-- trg_claims_sync_slot / trg_slots_sync_claims で slots(date, room_id) と常に同期する。
+
+-- ナンバー練申請時のナンバー名スナップショット (0034)
+-- ナンバー削除後も 3役が利用履歴で「どのナンバーだったか」を追えるように保持する。
+-- 一般部員・折衝・閲覧には秘匿するため、SELECT RLS は admin(3役) のみに絞る。
+create table public.claim_number_snapshots (
+  claim_id uuid primary key references public.claims(id) on delete cascade,
+  number_id uuid not null,
+  number_name text not null,
+  captured_at timestamptz not null default now()
 );
 
 -- ---------- 第3層: ナンバー ----------
@@ -685,13 +712,18 @@ create table public.attendances (
   user_id uuid not null references public.profiles(user_id) on delete cascade,
   slot_id uuid references public.slots(id) on delete cascade,          -- 公式練の出欠
   number_event_id uuid references public.number_events(id) on delete cascade, -- ナンバー練の出欠
-  status text not null check (status in ('absent','late','leave_early')),
+  genre_practice_id uuid references public.genre_practices(id) on delete cascade, -- スタ練の出欠 (0013)
+  claim_id uuid references public.claims(id) on delete cascade,        -- 空き申請の出欠 (0034)
+  status text not null check (status in ('present','absent','late','leave_early')), -- (0026)
   time_value time,   -- late=到着予定時刻 / leave_early=退出予定時刻
+  reason text check (reason is null or char_length(reason) between 1 and 40), -- (0024)
   updated_at timestamptz not null default now(),
-  check (num_nonnulls(slot_id, number_event_id) = 1),
-  check (status = 'absent' or time_value is not null),
+  constraint attendances_target_exactly_one check (num_nonnulls(slot_id, number_event_id, genre_practice_id, claim_id) = 1),
+  check (status in ('present','absent') or time_value is not null),
   unique (user_id, slot_id),
-  unique (user_id, number_event_id)
+  unique (user_id, number_event_id),
+  unique (user_id, genre_practice_id),
+  unique (user_id, claim_id)
 );
 -- 行が無い人=「出席」扱い(デフォルト行は作らない)
 
@@ -977,6 +1009,19 @@ create policy ins_claims on public.claims for insert to authenticated
   with check (
     user_id = auth.uid()
     and public.app_role() <> 'ob'
+    and public.app_role() is distinct from 'viewer'
+    and usage_type in ('genre', 'number')
+    and (
+      (usage_type = 'genre'
+       and number_id is null
+       and genre_id is not null
+       and public.has_genre_now(genre_id))
+      or
+      (usage_type = 'number'
+       and genre_id is null
+       and number_id is not null
+       and public.is_number_member(number_id, auth.uid()))
+    )
     and exists (select 1 from public.slots s
                 where s.id = slot_id and s.published and s.status = 'open'
                   and s.start_time <= claims.start_time
@@ -987,7 +1032,12 @@ create policy ins_claims on public.claims for insert to authenticated
 create policy del_claims on public.claims for delete to authenticated
   using (user_id = auth.uid());
 
--- attendances: 公式練分は全員閲覧可 / ナンバー練分はメンバーと3役(admin)のみ。書込は本人かつ参加者のみ (0033)
+-- claim_number_snapshots: 3役(admin)のみ閲覧可 (ナンバー削除後も履歴で追えるようにするため・0034)
+create policy sel_claim_number_snapshots on public.claim_number_snapshots
+  for select to authenticated
+  using (public.app_role() = 'admin');
+
+-- attendances: 公式練分は全員閲覧可 / ナンバー練・ナンバー空き申請分はメンバーと3役(admin)のみ / スタ練・ジャンル空き申請分は対象ジャンル所属の現役のみ。書込は本人かつ参加者のみ (0033 / 0034)
 create policy sel_att on public.attendances for select to authenticated
   using (
     slot_id is not null
@@ -995,6 +1045,22 @@ create policy sel_att on public.attendances for select to authenticated
                where e.id = number_event_id
                  and (public.is_number_member(e.number_id, auth.uid())
                       or public.app_role() = 'admin'))
+    or exists (select 1 from public.genre_practices g
+               where g.id = genre_practice_id
+                 and public.app_role() <> 'ob'
+                 and public.has_genre_on_or_now(auth.uid(), g.genre_id, g.date))
+    or exists (select 1 from public.claims c
+               where c.id = claim_id
+                 and (
+                   (c.usage_type = 'genre'
+                    and public.app_role() <> 'ob'
+                    and public.has_genre_on_or_now(auth.uid(), c.genre_id, c.date))
+                   or
+                   (c.usage_type = 'number'
+                    and c.number_id is not null
+                    and (public.is_number_member(c.number_id, auth.uid())
+                         or public.app_role() = 'admin'))
+                 ))
   );
 create policy mod_att on public.attendances for all to authenticated
   using (user_id = auth.uid())
@@ -1004,8 +1070,7 @@ create policy mod_att on public.attendances for all to authenticated
       (slot_id is not null and public.app_role() <> 'ob' and exists (
          select 1 from public.slots s
          where s.id = slot_id and s.published and s.status = 'genre'
-           and (s.genre_id = (select main_genre_id from public.profiles p where p.user_id = auth.uid())
-                or s.genre_id in (select genre_id from public.user_subgenres g where g.user_id = auth.uid()))
+           and public.has_genre_on_or_now(auth.uid(), s.genre_id, s.date)
            and (s.target_generations is null
                 or (select generation from public.profiles p where p.user_id = auth.uid())
                    = any(s.target_generations))))
@@ -1014,6 +1079,27 @@ create policy mod_att on public.attendances for all to authenticated
          select 1 from public.number_events e
          where e.id = number_event_id
            and public.is_number_member(e.number_id, auth.uid())))
+      or
+      (genre_practice_id is not null and public.app_role() <> 'ob' and exists (
+         select 1 from public.genre_practices g
+         where g.id = genre_practice_id
+           and public.has_genre_on_or_now(auth.uid(), g.genre_id, g.date)
+           and (g.target_generations is null
+                or (select generation from public.profiles p where p.user_id = auth.uid())
+                   = any(g.target_generations))))
+      or
+      (claim_id is not null and exists (
+         select 1 from public.claims c
+         where c.id = claim_id
+           and (
+             (c.usage_type = 'genre'
+              and public.app_role() <> 'ob'
+              and public.has_genre_on_or_now(auth.uid(), c.genre_id, c.date))
+             or
+             (c.usage_type = 'number'
+              and c.number_id is not null
+              and public.is_number_member(c.number_id, auth.uid()))
+           )))
     )
   );
 
@@ -1194,12 +1280,16 @@ insert into public.room_aliases (alias, room_id) values
 - ブロックタップで詳細モーダル(時間、部屋、ジャンル/申請者、note、自分の申請なら取消ボタン)。
 - 横スクロール可。時間軸列は sticky 固定。
 
-**空き申請フロー(v1.1: 自由時間帯)**
-1. 空きブロックをタップ → 申請シートを表示。対象部屋の当日タイムバー(9〜22時)を描画し、不可・公式練・申請済は塞がった表示、空き範囲内で開始/終了をドラッグまたはプルダウン選択(**10分刻み**。v1.7で15分から変更)。
-2. 選択範囲は親の空きコマ内に収まり、既存 claims と重ならないことをクライアントで即時検証(視覚的に選べないようにする)。
-3. 確認画面(代表デザイン準拠): 名前(自動)/申請場所/申請日時/申請内容(用途メモ)→「はい/いいえ」→ `claims` insert。
-4. 排他制約(§5.2)により同時申請の重複はDBで必ず片方が失敗する。失敗時は「その時間帯は先に申請が入りました」と表示して最新状態を再取得。
-5. 自分の申請はタブ③と購読icsに自動反映。**取消は本人だけ**(v1.22)。折衝・管理者にも許していたが、他人の申請を取り消せてしまうと報告があった。申請は「その人がその時間に練習する」という本人の意思表示で、**消えたことに本人が気づく手段が無い**。折衝がまとめて無効にしたい場面はコマごと消すときで、そちらは `claims.slot_id` の cascade が面倒を見るため、直接消す権限は要らない。RLS (`del_claims`) と画面の両方で本人だけにする。
+**空き申請フロー(v1.57更新: 用途選択と部屋×時間排他)**
+1. 空きブロックをタップ → 申請シートを表示。対象部屋の当日タイムバー(9〜22時)を描画し、不可・公式練・申請済は塞がった表示、空き範囲内で開始/終了をプルダウン選択(**10分刻み**。v1.7で15分から変更)。
+2. 用途は **「ジャンル練」** と **「ナンバー練」** の2択のみとし、個人占有(個人練・自主練)の申請は廃止する(v1.57)。
+   - **ジャンル練**: 自分が現在所属する **1・2・3ジャン** から対象ジャンルを選ぶ。他ジャンルの申請は画面・DB(`ins_claims`)の両方で禁止する。
+   - **ナンバー練**: 自分が参加中(`number_members`)の **ナンバー** から選ぶ。未参加ナンバーへの申請は画面・DBの両方で禁止する。参加中のナンバーが0件のときは「参加中のナンバーがありません」と案内し `/number-cal` への導線を出す。
+   - メモ欄(`purpose`, 40字まで・任意)は補足用として残すが、ナンバー練の秘密情報が外部へ漏れないようナンバー名は `number_id` で持ち、非参加者の画面では「ナンバー練」に伏せる(メモも非表示)。
+3. 選択範囲は親の空きコマ内に収まり、**同じ部屋・同じ日の既存申請 (`claims`) 全体**と重ならないことをクライアントで即時検証(視覚的に選べないようにする)。
+4. 確認画面(代表デザイン準拠): 申請場所 / 申請日時 / 用途(ジャンル名またはナンバー名) / メモ →「はい/いいえ」→ `claims` insert。
+5. 排他制約(§5.2 `claims_room_time_no_overlap`)により同時申請・同部屋重複はDBで必ず片方が失敗する。失敗時は「その時間帯は先に申請が入りました」と表示して最新状態を再取得。
+6. 自分の申請はタブ③と購読icsに自動反映。**取消は本人だけ**(v1.22)。折衝・管理者にも許していたが、他人の申請を取り消せてしまうと報告があった。申請は「その人がその時間に練習する」という本人の意思表示で、**消えたことに本人が気づく手段が無い**。折衝がまとめて無効にしたい場面はコマごと消すときで、そちらは `claims.slot_id` の cascade が面倒を見るため、直接消す権限は要らない。RLS (`del_claims`) と画面の両方で本人だけにする。
 
 #### 6.1.1 「今日の練習場所」施錠状況ボード(v1.5追加)
 > **v1.50.4: 各画面の下に「これまでの記録」を新しい順に10件ずつ出す**(「さらに10件」で続きを読む)。練習場所は開け閉め(誰がいつ開けた・閉めた)、部室の鍵は受け渡し(誰がいつ受け取った)だけ(v1.51.2)。連絡は「連絡」の窓で見られるので混ぜない。開け閉めは今の状態しか残していなかったので、記録の表 `room_status_logs` を足す(マイグレーション `0031`。0020〜0030 とは独立していて、どれより先に流してもよい。書けるのは自分の今日の報告だけ)。表が無い DB では、開け閉めの記録だけ出さない。取り消した報告は記録から消す。
