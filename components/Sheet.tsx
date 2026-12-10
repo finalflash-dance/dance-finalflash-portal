@@ -17,6 +17,7 @@ export function Sheet({
   children,
   footer,
   layerClassName = "z-50",
+  wide = false,
 }: {
   title: string;
   onClose: () => void;
@@ -25,6 +26,8 @@ export function Sheet({
   footer?: React.ReactNode;
   /** 重なりの順。確認の窓 (ConfirmHost) は他の窓より上に出す */
   layerClassName?: string;
+  /** 表や比べる窓は広くする (PC では最大 2xl) */
+  wide?: boolean;
 }) {
   const titleId = useId();
 
@@ -50,7 +53,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="sheet-in safe-bottom relative z-10 flex max-h-[90dvh] w-full max-w-md flex-col rounded-t-[22px] bg-[var(--background)] sm:rounded-[22px]"
+        className={`sheet-in safe-bottom relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-[22px] bg-[var(--background)] sm:rounded-[22px] ${wide ? "max-w-2xl" : "max-w-md"}`}
       >
         {/* つまみ。下から出る窓であることを形で示す (iOS と同じ) */}
         <span

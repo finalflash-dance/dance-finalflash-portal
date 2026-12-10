@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 
 import { CheckMark } from "@/components/motion/CheckMark";
 import { RollingNumber } from "@/components/motion/RollingNumber";
+import { RulesButton } from "@/components/RulesSheet";
 import { ErrorMessage, GroupHeader, Segmented, groupClass, primaryButtonClass } from "@/components/ui";
 import { GENRE_COLORS, ROOM_BY_ID, type GenreCode } from "@/lib/constants";
 import learned from "@/lib/scheduling/learned.json";
@@ -519,23 +520,28 @@ export function PlanPanel({
   return (
     <div className="space-y-4">
       {showStats ? (
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
-        {round.id ? (
-          <Stat
-            label="締切"
-            sub={formatDateLabel(round.deadline)}
-            value={(() => {
-              const days = daysBetween(todayInTokyo(), round.deadline);
-              return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
-            })()}
-          />
-        ) : (
-          // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
-          <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
-        )}
-        <Stat label="予約したコマ" value={`${total}`} />
-      </div>
+        <>
+          <div className="flex justify-end">
+            <RulesButton />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
+            {round.id ? (
+              <Stat
+                label="締切"
+                sub={formatDateLabel(round.deadline)}
+                value={(() => {
+                  const days = daysBetween(todayInTokyo(), round.deadline);
+                  return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
+                })()}
+              />
+            ) : (
+              // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
+              <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
+            )}
+            <Stat label="予約したコマ" value={`${total}`} />
+          </div>
+        </>
       ) : null}
 
       <section className={`${groupClass} space-y-4 p-4`}>

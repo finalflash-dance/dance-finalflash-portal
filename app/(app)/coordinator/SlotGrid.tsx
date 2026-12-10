@@ -104,7 +104,7 @@ function cellFace(cell: GridCell): {
         text: "○",
         bg: SLOT_OPEN_COLOR.bg,
         fg: SLOT_OPEN_COLOR.fg,
-        title: "空き(個人練に開放)",
+        title: "空き(申請に開放)",
       };
     case "unavailable":
       return {
@@ -878,7 +878,7 @@ function BrushPalette({
           disabled={disabled}
           aria-pressed={brush?.kind === "open"}
           aria-keyshortcuts="0"
-          title="個人練に開放(キー 0)"
+          title="申請に開放(キー 0)"
           onClick={() => onChange(brush?.kind === "open" ? null : { kind: "open" })}
           className={tool(brush?.kind === "open")}
         >
