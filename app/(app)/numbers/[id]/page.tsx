@@ -11,8 +11,8 @@ import { NumberDetailClient } from "./NumberDetailClient";
 /**
  * ナンバー詳細: 日程一覧 + メンバー管理 (SPEC.md §6.3 / §7)
  *
- * **非メンバーは 404。** ここでは権限を判定しておらず、RLS の `sel_numbers`
- * (= is_number_member) が非メンバーに対して 0 件を返すので、
+ * **非メンバー(3役・admin を除く)は 404。** ここでは権限を判定しておらず、RLS の `sel_numbers`
+ * (= is_number_member or admin) が閲覧権のない人に 0 件を返すので、
  * 「取れなかった = 見せてはいけない」として notFound() に落としている。
  * 存在の有無すら漏らさないための形 (SPEC §7)。
  *
@@ -94,6 +94,7 @@ export default async function NumberDetailPage({
             a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
         )}
       currentUserId={profile.user_id}
+      isAdmin={profile.role === "admin"}
     />
   );
 }

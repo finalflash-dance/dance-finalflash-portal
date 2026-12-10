@@ -10,21 +10,17 @@ import {
 } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { hasSchemaV2 } from "@/lib/schema";
+import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeTime, todayInTokyo } from "@/lib/time";
 
 import { NumberCalendarClient } from "./NumberCalendarClient";
 
 /**
- * タブ② ナンバー (SPEC.md §6.3 / §6.3.1)
+ * タブ② ナンバー (SPEC.md §6.3 / §6.3.1 / v1.56)
  *
- * 所属ナンバーの一覧・新規作成と、自分のジャンル (1/2/3ジャン) のスタ練の設定 (v1.33)。
- *
- * **カレンダーは持たない** (v1.23)。予定を見る場所はマイカレンダーに
- * 一本化した。ここは予定を作る側の画面。
- *
- * 絞り込みはクエリに書いていない。RLS の `sel_numbers` (= is_number_member) と
- * `sel_gpractice` がそのまま効いている。
+ * 所属ナンバーの一覧・新規作成と、自分のジャンル (1/2/3ジャン) のスタ練の設定。
+ * 3役(`admin`)には参加外のナンバーも含めた全件を閲覧専用で返す(RLS `sel_numbers` / 0033)。
  */
 export default async function NumberTabPage() {
   if (!hasSupabaseEnv()) {
@@ -37,13 +33,10 @@ export default async function NumberTabPage() {
   }
 
   const today = todayInTokyo();
-  // スタ練を設定できるのは現役だけ。OB に加えて閲覧のみ (v1.30) も外す —
-  // このタブは「予定を作る側」の画面で、見るだけの人に出す欄が無い
   const isOb = !isActiveMember(profile.role);
+  const isAdmin = profile.role === "admin";
   const supabase = await createClient();
 
-  // スタ練を立てられるジャンル。1ジャンと今の2/3ジャン (§6.3.1 / v1.33)
-  // 2/3ジャンで立てられるのは DB の 0024 から (v1.49)。済んでいない DB では1ジャンだけ (前のやり方)
   const { data: subgenreRows } = isOb || !(await hasSchemaV2())
     ? { data: [] }
     : await supabase
@@ -58,13 +51,22 @@ export default async function NumberTabPage() {
         ...((subgenreRows ?? []) as { genre_id: number }[]).map((row) => row.genre_id),
       ].filter((id, index, all) => all.indexOf(id) === index);
 
-  const [numbersResult, practicesResult, generationsResult] = await Promise.all([
-    supabase
+  async function loadNumbers() {
+    const full = await supabase
       .from("numbers")
-      .select("id, name, owner_id, number_members(user_id)")
-      .order("created_at"),
-    // スタ練は自分のジャンルぶんだけ。**過去は出さない** —
-    // ここは設定するための画面で、済んだ予定を並べても操作の対象にならない
+      .select(
+        "id, name, owner_id, owner:profiles!numbers_owner_id_fkey(username), number_members(user_id), number_events(date, start_time)",
+      )
+      .order("created_at");
+    if (!full.error || !isMissingRelation(full.error)) return full;
+    return supabase
+      .from("numbers")
+      .select("id, name, owner_id, number_members(user_id), number_events(date, start_time)")
+      .order("created_at");
+  }
+
+  const [numbersResult, practicesResult, generationsResult] = await Promise.all([
+    loadNumbers(),
     isOb
       ? Promise.resolve({ data: [], error: null })
       : supabase
@@ -75,8 +77,6 @@ export default async function NumberTabPage() {
           .in("genre_id", studioGenreIds)
           .gte("date", today)
           .order("date"),
-    // 対象期の候補。現役に実在する期だけを出す (§6.3.1 / v1.25)。
-    // 折衝のコマ割りエディタと同じ考え方で、居ない期を選ばせても意味が無い
     isOb
       ? Promise.resolve({ data: [], error: null })
       : supabase
@@ -98,14 +98,26 @@ export default async function NumberTabPage() {
       id: string;
       name: string;
       owner_id: string;
+      owner?: { username: string } | null;
       number_members: { user_id: string }[] | null;
+      number_events?: { date: string; start_time: string }[] | null;
     }[]
-  ).map((row) => ({
-    id: row.id,
-    name: row.name,
-    isOwner: row.owner_id === profile.user_id,
-    memberCount: (row.number_members ?? []).length,
-  }));
+  ).map((row) => {
+    const members = row.number_members ?? [];
+    const upcoming = (row.number_events ?? [])
+      .filter((e) => e.date >= today)
+      .map((e) => ({ date: e.date, startTime: normalizeTime(e.start_time) }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+    return {
+      id: row.id,
+      name: row.name,
+      isOwner: row.owner_id === profile.user_id,
+      isMember: members.some((m) => m.user_id === profile.user_id),
+      ownerName: row.owner?.username ?? null,
+      memberCount: members.length,
+      nextEvent: upcoming[0] ?? null,
+    };
+  });
 
   const practiceRows = (
     (practicesResult.data ?? []) as unknown as {
@@ -160,6 +172,7 @@ export default async function NumberTabPage() {
             .map((row) => row.practice),
         }))}
         generations={generations}
+        isAdmin={isAdmin}
       />
     </main>
   );

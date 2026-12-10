@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { AttendanceSheet } from "@/components/AttendanceSheet";
 import {
   ErrorMessage,
-  Segmented,
   buttonClass,
   destructiveButtonClass,
   inputClass,
@@ -33,17 +32,16 @@ import {
 import { AttendanceTable } from "./AttendanceTable";
 
 /**
- * ナンバー詳細 (SPEC.md §6.3)
+ * ナンバー詳細 (SPEC.md §6.3 / §6.7.12 / v1.56)
  *
+ * - ① メンバー → ② 練習予定 → ③ 出欠表 の3段階で状況を見渡せる
  * - 日程: メンバーは閲覧のみ。owner は追加/編集/削除
  * - メンバー: owner は名簿から追加/削除。メンバーは自分の脱退のみ
+ * - 参加外の 3役(admin) は閲覧専用(「3役閲覧モード(参加外)」)
  *
  * 書き込みはすべて RLS 経由。`mod_nevents` と `ins_nmembers` が owner を、
  * `del_nmembers` が「owner または本人」を許可しているので、
  * 画面のボタンを隠すのは補助でしかない (SPEC §13.2)。
- *
- * メンバー追加のお知らせは DB のトリガ (trg_notify_number_added) が出す。
- * ここで notifications を触ってはいけない (二重に届く)。
  */
 
 interface NumberInfo {
@@ -74,55 +72,120 @@ export function NumberDetailClient({
   members,
   events,
   currentUserId,
+  isAdmin = false,
 }: {
   number: NumberInfo;
   members: Member[];
   events: NumberEvent[];
   currentUserId: string;
+  isAdmin?: boolean;
 }) {
-  const [tab, setTab] = useState<"events" | "table" | "members">("events");
-  const [error, setError] = useState<string | null>(null);
   const canWrite = useCanWrite();
+  const isMember = members.some((m) => m.userId === currentUserId);
   // 主催でも、閲覧のみ (v1.30) になったら編集の操作は出さない。
-  // 引退前に作ったナンバーの主催のまま残っていることがある
   const isOwner = number.ownerId === currentUserId && canWrite;
+  const adminReadOnly = isAdmin && !isMember && !isOwner;
+
+  const [tab, setTab] = useState<"members" | "events" | "table">(
+    isOwner && members.length <= 1 && events.length === 0 ? "members" : "events",
+  );
+  const [error, setError] = useState<string | null>(null);
   const color = numberColor(number.id);
+  const today = todayInTokyo();
+  const upcomingCount = events.filter((e) => e.date >= today).length;
+
+  const steps: {
+    id: "members" | "events" | "table";
+    label: string;
+    status: string;
+    done: boolean;
+  }[] = [
+    {
+      id: "members",
+      label: "メンバー",
+      status: `${members.length}人`,
+      done: members.length > 1,
+    },
+    {
+      id: "events",
+      label: "練習予定",
+      status: `今後${upcomingCount}件`,
+      done: upcomingCount > 0,
+    },
+    {
+      id: "table",
+      label: "出欠表",
+      status: events.length > 0 ? "集計あり" : "—",
+      done: events.length > 0 && members.length > 1,
+    },
+  ];
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
-      <div className="flex items-center gap-2">
-      </div>
-
       <div className="flex items-center gap-3">
         <span
           aria-hidden
           className="h-3.5 w-3.5 shrink-0 rounded-full"
           style={{ backgroundColor: color.bg }}
         />
-        <div className="min-w-0">
-          <h1 className="truncate text-[28px] font-bold leading-tight">{number.name}</h1>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-[28px] font-bold leading-tight">{number.name}</h1>
+            {adminReadOnly ? (
+              <span className="rounded-full bg-[var(--fill)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
+                3役閲覧モード(参加外)
+              </span>
+            ) : null}
+          </div>
           <p className="text-[14px] text-[var(--muted)]">
             メンバー{members.length}人{isOwner ? "・あなたが主催" : ""}
           </p>
         </div>
       </div>
 
-      {/* 切り替えはほかの画面と同じ Segmented (v1.50) */}
-      <Segmented
-        label="表示"
-        size="large"
-        value={tab}
-        options={[
-          { value: "events", label: "日程" },
-          // 全部の日程とメンバーごとの出欠 (コレオ・主催向け。v1.35)
-          { value: "table", label: "出欠表" },
-          { value: "members", label: "メンバー" },
-        ]}
-        onChange={(next) => {
-          setError(null);
-          setTab(next);
-        }}
-      />
+      <nav aria-label="ナンバーの手順">
+        <ol className="grid grid-cols-3 gap-1.5">
+          {steps.map((s, index) => {
+            const on = tab === s.id;
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  aria-current={on ? "step" : undefined}
+                  onClick={() => {
+                    setError(null);
+                    setTab(s.id);
+                  }}
+                  className={`w-full rounded-2xl px-2.5 py-2 text-left transition-[background-color,box-shadow] ${
+                    on
+                      ? "bg-[var(--background)] shadow-[0_0_0_2px_var(--tint)]"
+                      : "bg-[var(--cell)] active:opacity-70"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
+                    <span
+                      aria-hidden
+                      className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                        s.done
+                          ? "bg-[var(--status-present-solid)] text-white"
+                          : on
+                            ? "bg-[var(--tint-solid)] text-white"
+                            : "bg-[var(--fill)] text-[var(--muted)]"
+                      }`}
+                    >
+                      {s.done ? "✓" : index + 1}
+                    </span>
+                    <span className="truncate">{s.label}</span>
+                  </span>
+                  <span className="mt-0.5 block truncate text-[12px] text-[var(--muted)] tabular-nums">
+                    {s.status}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
       <ErrorMessage>{error}</ErrorMessage>
 
@@ -132,6 +195,7 @@ export function NumberDetailClient({
           numberName={number.name}
           events={events}
           isOwner={isOwner}
+          readOnly={adminReadOnly}
           currentUserId={currentUserId}
           onError={setError}
         />
@@ -254,6 +318,7 @@ function EventsTab({
   numberName,
   events,
   isOwner,
+  readOnly,
   currentUserId,
   onError,
 }: {
@@ -262,6 +327,7 @@ function EventsTab({
   numberName: string;
   events: NumberEvent[];
   isOwner: boolean;
+  readOnly: boolean;
   currentUserId: string;
   onError: (message: string | null) => void;
 }) {
@@ -310,7 +376,7 @@ function EventsTab({
         >
           日程を追加する
         </button>
-      ) : (
+      ) : readOnly ? null : (
         <p className="text-[13px] text-[var(--muted)]">
           日程を変えられるのは主催だけです。
         </p>

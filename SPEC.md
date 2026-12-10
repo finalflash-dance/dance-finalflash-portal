@@ -11,6 +11,7 @@
 | v1.5 | タブ①に**「今日の練習場所」施錠状況ボード**を追加(room_status新設。○=開錠済/×=施錠中、既定×、誰でも切替可。§6.1.1) |
 | v1.6 | **OB/OGロールを追加**。卒業者はアカウント削除ではなくOBへ移行し、タブ②③(ナンバー・マイカレンダー)のみ利用可能に。縦イベでのナンバー参加を継続できる(§3.6) |
 | v1.7 | **仕様変更2件**。①空き申請の時間粒度を**15分刻み→10分刻み**に変更(§6.1)。UI で丸めるだけでなく`claims`のCHECK制約でDB側でも強制する(クライアントからRLS経由で直接insertする設計のため、UIだけでは回避できてしまう)。②**タブ③のミニカレンダーをドット表示→予定ラベル表示**に変更(§6.0/§6.4)。タブ①②はドットのまま。あわせて`room_status.updated_at`をUPDATE時に更新するトリガを追加(§6.1.1の「3時間以上経過」判定が既定値のままでは機能しないため) |
+| v1.56 | **ナンバー・ジャンルショーケース画面の刷新と3役の全ナンバー閲覧**(§5.2 / §6.3 / §6.7.12)。①3役(`admin`)が参加外のナンバー一覧・メンバー・日程・出欠表もそのまま閲覧できるようにする(migration 0033。編集は従来どおり主催のみ。参加外の3役には「3役閲覧モード」を出す) ②`/number-cal` の上部に `ナンバー` / `ジャンル練(スタ練)` の切り替えを置き、ナンバー一覧には人数・主催・次回練習日を出し、3役には `参加中` / `すべて(3役)` の切り替えと検索を足す ③`/numbers/[id]` を `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーで見渡せるようにする |
 | v1.55 | **? のヒントを絵とミニ部品でひと目で分かるようにする**(§6.7.9)。①開いている画面に合わせて最初の分類タブ(`カレンダー`・`出欠・メモ`・`空き申請`・`鍵・連絡`・`ナンバー`・`日程・折衝`・`初期設定`・`言葉`)を選ぶ ②長い文章をやめ、ピクトグラムと画面と同じ色のミニ見本(一覧/時間/部屋・出欠4ボタン・ジャンル練/ナンバー練・錠前と受け渡し・手順バー)で見せる ③その場でツアーや画面を開けるボタンを添える |
 | v1.54 | **割り振りの案で「なぜこのジャンルか」をコマごとに出す**(§6.8.4)。①結果のジャンルごとの枠に1ジャンの人数も添える ②案のコマ割り表でどのコマを押しても比較の窓が開き、9ジャンルの見込み人数(○・△・1ジャン・重なりで減る人数・部屋の広さを掛けた点数)と、効いた決まり(同じ時間の別部屋・1日の上限・連続・広い部屋の確保・同じ部屋での連続)を並べて出す ③「説明をコピー」で折衝がそのまま送れる文をコピーできる |
 | v1.53 | **折衝の流れを6段階で見せ、割り振りの決まりを画面に出す**(§6.2 / §6.8.4)。①上の手順を「① 予約入力 → ② 希望募集 → ③ 希望集計 → ④ 自動割り振り → ⑤ 確認・手直し → ⑥ 予定へ反映」の6つにし、済んだ段階に ✓ を出す ②②の「希望募集をみんなに公開する」と⑥の「みんなのカレンダーに反映する」の言葉を分け、空きコマの説明から「個人練」を除く ③③に1ジャンごとの回答人数と割合の棒を出す ④「? 割り振りの決まり」の窓と `docs/scheduling-rules.md` を足す |
@@ -986,13 +987,14 @@ create policy ins_claims on public.claims for insert to authenticated
 create policy del_claims on public.claims for delete to authenticated
   using (user_id = auth.uid());
 
--- attendances: 公式練分は全員閲覧可 / ナンバー練分はメンバーのみ。書込は本人かつ参加者のみ
+-- attendances: 公式練分は全員閲覧可 / ナンバー練分はメンバーと3役(admin)のみ。書込は本人かつ参加者のみ (0033)
 create policy sel_att on public.attendances for select to authenticated
   using (
     slot_id is not null
     or exists (select 1 from public.number_events e
                where e.id = number_event_id
-                 and public.is_number_member(e.number_id, auth.uid()))
+                 and (public.is_number_member(e.number_id, auth.uid())
+                      or public.app_role() = 'admin'))
   );
 create policy mod_att on public.attendances for all to authenticated
   using (user_id = auth.uid())
@@ -1057,9 +1059,9 @@ create policy sel_notif on public.notifications for select to authenticated
 create policy upd_notif on public.notifications for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
--- numbers系: メンバーのみ存在を知れる
+-- numbers系: メンバーまたは3役(admin)のみ閲覧可 (v1.56 / 0033)。編集は主催のみ
 create policy sel_numbers on public.numbers for select to authenticated
-  using (public.is_number_member(id, auth.uid()));
+  using (public.is_number_member(id, auth.uid()) or public.app_role() = 'admin');
 create policy ins_numbers on public.numbers for insert to authenticated
   with check (owner_id = auth.uid());
 create policy mod_numbers on public.numbers for update to authenticated
@@ -1068,7 +1070,7 @@ create policy del_numbers on public.numbers for delete to authenticated
   using (owner_id = auth.uid() or public.app_role() = 'admin');
 
 create policy sel_nmembers on public.number_members for select to authenticated
-  using (public.is_number_member(number_id, auth.uid()));
+  using (public.is_number_member(number_id, auth.uid()) or public.app_role() = 'admin');
 create policy ins_nmembers on public.number_members for insert to authenticated
   with check (exists (select 1 from public.numbers n
                       where n.id = number_id and n.owner_id = auth.uid()));
@@ -1080,7 +1082,7 @@ create policy del_nmembers on public.number_members for delete to authenticated
   );
 
 create policy sel_nevents on public.number_events for select to authenticated
-  using (public.is_number_member(number_id, auth.uid()));
+  using (public.is_number_member(number_id, auth.uid()) or public.app_role() = 'admin');
 create policy mod_nevents on public.number_events for all to authenticated
   using (exists (select 1 from public.numbers n
                  where n.id = number_id and n.owner_id = auth.uid()))
@@ -1412,13 +1414,15 @@ insert into public.room_aliases (alias, room_id) values
 
 以前はカレンダーだけを出し、一覧と作成は「ナンバー管理」ボタンの先(`/numbers`)に置いていた。**タブ②で一番よくやるのは所属の確認と日程の登録**で、毎回1タップ挟んでいた。`/numbers` は `/number-cal` へ転送するだけにして、同じ内容が2か所に出ないようにする。
 
-**ナンバーの出欠表(v1.35)**
+**ナンバーの出欠表(v1.35 / v1.56)**
 - ナンバー詳細に**出欠表**: 縦にメンバー・横に日程(日付と時刻)を並べ、交わるところに出欠(空白=出席 / 欠 / 遅 19:20 / 早 20:30)。マスを押すと理由が出る。コレオ・主催が「誰がいつ来られないか」を1か所で見るため(日程を1つずつ開かなくてよい)。
-- 見えるのはそのナンバーのメンバー(出欠の窓と同じ。RLS `sel_att`)。表は横にスクロールし、名前の列は固定する。過ぎた日程は既定で隠す(「過去も表示」で出す)。
+- 見えるのはそのナンバーのメンバーと**3役(`admin`)**(RLS `sel_att` / 0033)。表は横にスクロールし、名前の列は固定する。過ぎた日程は既定で隠す(「過去も表示」で出す)。
 
-**タブ②の構成(v1.23)**
+**タブ②の構成(v1.23 → v1.56 で切り替え化)**
 
-上から **所属ナンバー → ナンバーをつくる → スタ練を設定する**。
+- 現役には上部に `ナンバー` | `ジャンル練(スタ練)` の切り替えを置き(OB はナンバーのみ)、ナンバー一覧カードに人数・主催(または主催名)・次回の練習日を出す。
+- 3役(`admin`)には `参加中` | `すべて・3役` の切り替えと検索欄を出し、参加外のナンバー(詳細 `/numbers/[id]` を含む)も**閲覧専用(`3役閲覧モード`)**でそのまま見られるようにする(migration 0033。編集は従来どおり主催のみ)。
+- `/numbers/[id]` は上部に `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーを置き、メンバー登録前(1人以下かつ日程0件)の主催には最初に ① を開く。
 
 **カレンダーは置かない。** 予定を見る場所はマイカレンダーに一本化した — ナンバー練もスタ練も公式練も、その人にとっては同じ「自分の予定」で、タブごとに別のカレンダーを見に行く理由が無い。タブ②は**予定を作る側**の画面という位置づけ。
 
@@ -1435,7 +1439,7 @@ insert into public.room_aliases (alias, room_id) values
 - 入力欄では、跨ぐ入力になった時点で画面に知らせる。打ち間違いか意図どおりか、本人にも判断できないため。
 
 **カレンダービュー**: ミニカレンダー(所属ナンバーの予定がある日にドット)→ 日付タップで縦タイムライン(行=時間軸のみ、列なし。Appleカレンダー様式)。**時間軸は既定 09:00〜22:00 だが、そこに収まらない予定がある日は 00:00〜24:00 の全時間帯にする**(v1.11。深夜練が端で切れて見えなくなるのを防ぐ)。各予定ブロックに「ナンバー名 @場所」を表示。ナンバーごとに色を自動割当。
-- **一覧・検索ページは作らない**。並ぶのは自分が所属するナンバーだけ。非メンバーには存在自体不可視(RLSで強制)。
+- **一般メンバーには自分が所属するナンバーだけを見せる**。非メンバー(3役・admin を除く)には存在自体不可視(RLSで強制)。
 - 作成: 名前を入力 → `numbers` insert(作成者=owner、トリガでメンバーに自動追加)。**OBも作成・主催できる**(縦イベ用)。
 - メンバー管理(ownerのみ): 名簿(profiles全件、期/1ジャン/名前/**現役・OB**で検索・絞込)から選んで追加。OB/OGには一覧上でバッジを表示し、既定フィルタは「現役のみ」。縦イベ用にOBを誘う場合はフィルタを切り替える。削除も可。メンバーの自主脱退も可。
 - 日程管理(ownerのみ): 日付・開始・終了・場所(自由記入)・メモで `number_events` を追加/編集/削除。**①のslotsとは無関係**。スタ練もここに登録する。
@@ -1754,11 +1758,10 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 
 **「対象期」の欄(v1.51・admin のみ)**: 公式練の対象期の期間(§6.2 Step3)を、**月を選ばずに**30日前から先まで並べ、追加・編集・削除する。3役が公開後に対象を変えるための入口。編集の窓は ④ 公開の欄と同じもの。0030 が無い DB では出さない。0020〜0029 の前は管理画面ごと出ないので、3役も ④ 公開の欄から(月を選んで)直す。
 
-#### 6.7.12 ナンバー画面の分かりやすさ(要件のみ・具体策は未決)
+#### 6.7.12 ナンバー・ジャンルショーケース画面の刷新(v1.56 で対応)
 
-**決定事項**: ナンバーの機能そのものは良いので変えない。**主催者とメンバーのどちらから見ても分かりやすくする。**
-
-**具体策はまだ決めていない。** 候補(手順ガイド・毎週の日程の一括作成・出欠人数の表示・資料リンク欄、ほか)は `docs/major-update.md` の「提案中」にあり、どこが分かりにくいかを聞いてから選ぶ。本版では画面を変えていない。
+- **トップ(`/number-cal`)**: `ナンバー` | `ジャンル練(スタ練)` の上部切り替え、人数・主催・次回練習日が見えるカード、3役の `参加中` | `すべて・3役` 切り替えと検索を備える。
+- **詳細(`/numbers/[id]`)**: `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーで状況を一目で見渡せる。参加外の3役(`admin`)は閲覧専用(`3役閲覧モード`)でそのまま内容と出欠表を確認できる。
 
 #### 6.7.13 ホーム画面を短くする(v1.31)
 
