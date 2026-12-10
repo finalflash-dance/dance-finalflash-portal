@@ -10,6 +10,7 @@ export function isMissingRelation(
   if (!error) return false;
   return (
     error.code === "PGRST205" || // 表が無い (PostgREST)
+    error.code === "PGRST200" || // 埋め込む関係が無い (PostgREST)
     error.code === "PGRST202" || // 関数が無い (PostgREST)
     error.code === "PGRST204" || // 列が無い (PostgREST)
     error.code === "42P01" ||

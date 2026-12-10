@@ -13,6 +13,7 @@ import {
   type AttendanceRow,
   type Participant,
 } from "@/lib/attendance";
+import { SlotNoteSection } from "@/components/SlotNoteSection";
 import { OFF_ROSTER_ROLES } from "@/lib/constants";
 import { formatSpanRange } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -319,7 +320,9 @@ export function AttendanceSheet({
         </header>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5">
-          {note?.trim() ? (
+          {target.kind === "slot" ? (
+            <SlotNoteSection slotIds={target.ids.length > 0 ? target.ids : [target.id]} />
+          ) : note?.trim() ? (
             <p className="whitespace-pre-wrap break-words rounded-xl bg-[var(--fill)] px-3 py-2 text-[14px]">
               {note.trim()}
             </p>

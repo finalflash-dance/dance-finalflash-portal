@@ -190,7 +190,7 @@ async function getGenrePracticeEvents(
     supabase
       .from("slots")
       .select(
-        "id, genre_id, date, start_time, end_time, target_generations, genres(code), rooms(name, sort_order)",
+        "id, genre_id, date, start_time, end_time, target_generations, note, genres(code), rooms(name, sort_order)",
       )
       .eq("published", true)
       .eq("status", "genre")
@@ -212,6 +212,7 @@ async function getGenrePracticeEvents(
     start_time: string;
     end_time: string;
     target_generations: number[] | null;
+    note: string | null;
     genres: { code: string } | null;
     rooms: { name: string; sort_order: number } | null;
   }[];
@@ -238,6 +239,8 @@ async function getGenrePracticeEvents(
         location: row.rooms?.name ?? "",
         numberId: null,
         genreCode: row.genres?.code ?? null,
+        // 練習のメモ (v1.52)。現役の誰でも書ける
+        note: row.note?.trim() || null,
       },
     }));
 
@@ -289,6 +292,7 @@ function mergeSameTimeGenreEvents(entries: GenreEvent[]): MyEvent[] {
       ...representative,
       sourceIds: byId.map((entry) => entry.event.sourceId),
       location: rooms.join("・"),
+      note: byId.map((entry) => entry.event.note).find((note) => note) ?? null,
     };
   });
 }
