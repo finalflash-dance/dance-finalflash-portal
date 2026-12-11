@@ -561,6 +561,15 @@ export function CalendarHome({
                 filter={filter}
                 mySlotIds={mySlotIds}
                 otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
+                nextPractice={
+                  entries.find(
+                    (entry) =>
+                      entry.date > selectedDate &&
+                      entry.event.kind !== "event" &&
+                      entry.event.kind !== "deadline",
+                  ) ?? null
+                }
+                onJump={selectDate}
                 onOpenNumber={(id) => router.push(`/numbers/${id}`)}
                 onSelect={setSelected}
                 onClaim={(slot, range) => setClaiming({ date: selectedDate, slot, range })}
@@ -1581,6 +1590,8 @@ function DayContent({
   mySlotIds,
   otherNumbers = [],
   onOpenNumber,
+  nextPractice = null,
+  onJump,
   onSelect,
   onClaim,
   onShowRooms,
@@ -1595,6 +1606,9 @@ function DayContent({
   /** 3役が足した、参加していないナンバーの練習 (この日のぶん。v1.68) */
   otherNumbers?: Entry[];
   onOpenNumber?: (numberId: string) => void;
+  /** 選んだ日より後の、いちばん近い自分の練習 (予定が無い日に案内する。v1.68) */
+  nextPractice?: Entry | null;
+  onJump?: (date: DateString) => void;
   onSelect: (event: MyEvent) => void;
   onClaim: (slot: DayBlock, range: TimeRange) => void;
   onShowRooms: () => void;
@@ -1812,11 +1826,27 @@ function DayContent({
     );
   }
 
+  // 予定が無い日は、次の自分の練習へ飛べるようにする (v1.68。外部レビュー「次の練習」)
+  const nextLink =
+    nextPractice && onJump ? (
+      <button
+        type="button"
+        onClick={() => onJump(nextPractice.date)}
+        className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 text-[15px] text-[var(--tint)] active:opacity-70"
+      >
+        <span className="truncate">
+          次の練習 {formatDateLabel(nextPractice.date)} {nextPractice.startTime} {nextPractice.event.title}
+        </span>
+        <span aria-hidden>›</span>
+      </button>
+    ) : null;
+
   if (mineRows.length === 0 && others.length === 0) {
     return (
-      <p className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
-        予定はありません
-      </p>
+      <div className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
+        <p>予定はありません</p>
+        {nextLink}
+      </div>
     );
   }
 
@@ -1830,9 +1860,10 @@ function DayContent({
           ))}
         </ul>
       ) : (
-        <p className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
-          自分の予定はありません
-        </p>
+        <div className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
+          <p>自分の予定はありません</p>
+          {nextLink}
+        </div>
       )}
       {others.length > 0 ? (
         <div>
