@@ -62,7 +62,8 @@ const NAMES = [
 ];
 
 const REASONS = ["授業", "バイト", "体調不良", "就活", "用事", null, null];
-const CLAIM_PURPOSES = ["個人練", "ナンバー練", "振り入れ", "動画撮影", null];
+// 空き申請のメモ (v1.57 から用途はジャンル練かナンバー練だけ。メモは任意)
+const CLAIM_PURPOSES = ["振り入れ", "動画撮影", "通し", "基礎練", null];
 
 // ---------- 準備 ----------
 
@@ -434,10 +435,18 @@ async function seed(sql: postgres.Sql): Promise<string> {
         start_time: clock(start),
         end_time: clock(rand() < 0.5 ? end : half),
         purpose: pick(rand, CLAIM_PURPOSES),
-      };
+      } as Record<string, unknown> & { user_id: string; start_time: string; end_time: string };
     })
     .filter((c) => c.start_time < c.end_time);
-  await insertChunks(sql, "claims", claimRows);
+  // 用途 (0034): いったん全部を申請者のジャンル練にし、ナンバーを作ったあとで一部をナンバー練に変える
+  const memberById = new Map(active.map((m) => [m.id, m]));
+  for (const c of claimRows) {
+    const m = memberById.get(c.user_id)!;
+    const genres = [m.mainGenreId, ...m.subgenres];
+    c.usage_type = "genre";
+    c.genre_id = pick(rand, genres);
+    c.number_id = null;
+  }
 
   // ---- 公式練の出欠 (理由つき) ----
   const attendanceRows: Record<string, unknown>[] = [];
@@ -479,6 +488,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     { name: "1年生ナンバー", size: 20, ob: false },
   ];
   const places = ["スタジオ ノア 渋谷", "スタジオ アクト 町田", "練習室2(フレスコ)", "南大沢市民センター", "スタジオ ペンタ 八王子"];
+  const numbersOf = new Map<string, string[]>();
   for (const def of numberDefs) {
     const pool = (def.ob ? members : active).filter((m) => def.name !== "1年生ナンバー" || m.generation === 25);
     const chosen = [...pool].sort(() => rand() - 0.5).slice(0, def.size);
@@ -487,6 +497,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     await sql`insert into public.numbers (id, name, owner_id) values (${numberId}, ${def.name}, ${owner.id})`;
     // 主催は numbers のトリガが自動でメンバーに入れる
     await sql`insert into public.number_members ${sql(chosen.map((m) => ({ number_id: numberId, user_id: m.id })))} on conflict do nothing`;
+    for (const m of chosen) numbersOf.set(m.id, [...(numbersOf.get(m.id) ?? []), numberId]);
     const events = Array.from({ length: 4 + Math.floor(rand() * 4) }, () => {
       const date = addDays(today, Math.floor(rand() * 60) - 14);
       const start = 18 * 60 + Math.floor(rand() * 4) * 30;
@@ -501,6 +512,17 @@ async function seed(sql: postgres.Sql): Promise<string> {
     });
     await sql`insert into public.number_events ${sql(events)}`;
   }
+
+  // ---- 空き申請を入れる (3割ほどは参加しているナンバーの練習にする) ----
+  for (const c of claimRows) {
+    const mine = numbersOf.get(c.user_id) ?? [];
+    if (mine.length > 0 && rand() < 0.3) {
+      c.usage_type = "number";
+      c.genre_id = null;
+      c.number_id = pick(rand, mine);
+    }
+  }
+  await insertChunks(sql, "claims", claimRows);
 
   // ---- スタ練 (2ジャンのショーケース練を含む) ----
   const practiceRows: Record<string, unknown>[] = [];
