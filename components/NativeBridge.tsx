@@ -7,7 +7,7 @@ import { appUrlToPath, isNativeApp, safeAppPath } from "@/lib/native";
 import { clearNativeDigest, syncNativeDigest } from "@/lib/native-sync";
 
 /** ログインしていない画面 (ここでは予定を取りにいかず、端末に残った予定を消す) */
-const SIGNED_OUT_PATHS = ["/login", "/signup"];
+const SIGNED_OUT_PATHS = ["/login", "/signup", "/recover"];
 
 /**
  * iOS アプリの中でだけ動く橋渡し (SPEC.md §2.3 / §2.3.1)。Web のブラウザでは何もしない。

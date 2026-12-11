@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
+
 import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { confirmAction } from "@/lib/confirm";
@@ -744,6 +746,7 @@ function EditPanel({
       </button>
 
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
+        <PasskeyRecoveryControl userId={user.userId} username={user.username} />
         <button
           type="button"
           onClick={resetPassword}

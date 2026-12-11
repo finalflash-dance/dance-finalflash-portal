@@ -48,6 +48,9 @@ function demoPath(pathname: string): string | null {
 }
 
 export async function middleware(request: NextRequest) {
+  // 再登録の確認ページはログインCookieを更新しない（メッセージアプリの先読み対策）。
+  if (request.nextUrl.pathname === "/recover") return NextResponse.next({ request });
+
   // Supabase 未設定 (セットアップ前) は素通しして dev を起動できるようにする。
   // デモのある画面は、デモの中身を出す
   if (!hasSupabaseEnv()) {

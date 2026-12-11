@@ -33,7 +33,13 @@ const nextConfig: NextConfig = {
     "/api/schedule/plan": ["./node_modules/highs/build/**"],
   },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/recover", headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "Cache-Control", value: "private, no-store" },
+      ] },
+    ];
   },
   experimental: {
     /*
