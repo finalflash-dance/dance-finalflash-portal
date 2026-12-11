@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
+import { FilterMenu } from "@/components/FilterMenu";
 import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { confirmAction } from "@/lib/confirm";
@@ -160,63 +161,69 @@ export function AdminClient({
           </span>
         </h2>
 
-        <input
-          type="search"
-          value={query}
-          placeholder="ユーザーIDで検索(例: 22BREAK)"
-          onChange={(e) => setQuery(e.target.value)}
-          className={inputClass}
-        />
-
-        <ChipRow
-          label="在籍"
-          items={(["active", "ob", "viewer", "all"] as const).map((value) => ({
-            key: value,
-            label: ENROLLMENT_LABELS[value],
-            on: enrollment === value,
-            onClick: () => setEnrollment(value),
-          }))}
-        />
-        {users.some((user) => user.passkeyCount !== undefined) ? (
-          <ChipRow label="パスキー" items={[
-            { key: "all", label: "すべて", on: !withoutPasskeys, onClick: () => setWithoutPasskeys(false) },
-            { key: "none", label: "パスキー未登録", on: withoutPasskeys, onClick: () => setWithoutPasskeys(true) },
-          ]} />
-        ) : null}
-        <ChipRow
-          label="期"
-          items={[
-            {
-              key: "all",
-              label: "すべて",
-              on: generation === null,
-              onClick: () => setGeneration(null),
-            },
-            ...generations.map((g) => ({
-              key: String(g),
-              label: `${g}期`,
-              on: generation === g,
-              onClick: () => setGeneration(g),
-            })),
-          ]}
-        />
-        <ChipRow
-          label="1ジャン"
-          items={[
-            {
-              key: "all",
-              label: "すべて",
-              on: genreId === null,
-              onClick: () => setGenreId(null),
-            },
-            ...GENRES.map((g) => ({
-              key: g.code,
-              label: g.code,
-              on: genreId === g.id,
-              onClick: () => setGenreId(g.id),
-            })),
-          ]}
-        />
+        {/* 条件のチップは1つのプルダウンにまとめる (v1.65) */}
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            placeholder="IDで探す(例: 22BREAK)"
+            aria-label="ユーザーIDで検索"
+            onChange={(e) => setQuery(e.target.value)}
+            className={`${inputClass} min-w-0 flex-1`}
+          />
+          <FilterMenu
+            summary={[
+              ENROLLMENT_LABELS[enrollment].replace("のみ", ""),
+              generation !== null ? `${generation}期` : null,
+              genreId !== null ? GENRES.find((g) => g.id === genreId)?.code : null,
+              withoutPasskeys ? "パスキー未登録" : null,
+            ].filter(Boolean).join("・")}
+            sections={[
+              {
+                label: "在籍",
+                options: (["active", "ob", "viewer", "all"] as const).map((value) => ({
+                  key: value,
+                  label: ENROLLMENT_LABELS[value],
+                  on: enrollment === value,
+                  onSelect: () => setEnrollment(value),
+                })),
+              },
+              ...(users.some((user) => user.passkeyCount !== undefined)
+                ? [{
+                    label: "パスキー",
+                    options: [
+                      { key: "all", label: "すべて", on: !withoutPasskeys, onSelect: () => setWithoutPasskeys(false) },
+                      { key: "none", label: "パスキー未登録", on: withoutPasskeys, onSelect: () => setWithoutPasskeys(true) },
+                    ],
+                  }]
+                : []),
+              {
+                label: "期",
+                options: [
+                  { key: "all", label: "すべて", on: generation === null, onSelect: () => setGeneration(null) },
+                  ...generations.map((g) => ({
+                    key: String(g),
+                    label: `${g}期`,
+                    on: generation === g,
+                    onSelect: () => setGeneration(g),
+                  })),
+                ],
+              },
+              {
+                label: "1ジャン",
+                options: [
+                  { key: "all", label: "すべて", on: genreId === null, onSelect: () => setGenreId(null) },
+                  ...GENRES.map((g) => ({
+                    key: g.code,
+                    label: g.code,
+                    on: genreId === g.id,
+                    onSelect: () => setGenreId(g.id),
+                  })),
+                ],
+              },
+            ]}
+          />
+        </div>
 
         {filtered.length === 0 ? (
           <p className="py-6 text-center text-[15px] text-[var(--muted)]">
@@ -437,38 +444,6 @@ function RoleBadge({ role }: { role: Role }) {
 
   return (
     <span className={`shrink-0 text-[12px] font-semibold ${color}`}>{ROLE_LABELS[role]}</span>
-  );
-}
-
-function ChipRow({
-  label,
-  items,
-}: {
-  label: string;
-  items: { key: string; label: string; on: boolean; onClick: () => void }[];
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-12 shrink-0 text-[13px] text-[var(--muted)]">{label}</span>
-      {/* 期もジャンルも数が多い。折り返すと縦に伸びるので横スクロールにする */}
-      <div className="h-scroll no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
-        {items.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={item.onClick}
-            aria-pressed={item.on}
-            className={`h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors ${
-              item.on
-                ? "bg-[var(--primary)] font-semibold text-[var(--primary-fg)]"
-                : "bg-[var(--fill)]"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { AttendanceSheet } from "@/components/AttendanceSheet";
+import { FilterMenu } from "@/components/FilterMenu";
 import {
   ErrorMessage,
   buttonClass,
@@ -757,6 +758,7 @@ function MembersTab({
   const [genreId, setGenreId] = useState<number | null>(null);
   const [generation, setGeneration] = useState<number | null>(null);
   const [includeOb, setIncludeOb] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   // 名簿は owner が「追加」を開いたときだけ取りに行く。
   // 閲覧しかしないメンバーには不要なクエリなので既定では引かない
@@ -814,20 +816,33 @@ function MembersTab({
     .filter((c) => generation === null || c.generation === generation)
     .filter((c) => query.trim() === "" || c.username.includes(query.trim()));
 
-  async function add(userId: string) {
+  // 選んだ人をまとめて追加する (v1.65)
+  async function addPicked() {
+    const ids = [...picked].filter((id) => !memberIds.has(id));
+    if (ids.length === 0) return;
     setPending(true);
     onError(null);
     const supabase = createClient();
     const { error } = await supabase
       .from("number_members")
-      .insert({ number_id: number.id, user_id: userId });
+      .insert(ids.map((userId) => ({ number_id: number.id, user_id: userId })));
     setPending(false);
     if (error) {
       onError(dbErrorMessage("追加できませんでした", error));
       return;
     }
-    showToast("メンバーに追加しました");
+    setPicked(new Set());
+    showToast(`${ids.length}人をメンバーに追加しました`);
     router.refresh();
+  }
+
+  function togglePick(userId: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
   }
 
   async function remove(member: Member) {
@@ -861,13 +876,6 @@ function MembersTab({
     }
     router.refresh();
   }
-
-  const chipClass = (on: boolean) =>
-    `rounded-full border px-2.5 py-1 text-[13px] ${
-      on
-        ? "border-[var(--primary)] bg-[var(--primary)] font-bold text-[var(--primary-fg)]"
-        : "border-[var(--border)]"
-    }`;
 
   return (
     <div className="space-y-4">
@@ -909,96 +917,122 @@ function MembersTab({
           <h2 className="text-[15px] font-bold">メンバーを追加</h2>
 
           <input
-            aria-label="名前で検索"
+            type="search"
+            aria-label="ユーザーIDで検索"
             value={query}
-            placeholder="ユーザーIDで検索"
+            placeholder="IDで探す"
             onChange={(e) => setQuery(e.target.value)}
             className={inputClass}
           />
 
-          <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => setGenreId(null)}
-              className={chipClass(genreId === null)}
-            >
-              全ジャンル
-            </button>
-            {GENRES.map((genre) => (
-              <button
-                key={genre.id}
-                type="button"
-                onClick={() => setGenreId(genre.id)}
-                className={chipClass(genreId === genre.id)}
-              >
-                {genre.code}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => setGeneration(null)}
-              className={chipClass(generation === null)}
-            >
-              全期
-            </button>
-            {generations.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGeneration(g)}
-                className={chipClass(generation === g)}
-              >
-                {g}期
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setIncludeOb((prev) => !prev)}
-              className={chipClass(includeOb)}
-            >
-              OB/OGも含める
-            </button>
+          {/* 期とジャンルはプルダウンで絞る (v1.65) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterMenu
+              title="期"
+              label="期で絞る"
+              align="left"
+              summary={generation === null ? "すべて" : `${generation}期`}
+              sections={[
+                {
+                  label: "期",
+                  options: [
+                    { key: "all", label: "すべて", on: generation === null, onSelect: () => setGeneration(null) },
+                    ...generations.map((g) => ({
+                      key: String(g),
+                      label: `${g}期`,
+                      on: generation === g,
+                      onSelect: () => setGeneration(g),
+                    })),
+                  ],
+                },
+                {
+                  label: "OB/OG",
+                  options: [
+                    { key: "active", label: "現役だけ", on: !includeOb, onSelect: () => setIncludeOb(false) },
+                    { key: "ob", label: "OB/OGも含める", on: includeOb, onSelect: () => setIncludeOb(true) },
+                  ],
+                },
+              ]}
+            />
+            <FilterMenu
+              title="ジャンル"
+              label="ジャンルで絞る"
+              align="left"
+              summary={genreId === null ? "すべて" : (GENRE_BY_ID.get(genreId)?.code ?? "")}
+              sections={[
+                {
+                  label: "1ジャン",
+                  options: [
+                    { key: "all", label: "すべて", on: genreId === null, onSelect: () => setGenreId(null) },
+                    ...GENRES.map((genre) => ({
+                      key: genre.code,
+                      label: genre.code,
+                      on: genreId === genre.id,
+                      onSelect: () => setGenreId(genre.id),
+                    })),
+                  ],
+                },
+              ]}
+            />
           </div>
 
           {candidates === null ? (
             <p className="text-[15px] text-[var(--muted)]">名簿を読み込み中…</p>
           ) : filtered.length === 0 ? (
-            <p className="rounded-xl bg-[var(--cell)] px-4 py-4 text-center text-[15px] text-[var(--muted)]">
+            <p className="rounded-2xl bg-[var(--cell)] px-4 py-4 text-center text-[15px] text-[var(--muted)]">
               該当する人がいません
             </p>
           ) : (
-            <ul className="max-h-72 divide-y divide-[var(--separator)] overflow-y-auto rounded-xl bg-[var(--cell)]">
-              {filtered.map((candidate) => (
-                <li
-                  key={candidate.userId}
-                  className="flex items-center gap-2 px-3 py-2"
-                >
-                  <span className="min-w-0 flex-1 truncate text-[15px]">
-                    {candidate.username}
-                    {candidate.isOb ? (
-                      <span className="ml-1 rounded bg-[var(--surface)] px-1 text-[10px] text-[var(--muted)]">
-                        OB/OG
+            <ul className="max-h-80 overflow-y-auto rounded-2xl bg-[var(--cell)]">
+              {filtered.map((candidate, index) => {
+                const on = picked.has(candidate.userId);
+                return (
+                  <li key={candidate.userId}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      onClick={() => togglePick(candidate.userId)}
+                      className="flex min-h-12 w-full items-center gap-3 px-4 text-left active:bg-[var(--fill)]"
+                    >
+                      <span className={`flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 ${index > 0 ? "border-t border-[var(--separator)]" : ""}`}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[16px]">{candidate.username}</span>
+                          <span className="block truncate text-[13px] text-[var(--muted)]">
+                            {candidate.generation}期 {GENRE_BY_ID.get(candidate.mainGenreId)?.code ?? ""}
+                            {candidate.isOb ? "・OB/OG" : ""}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden
+                          className={`grid h-6 w-6 shrink-0 place-items-center rounded-full transition-colors ${
+                            on ? "bg-[var(--tint)] text-white" : "border-2 border-[var(--separator)]"
+                          }`}
+                        >
+                          {on ? (
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M5 12.5l4.5 4.5L19 7.5" />
+                            </svg>
+                          ) : null}
+                        </span>
                       </span>
-                    ) : null}
-                    <span className="ml-1 text-[13px] text-[var(--muted)]">
-                      {GENRE_BY_ID.get(candidate.mainGenreId)?.code ?? ""}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => add(candidate.userId)}
-                    className={smallButtonClass}
-                  >
-                    追加
-                  </button>
-                </li>
-              ))}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
+
+          {picked.size > 0 ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void addPicked()}
+              className={`${buttonClass} rise-in w-full`}
+            >
+              {picked.size}人を追加
+            </button>
+          ) : null}
         </section>
       ) : null}
     </div>
@@ -1007,7 +1041,7 @@ function MembersTab({
 
 /**
  * 本番の日 (SPEC.md §6.3 / v1.65)。主催は日付を選んで変えられる。
- * 未定のときは主催にだけ「本番の日を決める」を出す
+ * 未定のときは主催にだけ「まだ決まっていません」と日付の入力を出す
  */
 function PerformanceDate({
   numberId,

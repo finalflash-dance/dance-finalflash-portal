@@ -9,7 +9,7 @@ import { REFRESH_EVENT } from "@/lib/refresh-signal";
 import { useRoomById, useRooms } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
-import { formatAsTokyoTime, formatDateLabel } from "@/lib/time";
+import { formatAsTokyoDateTime, formatAsTokyoTime, formatDateLabel } from "@/lib/time";
 
 const PAGE_SIZE = 10;
 type Kind = "room" | "club-key";
@@ -133,6 +133,53 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
     };
   }, [load, revision]);
 
+  // 部室の鍵は1つのカードに「だれが・だれから・いつ」を並べる (v1.65 / Figma B5)
+  if (kind === "club-key") {
+    return (
+      <>
+        {error ? <p role="alert" className="pb-2 text-[13px] text-[var(--danger-fg)]">{error}</p> : null}
+        <div className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+          {items.length === 0 && !error ? (
+            <p className="px-4 py-3 text-[15px] text-[var(--muted)]">
+              {loading ? "読み込み中…" : "記録はまだありません"}
+            </p>
+          ) : null}
+          <ol aria-label="鍵の受け渡し記録">
+            {items.map((item, index) => {
+              const from = items[index + 1]?.who;
+              return (
+                <li key={item.id} className="rise-in flex items-center gap-3 pl-4">
+                  <Initial name={item.who} />
+                  <span className={`flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pr-4 ${index > 0 ? "border-t border-[var(--separator)]" : ""}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px]">{item.who}</span>
+                      {from ? (
+                        <span className="block truncate text-[13px] text-[var(--muted)]">{from}から</span>
+                      ) : null}
+                    </span>
+                    <time dateTime={item.at} className="shrink-0 text-[14px] tabular-nums text-[var(--muted)]">
+                      {formatAsTokyoDateTime(item.at)}
+                    </time>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {more || error ? (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void load(error ? null : (items.at(-1) ?? null))}
+              className="h-11 w-full border-t border-[var(--separator)] px-4 text-left text-[15px] text-[var(--tint)] disabled:opacity-40"
+            >
+              {error ? "再読み込み" : "もっと見る"}
+            </button>
+          ) : null}
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       {error ? <p role="alert" className="pb-2 text-[13px] text-[var(--danger-fg)]">{error}</p> : null}
@@ -166,8 +213,6 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
                         </>
                       ) : null}
                       <span className="break-all text-[15px] font-semibold">{item.who}</span>
-                      {/* 部室の鍵は「だれが受け取ったか」だけ (v1.64。保持時間は出さない) */}
-                      {kind === "club-key" ? <span className="text-[var(--muted)]">受け取った</span> : null}
                     </div>
                     {item.body != null ? <p className="whitespace-pre-wrap break-words text-[14px]">{item.body}</p> : null}
                   </div>
@@ -188,5 +233,19 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
         </button>
       ) : null}
     </>
+  );
+}
+
+/** 名前の頭文字の丸 (部室の鍵の記録。v1.65) */
+export function Initial({ name, strong = false }: { name: string; strong?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[14px] font-semibold ${
+        strong ? "bg-[color-mix(in_srgb,var(--tint)_14%,transparent)] text-[var(--tint)]" : "bg-[var(--fill)] text-[var(--muted)]"
+      }`}
+    >
+      {Array.from(name)[0] ?? "?"}
+    </span>
   );
 }
