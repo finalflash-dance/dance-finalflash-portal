@@ -12,6 +12,7 @@ import { hasSupabaseEnv } from "@/lib/env";
 import { hasSchemaV2 } from "@/lib/schema";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/server";
+import { loadNumberSummaries } from "@/lib/number-summaries";
 import { normalizeTime, todayInTokyo } from "@/lib/time";
 
 import { NumberCalendarClient } from "./NumberCalendarClient";
@@ -20,7 +21,7 @@ import { NumberCalendarClient } from "./NumberCalendarClient";
  * タブ② ナンバー (SPEC.md §6.3 / §6.3.1 / v1.56)
  *
  * 所属ナンバーの一覧・新規作成と、自分のジャンル (1/2/3ジャン) のスタ練の設定。
- * 3役(`admin`)には参加外のナンバーも含めた全件を閲覧専用で返す(RLS `sel_numbers` / 0033)。
+ * 一覧は参加中のナンバーだけ。3役の全件は運営の「進行中のナンバー」(/staff/numbers。v1.68)。
  */
 export default async function NumberTabPage() {
   if (!hasSupabaseEnv()) {
@@ -34,7 +35,6 @@ export default async function NumberTabPage() {
 
   const today = todayInTokyo();
   const isOb = !isActiveMember(profile.role);
-  const isAdmin = profile.role === "admin";
   const supabase = await createClient();
 
   const { data: subgenreRows } = isOb || !(await hasSchemaV2())
@@ -51,31 +51,9 @@ export default async function NumberTabPage() {
         ...((subgenreRows ?? []) as { genre_id: number }[]).map((row) => row.genre_id),
       ].filter((id, index, all) => all.indexOf(id) === index);
 
-  async function loadNumbers() {
-    // 本番の日 (0038) が無い DB では列を外して読み直す (SPEC.md §6.3 / v1.65)
-    const withPerformance = await supabase
-      .from("numbers")
-      .select(
-        "id, name, owner_id, performance_date, owner:profiles!numbers_owner_id_fkey(username), number_members(user_id), number_events(date, start_time)",
-      )
-      .order("created_at");
-    if (!withPerformance.error || !isMissingRelation(withPerformance.error)) return withPerformance;
-    const full = await supabase
-      .from("numbers")
-      .select(
-        "id, name, owner_id, owner:profiles!numbers_owner_id_fkey(username), number_members(user_id), number_events(date, start_time)",
-      )
-      .order("created_at");
-    if (!full.error || !isMissingRelation(full.error)) return full;
-    return supabase
-      .from("numbers")
-      .select("id, name, owner_id, number_members(user_id), number_events(date, start_time)")
-      .order("created_at");
-  }
-
-  const [numbersResult, practicesResult, genreClaimsResult, numberClaimsResult, generationsResult] =
+  const [numbersResult, practicesResult, genreClaimsResult, generationsResult] =
     await Promise.all([
-      loadNumbers(),
+      loadNumberSummaries(supabase, profile.user_id, today),
       isOb || studioGenreIds.length === 0
         ? Promise.resolve({ data: [], error: null })
         : supabase
@@ -97,12 +75,6 @@ export default async function NumberTabPage() {
             .in("genre_id", studioGenreIds)
             .eq("slots.published", true)
             .gte("slots.date", today),
-      supabase
-        .from("claims")
-        .select("id, number_id, start_time, end_time, slots!inner(date, published)")
-        .eq("usage_type", "number")
-        .eq("slots.published", true)
-        .gte("slots.date", today),
       isOb
         ? Promise.resolve({ data: [], error: null })
         : supabase
@@ -119,51 +91,8 @@ export default async function NumberTabPage() {
     ),
   ].sort((a, b) => b - a);
 
-  const claimDatesByNumber = new Map<string, { date: string; startTime: string }[]>();
-  if (!numberClaimsResult.error) {
-    for (const row of (numberClaimsResult.data ?? []) as unknown as {
-      number_id: string | null;
-      start_time: string;
-      slots: { date: string } | null;
-    }[]) {
-      if (!row.number_id || !row.slots) continue;
-      const list = claimDatesByNumber.get(row.number_id) ?? [];
-      list.push({ date: row.slots.date, startTime: normalizeTime(row.start_time) });
-      claimDatesByNumber.set(row.number_id, list);
-    }
-  } else if (!isMissingRelation(numberClaimsResult.error)) {
-    // 空き申請側の取得失敗でもナンバー一覧自体は表示を続ける
-  }
-
-  const numbers = (
-    (numbersResult.data ?? []) as unknown as {
-      id: string;
-      name: string;
-      owner_id: string;
-      performance_date?: string | null;
-      owner?: { username: string } | null;
-      number_members: { user_id: string }[] | null;
-      number_events?: { date: string; start_time: string }[] | null;
-    }[]
-  ).map((row) => {
-    const members = row.number_members ?? [];
-    const upcoming = [
-      ...(row.number_events ?? [])
-        .filter((e) => e.date >= today)
-        .map((e) => ({ date: e.date, startTime: normalizeTime(e.start_time) })),
-      ...(claimDatesByNumber.get(row.id) ?? []),
-    ].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-    return {
-      id: row.id,
-      name: row.name,
-      isOwner: row.owner_id === profile.user_id,
-      isMember: members.some((m) => m.user_id === profile.user_id),
-      ownerName: row.owner?.username ?? null,
-      memberCount: members.length,
-      nextEvent: upcoming[0] ?? null,
-      performanceDate: row.performance_date ?? null,
-    };
-  });
+  // ナンバータブは参加中だけ (v1.68)。3役の全件は運営の「進行中のナンバー」で見る
+  const numbers = numbersResult.numbers.filter((n) => n.isMember);
 
   const practiceRows: { genreId: number; practice: StudioPractice }[] = [
     ...(
@@ -247,7 +176,7 @@ export default async function NumberTabPage() {
       <NumberCalendarClient
         currentUserId={profile.user_id}
         numbers={numbers}
-        numbersError={numbersResult.error?.message ?? null}
+        numbersError={numbersResult.error}
         studioGenres={studioGenreIds.map((id) => ({
           id,
           code: GENRE_BY_ID.get(id)?.code ?? "?",
@@ -257,7 +186,6 @@ export default async function NumberTabPage() {
             .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
         }))}
         generations={generations}
-        isAdmin={isAdmin}
       />
     </main>
   );

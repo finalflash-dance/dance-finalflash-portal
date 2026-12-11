@@ -8,7 +8,6 @@ export default function DemoNumbers() {
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
       <NumberCalendarClient
         currentUserId={DEMO_USER_ID}
-        isAdmin
         numbers={[
           {
             id: "num-1",
@@ -27,15 +26,6 @@ export default function DemoNumbers() {
             ownerName: "22HIPHOPけん",
             memberCount: 14,
             nextEvent: { date: addDays(today, 3), startTime: "19:00" },
-          },
-          {
-            id: "num-3",
-            name: "春公 JAZZ",
-            isOwner: false,
-            isMember: false,
-            ownerName: "23JAZZみほ",
-            memberCount: 11,
-            nextEvent: { date: addDays(today, 5), startTime: "18:00" },
           },
         ]}
         numbersError={null}

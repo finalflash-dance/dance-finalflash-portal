@@ -23,7 +23,7 @@ import {
   startOfMonth,
   todayInTokyo,
 } from "@/lib/time";
-import type { ClaimUsageType, DateString, SlotStatus } from "@/lib/types";
+import type { ClaimUsageType, DateString, MyEvent, SlotStatus } from "@/lib/types";
 
 import { CalendarHome, type KeysSummary, type UpcomingDeadline } from "./CalendarHome";
 
@@ -220,6 +220,19 @@ export default async function HomePage({
     .map((row) => row.numbers)
     .filter((number): number is { id: string; name: string } => number !== null);
 
+  // 3役だけ (v1.68)。参加していない進行中のナンバーと、その練習 (範囲内)。
+  // ホームの絞り込みで選んだぶんだけ出す。RLS 0033 で 3役は全件読める
+  const { otherNumbers, otherNumberEvents } =
+    isAdmin && !isOb
+      ? await loadOtherNumbers(
+          supabase,
+          new Set(numbers.map((n) => n.id)),
+          today,
+          addDays(rangeStart, -1),
+          rangeEnd,
+        )
+      : { otherNumbers: [], otherNumberEvents: [] };
+
   const snapshotMap = new Map<string, string>();
   if (isAdmin && !isOb && rangeSlotsResult.v2) {
     const snapRes = await selectAll((rowFrom, rowTo) =>
@@ -346,6 +359,8 @@ export default async function HomePage({
         upcomingDeadlines={upcomingDeadlines}
         keysSummary={keysSummary}
         staffHref={canUseCoordinator(profile) ? "/staff" : null}
+        otherNumbers={otherNumbers}
+        otherNumberEvents={otherNumberEvents}
       />
     </main>
   );
@@ -454,4 +469,66 @@ function toBlocksByDate(
     });
   }
   return byDate;
+}
+
+/**
+ * 3役のホームの絞り込みに出す、参加していない進行中のナンバーとその練習 (SPEC.md §6.7.13 / v1.68)。
+ * 本番の日が過ぎたナンバーは出さない (本番の日の列 0038 が無い DB では全部出す)。
+ * 読めなくてもホームは出し続ける (空で返す)
+ */
+async function loadOtherNumbers(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  mine: Set<string>,
+  today: DateString,
+  from: DateString,
+  to: DateString,
+): Promise<{ otherNumbers: { id: string; name: string }[]; otherNumberEvents: MyEvent[] }> {
+  let numbersResult = await supabase
+    .from("numbers")
+    .select("id, name, performance_date")
+    .order("created_at");
+  if (numbersResult.error && isMissingRelation(numbersResult.error)) {
+    numbersResult = (await supabase.from("numbers").select("id, name").order("created_at")) as typeof numbersResult;
+  }
+  if (numbersResult.error) return { otherNumbers: [], otherNumberEvents: [] };
+  const otherNumbers = (
+    (numbersResult.data ?? []) as { id: string; name: string; performance_date?: string | null }[]
+  )
+    .filter((row) => !mine.has(row.id))
+    .filter((row) => !row.performance_date || row.performance_date >= today)
+    .map((row) => ({ id: row.id, name: row.name }));
+  if (otherNumbers.length === 0) return { otherNumbers, otherNumberEvents: [] };
+
+  const nameById = new Map(otherNumbers.map((n) => [n.id, n.name]));
+  const { data, error } = await supabase
+    .from("number_events")
+    .select("id, number_id, date, start_time, end_time, place, note")
+    .in("number_id", [...nameById.keys()])
+    .gte("date", from)
+    .lte("date", to);
+  if (error) return { otherNumbers, otherNumberEvents: [] };
+  const otherNumberEvents: MyEvent[] = (
+    (data ?? []) as {
+      id: string;
+      number_id: string;
+      date: DateString;
+      start_time: string;
+      end_time: string;
+      place: string;
+      note: string | null;
+    }[]
+  ).map((row) => ({
+    kind: "number",
+    sourceId: row.id,
+    sourceIds: [row.id],
+    date: row.date,
+    startTime: normalizeTime(row.start_time),
+    endTime: normalizeTime(row.end_time),
+    title: nameById.get(row.number_id) ?? "ナンバー練",
+    location: row.place,
+    numberId: row.number_id,
+    genreCode: null,
+    note: row.note,
+  }));
+  return { otherNumbers, otherNumberEvents };
 }

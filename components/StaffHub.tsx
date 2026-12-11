@@ -23,6 +23,7 @@ export function StaffHub({
   showEvents,
   memberCount,
   inviteLabel,
+  activeNumberCount = null,
 }: {
   round: StaffHubRound | null;
   isAdmin: boolean;
@@ -31,11 +32,21 @@ export function StaffHub({
   memberCount: number | null;
   /** 3役だけ。招待の受付の状態 (受付中・停止中) */
   inviteLabel: string | null;
+  /** 3役だけ。進行中のナンバーの数 (v1.68) */
+  activeNumberCount?: number | null;
 }) {
   const plans: Row[] = [];
   if (showEvents) plans.push({ href: "/manage", label: "イベント・締切", icon: <CalendarIcon /> });
   if (showEvents && isAdmin) {
     plans.push({ href: "/manage#announcements", label: "全体へのお知らせ", icon: <MegaphoneIcon /> });
+  }
+  if (isAdmin) {
+    plans.push({
+      href: "/staff/numbers",
+      label: "進行中のナンバー",
+      icon: <NumbersIcon />,
+      value: activeNumberCount === null ? undefined : String(activeNumberCount),
+    });
   }
   const people: Row[] = isAdmin
     ? [
@@ -229,6 +240,16 @@ function BuildingIcon() {
     <Svg>
       <rect x="5" y="3.5" width="14" height="17" rx="1.5" />
       <path d="M9 7.5h2M13 7.5h2M9 11h2M13 11h2M10 20.5v-4h4v4" />
+    </Svg>
+  );
+}
+
+function NumbersIcon() {
+  return (
+    <Svg>
+      <path d="M9 18V6l10-2v12" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
     </Svg>
   );
 }

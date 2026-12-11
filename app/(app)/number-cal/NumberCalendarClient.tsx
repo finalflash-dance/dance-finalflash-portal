@@ -23,7 +23,6 @@ export function NumberCalendarClient({
   numbersError,
   studioGenres,
   generations,
-  isAdmin = false,
 }: {
   currentUserId: string;
   numbers: NumberSummary[];
@@ -35,7 +34,6 @@ export function NumberCalendarClient({
   studioGenres: { id: number; code: string; practices: StudioPractice[] }[];
   /** 対象期の候補 (現役に実在する期。新しい順) */
   generations: number[];
-  isAdmin?: boolean;
 }) {
   const [section, setSection] = useState<"numbers" | "studio">("numbers");
   const [genreFilter, setGenreFilter] = useState<number | null>(null);
@@ -87,7 +85,6 @@ export function NumberCalendarClient({
           numbers={numbers}
           currentUserId={currentUserId}
           loadError={numbersError}
-          isAdmin={isAdmin}
           creating={creating}
           onCreatingChange={setCreating}
         />

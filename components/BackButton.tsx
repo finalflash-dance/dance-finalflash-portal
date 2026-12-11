@@ -21,7 +21,13 @@ export const COORDINATOR_OVERVIEW_EVENT = "coordinator-overview";
 
 /** 運営のまとめ (/staff。v1.67) から開く画面。戻ると運営のまとめへ */
 function isStaffChildPath(path: string): boolean {
-  return path === "/manage" || path.startsWith("/admin") || path.startsWith("/coordinator") || path === "/invites";
+  return (
+    path === "/manage" ||
+    path.startsWith("/admin") ||
+    path.startsWith("/coordinator") ||
+    path === "/invites" ||
+    path === "/staff/numbers"
+  );
 }
 
 /** 運営のまとめそのもの。ホームからも設定からも入るので、入る前の画面へ戻る */
@@ -114,7 +120,9 @@ export function BackButton() {
     </>
   );
 
-  if (BACK_TO_PREVIOUS.includes(pathname.replace(/^\/demo(?=\/)/, ""))) {
+  // ナンバーの画面はナンバータブ・ホームのカレンダー・運営の進行中のナンバーから開くので、来た画面へ戻す (v1.68)
+  const barePath = pathname.replace(/^\/demo(?=\/)/, "");
+  if (BACK_TO_PREVIOUS.includes(barePath) || barePath.startsWith("/numbers/")) {
     return (
       <button
         type="button"

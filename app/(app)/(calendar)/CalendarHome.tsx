@@ -112,8 +112,10 @@ interface Filter {
   genres: string[];
   free: boolean;
   claims?: boolean;
+  /** 3役が足す、参加していないナンバーの練習 (ナンバーの id。v1.68) */
+  numbers?: string[];
 }
-const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false };
+const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers: [] };
 
 type DayView = "list" | "time" | "rooms";
 
@@ -134,6 +136,8 @@ export function CalendarHome({
   keysHref = "/keys",
   staffHref = null,
   scheduleRound = null,
+  otherNumbers = [],
+  otherNumberEvents = [],
   stale = false,
 }: {
   /** 読み込んである範囲 (表示中の月の前後1か月) */
@@ -161,6 +165,10 @@ export function CalendarHome({
   staffHref?: string | null;
   /** 受付中の日程調整 (§6.8 / v1.32.2)。あればホームの一番上にカードを出す */
   scheduleRound?: ScheduleRound | null;
+  /** 3役だけ。参加していない進行中のナンバー (絞り込みで練習を足せる。v1.68) */
+  otherNumbers?: { id: string; name: string }[];
+  /** 3役だけ。otherNumbers の練習 (範囲内) */
+  otherNumberEvents?: MyEvent[];
   /** 端末に残した前回の内容を出している (読み込み中。v1.42)。残し直さない */
   stale?: boolean;
 }) {
@@ -171,6 +179,7 @@ export function CalendarHome({
     saveHomeSnapshot({
       rangeStart, rangeEnd, initialDate, today, events, blocksByDate, numbers, myGenres, genreCodes,
       isOb, currentUserId, upcomingDeadlines, keysSummary, staffHref, scheduleRound,
+      otherNumbers, otherNumberEvents,
     });
     // 同じ描画の内容なので、どれかが変わったときだけ残し直せばよい
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,6 +225,7 @@ export function CalendarHome({
           genres: saved.genres,
           free: Boolean(saved.free),
           claims: Boolean(saved.claims),
+          numbers: Array.isArray(saved.numbers) ? saved.numbers : [],
         });
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
@@ -300,11 +310,23 @@ export function CalendarHome({
     [events],
   );
 
+  // 3役が絞り込みで足した、参加していないナンバーの練習 (v1.68)。日をまたぐ練習は日ごとに割る
+  const otherNumberEntries = useMemo(() => {
+    const picked = new Set(filter.numbers ?? []);
+    if (picked.size === 0) return [];
+    return sortEntries(
+      expandMyEvents(otherNumberEvents.filter((e) => e.numberId && picked.has(e.numberId))),
+    );
+  }, [otherNumberEvents, filter.numbers]);
+
   // 週の帯と月表示に出す予定。絞り込みで足した他ジャンルの公式練も、ジャンルごとに1件で後ろに足す
   // (v1.50.4。今までは自分の予定しか出ず、全ジャンルを足しても月表示が変わらなかった)
   const calendarByDate = useMemo(() => {
-    if (filter.genres.length === 0) return eventsByDate;
+    if (filter.genres.length === 0 && otherNumberEntries.length === 0) return eventsByDate;
     const map = new Map(eventsByDate);
+    for (const entry of otherNumberEntries) {
+      map.set(entry.date, [...(map.get(entry.date) ?? []), entry.event]);
+    }
     for (const [date, blocks] of Object.entries(blocksByDate)) {
       const byGenre = new Map<string, DayBlock[]>();
       for (const block of blocks) {
@@ -330,7 +352,7 @@ export function CalendarHome({
       map.set(date, [...(map.get(date) ?? []), ...others]);
     }
     return map;
-  }, [eventsByDate, blocksByDate, filter.genres, mySlotIds]);
+  }, [eventsByDate, blocksByDate, filter.genres, mySlotIds, otherNumberEntries]);
 
   // 今日の日付の丸はその人の1ジャンの色 (v1.65)。genreCodes の先頭が1ジャン
   const todayColor = genreCodes[0]
@@ -397,6 +419,8 @@ export function CalendarHome({
                   filter={filter}
                   otherGenres={otherGenres}
                   myGenres={GENRE_ORDER.filter((code) => genreCodes.includes(code))}
+                  myNumbers={numbers ?? []}
+                  otherNumbers={otherNumbers}
                   onChange={changeFilter}
                   // 「今日」ボタンが出ている間は1行に収まらないので、文字を畳んで絵だけにする
                   compact={selectedDate !== today}
@@ -536,6 +560,8 @@ export function CalendarHome({
                 blocks={dayBlocks}
                 filter={filter}
                 mySlotIds={mySlotIds}
+                otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
+                onOpenNumber={(id) => router.push(`/numbers/${id}`)}
                 onSelect={setSelected}
                 onClaim={(slot, range) => setClaiming({ date: selectedDate, slot, range })}
                 onShowRooms={() => changeView("rooms")}
@@ -1307,6 +1333,8 @@ function FilterButton({
   filter,
   otherGenres,
   myGenres,
+  myNumbers,
+  otherNumbers,
   onChange,
   compact = false,
 }: {
@@ -1314,11 +1342,24 @@ function FilterButton({
   otherGenres: string[];
   /** 自分のジャンル (1ジャン・2/3ジャン)。常に出るので、オンのまま押せないスイッチで並べる (v1.51.2) */
   myGenres: string[];
+  /** 自分が出ているナンバー。ジャンルと同じく常に出る (v1.68) */
+  myNumbers: { id: string; name: string }[];
+  /** 3役だけ。参加していない進行中のナンバー (v1.68) */
+  otherNumbers: { id: string; name: string }[];
   onChange: (filter: Filter) => void;
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const added = filter.genres.length + (filter.free ? 1 : 0) + (filter.claims ? 1 : 0);
+  const pickedNumbers = (filter.numbers ?? []).filter((id) => otherNumbers.some((n) => n.id === id));
+  const added =
+    filter.genres.length + (filter.free ? 1 : 0) + (filter.claims ? 1 : 0) + pickedNumbers.length;
+
+  function toggleNumber(id: string, on: boolean) {
+    onChange({
+      ...filter,
+      numbers: on ? [...pickedNumbers, id] : pickedNumbers.filter((n) => n !== id),
+    });
+  }
 
   function toggleGenre(code: string, on: boolean) {
     onChange({
@@ -1368,7 +1409,14 @@ function FilterButton({
               </button>
               <button
                 type="button"
-                onClick={() => onChange({ genres: [...otherGenres], free: true, claims: true })}
+                onClick={() =>
+                  onChange({
+                    genres: [...otherGenres],
+                    free: true,
+                    claims: true,
+                    numbers: otherNumbers.map((n) => n.id),
+                  })
+                }
                 className={primaryButtonClass}
               >
                 全部表示
@@ -1394,6 +1442,25 @@ function FilterButton({
                     {code}
                   </span>
                   <Switch label={`${code}は自分のジャンルなので常に表示`} checked disabled onChange={() => {}} />
+                </li>
+              ))}
+              {/* 自分が出ているナンバー (v1.68)。ジャンルと同じく常に出る */}
+              {myNumbers.map((number) => (
+                <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                  <span className="flex min-w-0 items-center gap-2 text-[17px]">
+                    <span
+                      aria-hidden
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: numberColor(number.id).bg }}
+                    />
+                    <span className="truncate">{number.name}</span>
+                  </span>
+                  <Switch
+                    label={`${number.name}は自分が出ているナンバーなので常に表示`}
+                    checked
+                    disabled
+                    onChange={() => {}}
+                  />
                 </li>
               ))}
               <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
@@ -1444,6 +1511,31 @@ function FilterButton({
                 ))}
               </ul>
             </div>
+            {/* 3役だけ (v1.68)。参加していないナンバーの練習を選んで足す */}
+            {otherNumbers.length > 0 ? (
+              <div>
+                <GroupHeader>ほかのナンバーの練習</GroupHeader>
+                <ul className={groupClass}>
+                  {otherNumbers.map((number) => (
+                    <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                      <span className="flex min-w-0 items-center gap-2 text-[17px]">
+                        <span
+                          aria-hidden
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: numberColor(number.id).bg }}
+                        />
+                        <span className="truncate">{number.name}</span>
+                      </span>
+                      <Switch
+                        label={`${number.name}の練習を表示`}
+                        checked={pickedNumbers.includes(number.id)}
+                        onChange={(on) => toggleNumber(number.id, on)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
         </Sheet>
       ) : null}
@@ -1487,6 +1579,8 @@ function DayContent({
   blocks,
   filter,
   mySlotIds,
+  otherNumbers = [],
+  onOpenNumber,
   onSelect,
   onClaim,
   onShowRooms,
@@ -1498,6 +1592,9 @@ function DayContent({
   blocks: DayBlock[];
   filter: Filter;
   mySlotIds: Set<string>;
+  /** 3役が足した、参加していないナンバーの練習 (この日のぶん。v1.68) */
+  otherNumbers?: Entry[];
+  onOpenNumber?: (numberId: string) => void;
   onSelect: (event: MyEvent) => void;
   onClaim: (slot: DayBlock, range: TimeRange) => void;
   onShowRooms: () => void;
@@ -1578,6 +1675,25 @@ function DayContent({
           numberId: null,
           genreCode: block.genreCode,
         }),
+    };
+  });
+
+  // ---- 3役が足した、参加していないナンバーの練習 (v1.68)。押すとナンバーの画面 ----
+  const otherNumberRows: Row[] = otherNumbers.map((entry) => {
+    const event = entry.event;
+    return {
+      key: `other-number-${event.sourceId}-${entry.date}`,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      wholeDay: false,
+      title: event.title,
+      subtitle: [event.location, spanNote(entry.part, event.startTime, event.endTime)]
+        .filter(Boolean)
+        .join(" · "),
+      color: event.numberId ? numberColor(event.numberId) : SLOT_CLAIMED_COLOR,
+      pale: false,
+      side: true,
+      onClick: event.numberId && onOpenNumber ? () => onOpenNumber(event.numberId!) : undefined,
     };
   });
 
@@ -1666,7 +1782,7 @@ function DayContent({
     onClick: () => (rooms.length > 1 ? onShowRooms() : onClaim(block, range)),
   }));
 
-  const others = [...otherRows, ...otherClaimRows, ...freeRows].sort((a, b) =>
+  const others = [...otherRows, ...otherNumberRows, ...otherClaimRows, ...freeRows].sort((a, b) =>
     a.startTime.localeCompare(b.startTime),
   );
 
