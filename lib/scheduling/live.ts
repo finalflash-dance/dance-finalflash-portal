@@ -72,6 +72,23 @@ export async function getOpenRound(today: DateString, viewerId: string | null): 
   return row ? withCounts(row, viewerId) : null;
 }
 
+/**
+ * 自分の回答を見る回 (v1.68。Haru「回答したあとも自分がどのように回答したか見ることができ、修正もできるように」)。
+ * 受付中の回があればそれ。無ければ、今月以降で一番新しい回 (締め切ったあとも自分の回答を見られる)
+ */
+export async function getMyRound(today: DateString, viewerId: string | null): Promise<ScheduleRound | null> {
+  const open = await getOpenRound(today, viewerId);
+  if (open) return open;
+  const { data } = await createAdminClient()
+    .from("schedule_rounds")
+    .select("id, month, deadline, status")
+    .gte("month", `${today.slice(0, 7)}-01`)
+    .order("month", { ascending: false })
+    .limit(1);
+  const row = (data ?? [])[0] as RoundRow | undefined;
+  return row ? withCounts(row, viewerId) : null;
+}
+
 /** その月の回 (無ければ null)。折衝の画面の「日程調整」の欄 */
 export async function getRoundForMonth(month: DateString, viewerId: string | null): Promise<ScheduleRound | null> {
   const { data } = await createAdminClient()

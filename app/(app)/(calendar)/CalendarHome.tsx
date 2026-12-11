@@ -551,7 +551,8 @@ export function CalendarHome({
   return (
     <>
       {/* 日程調整は期限のあるお願いなので、並びの設定に関係なく一番上に出す */}
-      {scheduleRound && scheduleRound.status === "open" ? (
+      {/* 受付中の回。締め切ったあとも、答えた人には自分の回答を見る入口を残す (v1.68) */}
+      {scheduleRound && (isAccepting(scheduleRound, today) || scheduleRound.answeredByMe) ? (
         <ScheduleRoundCard round={scheduleRound} today={today} />
       ) : null}
       {layout.order
@@ -660,7 +661,27 @@ function attendanceTarget(event: MyEvent): AttendanceTarget {
 
 // ---------- 日程調整のお願い (§6.8 / v1.32.2) ----------
 
+function isAccepting(round: ScheduleRound, today: DateString): boolean {
+  return round.status === "open" && today <= round.deadline;
+}
+
 function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: DateString }) {
+  // 締め切ったあとは、自分の回答を見るだけの控えめな行 (v1.68)
+  if (!isAccepting(round, today)) {
+    return (
+      <Link
+        href="/schedule"
+        prefetch
+        className="flex items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-3.5 active:opacity-80"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-semibold">{roundTitle(round)}の回答</span>
+          <span className="block text-[14px] text-[var(--muted)]">受付は終わりました・自分の回答を見る</span>
+        </span>
+        <span aria-hidden className="text-[20px] text-[var(--muted)]">›</span>
+      </Link>
+    );
+  }
   const days = daysBetween(today, round.deadline);
   const due = days <= 0 ? "今日まで" : days === 1 ? "明日まで" : `あと${days}日`;
   return (
@@ -683,7 +704,7 @@ function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: Date
         </span>
         <span className="block text-[14px] opacity-90">
           {round.answeredByMe
-            ? "出られる日を変えるときはここから"
+            ? "自分の回答を見る・直す"
             : "出られる日を教えてください"}
           ・締切 {formatDateLabel(round.deadline)} ({due})
         </span>

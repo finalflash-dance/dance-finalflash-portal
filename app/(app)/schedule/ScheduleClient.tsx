@@ -150,22 +150,31 @@ export function ScheduleAnswerClient({
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-4 py-3">
       <h1 className="text-[28px] font-bold leading-tight">{roundTitle(round)}</h1>
-      <DeadlineCard round={round} answered={answeredCount} total={allKeys.length} />
+      <DeadlineCard
+        round={round}
+        accepting={accepting}
+        answered={answeredCount}
+        total={allKeys.length}
+        counts={countAnswers(allKeys, mine)}
+      />
       <ErrorMessage>{saveError}</ErrorMessage>
       {accepting ? null : (
         <p className="rounded-2xl bg-[var(--cell)] px-4 py-3 text-center text-[15px] text-[var(--muted)]">
-          受付は終わりました
+          受付は終わりました。下はあなたの回答です。直したいときは折衝に伝えてください。
         </p>
       )}
 
-      <BulkCard
-        onApply={(weekdays, mark) =>
-          setMany(
-            keysOf(weekdays.length ? slots.filter((s) => weekdays.includes(getWeekday(s.date))) : slots),
-            mark,
-          )
-        }
-      />
+      {/* 受付中は何度でも直せる。押すたびに保存される (v1.44) */}
+      {accepting ? (
+        <BulkCard
+          onApply={(weekdays, mark) =>
+            setMany(
+              keysOf(weekdays.length ? slots.filter((s) => weekdays.includes(getWeekday(s.date))) : slots),
+              mark,
+            )
+          }
+        />
+      ) : null}
 
       <ul className="space-y-2">
         {slots.map(({ date, ranges }) => {
@@ -190,8 +199,9 @@ export function ScheduleAnswerClient({
                       type="button"
                       // 押すたびに ○ → △ → × → 未回答 (v1.40)
                       onClick={() => setMany([key], NEXT_ANSWER[value])}
+                      disabled={!accepting}
                       aria-label={`${formatDateLabel(date)} ${start}〜${end} ${ANSWER_WORD[value]}`}
-                      className="flex h-12 items-center justify-between gap-2 rounded-xl bg-[var(--fill)] pl-3 pr-1.5 transition-transform active:scale-[0.97]"
+                      className="flex h-12 items-center justify-between gap-2 rounded-xl bg-[var(--fill)] pl-3 pr-1.5 transition-transform active:scale-[0.97] disabled:active:scale-100"
                     >
                       <span className="text-[14px] tabular-nums">
                         {start}〜{end}
@@ -221,14 +231,25 @@ export function ScheduleAnswerClient({
  * 締切と回答の進み具合 (v1.33.1)。状態のチップを並べる代わりに、
  * 一番気にすること (あと何日・どこまで答えたか) を大きく1枚で見せる
  */
+function countAnswers(keys: AnswerKey[], mine: Partial<Record<AnswerKey, Answer>>): Record<Answer | "none", number> {
+  const counts = { ok: 0, maybe: 0, no: 0, none: 0 };
+  for (const key of keys) counts[mine[key] ?? "none"] += 1;
+  return counts;
+}
+
 function DeadlineCard({
   round,
+  accepting,
   answered,
   total,
+  counts,
 }: {
   round: ScheduleRound;
+  accepting: boolean;
   answered: number;
   total: number;
+  /** 自分の回答の内訳 (v1.68)。答えたあとでも、どう答えたかがひと目で分かるように */
+  counts: Record<Answer | "none", number>;
 }) {
   const days = daysBetween(todayInTokyo(), round.deadline);
   const done = total > 0 && answered === total;
@@ -237,7 +258,7 @@ function DeadlineCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[34px] font-bold leading-none tabular-nums">
-            {days <= 0 ? "今日まで" : `あと${days}日`}
+            {!accepting ? "受付終了" : days <= 0 ? "今日まで" : `あと${days}日`}
           </p>
           <p className="mt-1.5 text-[15px] text-[var(--muted)] tabular-nums">
             {formatDateLabel(round.deadline)} 23:59 締切
@@ -250,7 +271,7 @@ function DeadlineCard({
         >
           {/* 全部答えた瞬間にチェックが描かれる (§12「動き」/ v1.36) */}
           {done ? <CheckMark size={16} className="text-white/30" /> : null}
-          {done ? "回答済み" : "受付中"}
+          {done ? "回答済み" : accepting ? "受付中" : "締切"}
         </span>
       </div>
       <div
@@ -266,9 +287,22 @@ function DeadlineCard({
           style={{ width: `${total ? (answered / total) * 100 : 0}%` }}
         />
       </div>
-      <p className="mt-1.5 text-[13px] text-[var(--muted)] tabular-nums">
-        <RollingNumber value={answered} />/{total}コマ
-      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--muted)] tabular-nums">
+        <span>
+          <RollingNumber value={answered} />/{total}コマ
+        </span>
+        {/* 自分の回答の内訳 (v1.68) */}
+        <span className="ml-auto flex items-center gap-2.5" aria-label={(["ok", "maybe", "no", "none"] as const).map((k) => `${ANSWER_WORD[k]} ${counts[k]}`).join("、")}>
+          {(["ok", "maybe", "no", "none"] as const).map((k) => (
+            <span key={k} className="flex items-center gap-1" aria-hidden>
+              <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${ANSWER_STYLE[k].className}`}>
+                {ANSWER_STYLE[k].label}
+              </span>
+              {counts[k]}
+            </span>
+          ))}
+        </span>
+      </div>
     </section>
   );
 }
