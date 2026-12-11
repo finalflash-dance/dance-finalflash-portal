@@ -11,7 +11,7 @@
     "test": "tsx --test \"lib/**/*.test.ts\"",
     "tune:schedule": "tsx scripts/tune-schedule.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
-    "set-passphrase": "tsx --env-file-if-exists=.env.local scripts/set-passphrase.ts",
+    "set-role": "tsx --env-file-if-exists=.env.local scripts/set-role.ts",
     "ios:sync": "tsx --env-file-if-exists=.env.local scripts/cap.ts sync",
     "ios:dev": "tsx --env-file-if-exists=.env.local scripts/cap.ts dev",
     "ios:open": "cap open ios",

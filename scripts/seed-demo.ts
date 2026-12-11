@@ -10,7 +10,7 @@
  * 1. supabase/migrations を番号順に流す (流したものは seed_meta.applied_migrations に記録)
  * 2. 前回の見本 (予定・申請・出欠・ナンバーなど) と見本の部員を消す
  * 3. 部員・予約枠とコマ・申請・出欠・ナンバー・スタ練・イベント・締切・告知などを入れる
- * 4. 合言葉2種と管理者のログインを乱数で作り、demo-credentials.local.md に書く (git に入れない)
+ * 4. 管理者のログインを乱数で作り、招待URLと一緒に、demo-credentials.local.md に書く (git に入れない)
  *
  * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (新規登録して
  * 登録を終えた人) を 3役(管理者) にする。
@@ -170,7 +170,7 @@ async function main() {
     await migrate(sql);
     const credentials = await seed(sql);
     writeFileSync(CREDENTIALS_FILE, credentials);
-    console.log(`\n終わりました。ログインと合言葉は ${CREDENTIALS_FILE} にあります (git には入りません)。`);
+    console.log(`\n終わりました。ログインと招待URLは ${CREDENTIALS_FILE} にあります (git には入りません)。`);
   } finally {
     await sql.end();
   }
@@ -261,7 +261,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     return member;
   };
 
-  // 管理者のログイン (ユーザーIDとパスワード)。合言葉と一緒にファイルへ書く
+  // 管理者のログイン (ユーザーIDとパスワード)。招待URLと一緒にファイルへ書く
   const adminLogin = addMember(22, "admin", "BREAK", "かんり");
   const adminPassword = secret(12);
   for (const [generation, count] of ACTIVE_GENERATIONS) {
@@ -593,13 +593,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
   }
   await sql`insert into public.club_key_holders (user_id) values (${pick(rand, active).id})`;
 
-  // ---- 合言葉 ----
-  // サークル生合言葉はやめた (v1.67)。新規登録は招待URLから
-  const passphrases = { coordinator_pass: secret(), admin_pass: secret() };
-  for (const [key, value] of Object.entries(passphrases)) {
-    await sql`insert into public.app_settings (key, value_hash) values (${key}, ${bcrypt.hashSync(value, 10)})
-      on conflict (key) do update set value_hash = excluded.value_hash, updated_at = now()`;
-  }
+  // 合言葉はやめた (v1.67 でサークル生、v1.68 で折衝・3役)。役割は3役が管理画面で付ける
 
   // ---- 招待URL (v1.67。migration 0039 を流した DB だけ) ----
   let invitePath = "(migration 0039 が未適用のため作っていません)";
@@ -621,14 +615,14 @@ async function seed(sql: postgres.Sql): Promise<string> {
       returning username`;
     promoted = rows.length
       ? `\n${promoteEmail} の人 (${rows[0].username}) を 3役(管理者) にしました。`
-      : `\n${promoteEmail} の人はまだ登録していません。対象アカウントを登録してから、もう一度流すか、設定の「権限」で管理者の合言葉を入れてください。`;
+      : `\n${promoteEmail} の人はまだ登録していません。対象アカウントを登録してから、もう一度流すか、npm run set-role で 3役にしてください。`;
   }
 
   console.log(
     `部員 ${members.length}人・予約枠 ${reservationRows.length}・コマ ${slotRows.length}・申請 ${claimRows.length}・出欠 ${attendanceRows.length}`,
   );
 
-  return `# デモ用のログインと合言葉
+  return `# デモ用のログインと招待URL
 
 npm run seed:demo を流すたびに作り直します。**git に入れないこと。** (${new Date().toISOString()})
 
@@ -636,11 +630,6 @@ npm run seed:demo を流すたびに作り直します。**git に入れない�
 
 - ユーザーID: ${adminLogin.username}
 - パスワード: ${adminPassword}
-
-## 合言葉
-
-- 折衝: ${passphrases.coordinator_pass}
-- 管理者 (3役): ${passphrases.admin_pass}
 
 ## 新規登録の招待URL (2週間)
 

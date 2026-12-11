@@ -276,18 +276,10 @@ export function SettingsClient({
 
       {/*
         **設定の中では一番下** (v1.18.1)。日常的に使うのは通知やテーマで、
-        ここは折衝・3役になるときの一度きりの操作。上のほうにあると、
-        大半の人にとって用の無い欄が目立つ場所を占める。
-
-        OB は合言葉が正しくてもなれないため、欄自体を出さない (SPEC §3.6)。
-        閲覧のみ (v1.30) も同じ (引き継いだはずの3役に自分で戻れないように)。
+        ここは今の権限を見るだけの欄 (v1.68 で合言葉はやめた)。OB と閲覧のみには出さない。
       */}
       {isActiveMember(profile.role) ? (
-        <RoleSection
-          role={profile.role}
-          onError={setError}
-          onNotice={setNotice}
-        />
+        <RoleSection role={profile.role} />
       ) : null}
 
       </div>
@@ -467,85 +459,25 @@ function UrlRow({ label, url }: { label: string; url: string }) {
 }
 
 /**
- * 権限の追加と、折衝・管理画面への入口 (SPEC §6.4.1 / §3.4 / §7)
+ * 今の権限と、運営の画面への入口 (SPEC §6.4.1 / §3.4 / §7)
  *
- * 下部タブバーは ①全体 / ②ナンバー / ③マイ の3タブ固定なので、
- * **`/coordinator` と `/admin` への導線はここにしか無い** (SPEC §7)。
- *
- * 合言葉の照合は /api/role/elevate (service role) が行う。
- * ここは合言葉を送って結果を表示するだけで、権限の判断は一切しない。
+ * v1.68 で合言葉による権限の追加はやめた (Haru「合言葉はやめよう」)。
+ * 役割は3役が管理画面で付ける。ここは今の権限を見せるだけ。
  */
-function RoleSection({
-  role,
-  onError,
-  onNotice,
-}: {
-  role: Profile["role"];
-  onError: (message: string | null) => void;
-  onNotice: (message: string | null) => void;
-}) {
-  const router = useRouter();
-  const [rolePassword, setRolePassword] = useState("");
-  const [pending, setPending] = useState(false);
-
-  async function elevate(e: React.FormEvent) {
-    e.preventDefault();
-    setPending(true);
-    onError(null);
-    onNotice(null);
-    try {
-      const res = await fetch("/api/role/elevate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rolePassword }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        onError(body.error ?? "権限を追加できませんでした。");
-        return;
-      }
-      setRolePassword("");
-      onNotice(body.message ?? "権限を追加しました");
-      // ヘッダのロール表示と、下の折衝・管理リンクを反映させる
-      router.refresh();
-    } finally {
-      setPending(false);
-    }
-  }
-
+function RoleSection({ role }: { role: Profile["role"] }) {
   return (
     <SettingsGroup
       title="権限"
       icon="crown"
       summary={ROLE_SHORT[role] || ROLE_LABELS[role]}
-      hint="折衝か3役の合言葉を入れると、その担当の画面が使えます。今の権限が減ることはありません。"
+      hint="折衝・3役の役割は、3役が管理画面で付けます。"
     >
-
       {/* 運営の画面は運営のまとめから開く (v1.67) */}
       {isCoordinatorOrAbove(role) ? (
         <Link href="/staff" className={secondaryButtonClass}>
           運営の画面を開く
         </Link>
       ) : null}
-
-      <form onSubmit={elevate} className="space-y-3">
-        <Field label="合言葉を入れて権限を追加する">
-          <input
-            type="password"
-            className={inputClass}
-            value={rolePassword}
-            autoComplete="off"
-            onChange={(e) => setRolePassword(e.target.value)}
-          />
-        </Field>
-        <button
-          type="submit"
-          disabled={pending || rolePassword.length === 0}
-          className={secondaryButtonClass}
-        >
-          権限を追加する
-        </button>
-      </form>
     </SettingsGroup>
   );
 }
