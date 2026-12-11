@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { AttendanceSheet } from "@/components/AttendanceSheet";
 import { FilterMenu } from "@/components/FilterMenu";
+import { Sheet } from "@/components/Sheet";
 import {
   ErrorMessage,
   GroupHeader,
@@ -13,13 +14,13 @@ import {
   destructiveButtonClass,
   inputClass,
   secondaryButtonClass,
-  smallButtonClass,
   smallDestructiveButtonClass,
 } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { GENRES, GENRE_BY_ID } from "@/lib/constants";
 import { formatSpanRange, spansMidnight } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
+import { splitMemberName } from "@/lib/member-name";
 import { numberColor, performanceCountdown } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
@@ -771,11 +772,13 @@ function MembersTab({
   const [generation, setGeneration] = useState<number | null>(null);
   const [includeOb, setIncludeOb] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** 「メンバーを追加」の窓 (Figma C4) */
+  const [adding, setAdding] = useState(false);
 
   // 名簿は owner が「追加」を開いたときだけ取りに行く。
   // 閲覧しかしないメンバーには不要なクエリなので既定では引かない
   useEffect(() => {
-    if (!isOwner || candidates !== null) return;
+    if (!isOwner || !adding || candidates !== null) return;
     let cancelled = false;
     (async () => {
       const supabase = createClient();
@@ -814,7 +817,7 @@ function MembersTab({
     return () => {
       cancelled = true;
     };
-  }, [isOwner, candidates, onError]);
+  }, [isOwner, adding, candidates, onError]);
 
   const memberIds = new Set(members.map((m) => m.userId));
   const generations = [
@@ -844,6 +847,7 @@ function MembersTab({
       return;
     }
     setPicked(new Set());
+    setAdding(false);
     showToast(`${ids.length}人をメンバーに追加しました`);
     router.refresh();
   }
@@ -890,43 +894,102 @@ function MembersTab({
   }
 
   return (
-    <div className="space-y-4">
-      <section className="space-y-2">
-        <h2 className="text-[15px] font-bold">メンバー({members.length}人)</h2>
-        <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">
-          {members.map((member) => (
-            <li key={member.userId} className="flex items-center gap-2 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-[15px]">
-                {member.username}
-                {member.userId === number.ownerId ? (
-                  <span className="ml-1 text-[13px] text-[var(--muted)]">(主催)</span>
-                ) : null}
-                {member.isOb ? (
-                  <span className="ml-1 rounded bg-[var(--surface)] px-1 text-[10px] text-[var(--muted)]">
-                    OB/OG
-                  </span>
-                ) : null}
-              </span>
-              {/* 主催は外せない。外すと誰も日程を編集できなくなるため */}
-              {(isOwner || member.userId === currentUserId) &&
-              member.userId !== number.ownerId ? (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => remove(member)}
-                  className={smallButtonClass}
+    <div className="space-y-5">
+      {isOwner ? (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--fill)] text-[17px] font-semibold text-[var(--tint)] active:opacity-70"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 20a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6" />
+          </svg>
+          メンバーを追加
+        </button>
+      ) : null}
+
+      <section>
+        <GroupHeader>
+          <span className="tabular-nums">{members.length}人</span>
+        </GroupHeader>
+        <ul className="overflow-hidden rounded-[20px] bg-[var(--cell)]">
+          {members.map((member, index) => {
+            const name = splitMemberName(member.username);
+            const owner = member.userId === number.ownerId;
+            const mine = member.userId === currentUserId;
+            return (
+              <li key={member.userId} className="flex items-center gap-3 pl-4">
+                <span
+                  aria-hidden
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--tint-soft)] text-[15px] font-bold text-[var(--tint)]"
                 >
-                  {member.userId === currentUserId ? "脱退" : "外す"}
-                </button>
-              ) : null}
-            </li>
-          ))}
+                  {name.name.slice(0, 1)}
+                </span>
+                <span
+                  className={`flex min-w-0 flex-1 items-center gap-2 py-2.5 pr-4 ${
+                    index > 0 ? "border-t border-[var(--separator)]" : ""
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[17px]">
+                      {name.name}
+                      {mine ? <span className="sr-only">(自分)</span> : null}
+                    </span>
+                    {name.generation !== null ? (
+                      <span className="block truncate text-[14px] text-[var(--muted)]">
+                        {name.generation}
+                        {name.genre}
+                      </span>
+                    ) : null}
+                  </span>
+                  {owner ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--status-partial-bg)] px-2 py-0.5 text-[12px] font-semibold text-[var(--status-partial-fg)]">
+                      <CrownGlyph />
+                      主催
+                    </span>
+                  ) : null}
+                  {member.isOb ? (
+                    <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
+                      OB
+                    </span>
+                  ) : null}
+                  {/* 主催は外せない。外すと誰も日程を編集できなくなるため */}
+                  {(isOwner || mine) && !owner ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => remove(member)}
+                      className="shrink-0 px-1 text-[14px] text-[var(--danger-fg)] disabled:opacity-40"
+                    >
+                      {mine ? "脱退" : "外す"}
+                    </button>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </section>
 
-      {isOwner ? (
+      {isOwner && adding ? (
+        <Sheet
+          title="メンバーを追加"
+          onClose={() => {
+            setAdding(false);
+            setPicked(new Set());
+          }}
+          footer={
+            <button
+              type="button"
+              disabled={pending || picked.size === 0}
+              onClick={() => void addPicked()}
+              className={buttonClass}
+            >
+              {picked.size > 0 ? `${picked.size}人を追加` : "追加する人を選ぶ"}
+            </button>
+          }
+        >
         <section className="space-y-2">
-          <h2 className="text-[15px] font-bold">メンバーを追加</h2>
 
           <input
             type="search"
@@ -1035,17 +1098,8 @@ function MembersTab({
             </ul>
           )}
 
-          {picked.size > 0 ? (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => void addPicked()}
-              className={`${buttonClass} rise-in w-full`}
-            >
-              {picked.size}人を追加
-            </button>
-          ) : null}
         </section>
+        </Sheet>
       ) : null}
     </div>
   );

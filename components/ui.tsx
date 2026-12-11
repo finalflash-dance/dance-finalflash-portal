@@ -147,7 +147,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`relative flex rounded-[9px] bg-[var(--fill)] p-0.5 ${size === "large" ? "h-10" : ""}`}
+      className={`relative flex rounded-full bg-[var(--fill)] p-0.5 ${size === "large" ? "h-10" : ""}`}
     >
       {/*
        * 選択の印は1枚だけ置いて、横に滑らせる (v1.31.13)。押したところへ
@@ -155,7 +155,7 @@ export function Segmented<T extends string>({
        */}
       <span
         aria-hidden
-        className="absolute bottom-0.5 top-0.5 rounded-[7px] glass-thumb transition-transform duration-[320ms] ease-[var(--ease-smooth)]"
+        className="absolute bottom-0.5 top-0.5 rounded-full glass-thumb transition-transform duration-[320ms] ease-[var(--ease-smooth)]"
         style={{
           left: 2,
           width: `calc((100% - 4px) / ${options.length})`,
@@ -171,7 +171,7 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={selected}
             onClick={() => onChange(option.value)}
-            className={`relative z-10 flex-1 rounded-[7px] whitespace-nowrap transition-colors ${
+            className={`relative z-10 flex-1 rounded-full whitespace-nowrap transition-colors ${
               size === "large" ? "px-2 text-[14px]" : "px-2 py-1.5 text-[13px]"
             } ${selected ? "font-semibold" : "font-medium text-[var(--foreground)]"}`}
           >
