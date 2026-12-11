@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ErrorMessage, Segmented, buttonClass, inputClass } from "@/components/ui";
+import { Sheet } from "@/components/Sheet";
+import { ErrorMessage, GroupHeader, Segmented, buttonClass, inputClass } from "@/components/ui";
 import { dbErrorMessage } from "@/lib/error-message";
 import { numberColor, performanceCountdown } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateLabel, todayInTokyo } from "@/lib/time";
+import type { DateString } from "@/lib/types";
 
 /**
  * 所属ナンバーの一覧と新規作成 (SPEC.md §6.3 / v1.56)
@@ -39,11 +41,16 @@ export function NumberList({
   currentUserId,
   loadError,
   isAdmin = false,
+  creating,
+  onCreatingChange,
 }: {
   numbers: NumberSummary[];
   currentUserId: string;
   loadError: string | null;
   isAdmin?: boolean;
+  /** 右上の + (画面の見出しの横。NumberCalendarClient) で開く作成の窓 */
+  creating: boolean;
+  onCreatingChange: (open: boolean) => void;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -51,6 +58,8 @@ export function NumberList({
   const [error, setError] = useState<string | null>(loadError);
   const [scope, setScope] = useState<"joined" | "all">("joined");
   const [query, setQuery] = useState("");
+  const setCreating = onCreatingChange;
+  const [showPast, setShowPast] = useState(false);
   const canWrite = useCanWrite();
   const today = todayInTokyo();
 
@@ -87,21 +96,24 @@ export function NumberList({
       return;
     }
     setName("");
+    setCreating(false);
     router.refresh();
   }
+
+  // Figma C1 (v1.66): 本番が近い順 / 本番が決まっていない / 終わったナンバー
+  const upcoming = visible
+    .filter((n) => n.performanceDate && n.performanceDate >= today)
+    .sort((a, b) => (a.performanceDate ?? "").localeCompare(b.performanceDate ?? ""));
+  const undecided = visible.filter((n) => !n.performanceDate);
+  const past = visible
+    .filter((n) => n.performanceDate && n.performanceDate < today)
+    .sort((a, b) => (b.performanceDate ?? "").localeCompare(a.performanceDate ?? ""));
 
   return (
     <>
       <ErrorMessage>{error}</ErrorMessage>
 
-      <section className="space-y-2.5" data-tour="numbers">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-bold">現在進行中のナンバー</h2>
-          <span className="text-[12px] text-[var(--muted)] tabular-nums">
-            {visible.length}件
-          </span>
-        </div>
-
+      <section className="space-y-4" data-tour="numbers" aria-label="ナンバー">
         {isAdmin ? (
           <Segmented
             label="表示するナンバー"
@@ -126,100 +138,142 @@ export function NumberList({
         ) : null}
 
         {visible.length === 0 ? (
-          <p className="rounded-xl bg-[var(--cell)] px-4 py-5 text-center text-[15px] text-[var(--muted)]">
+          <p className="rounded-2xl bg-[var(--cell)] px-4 py-5 text-center text-[15px] text-[var(--muted)]">
             {isAdmin && scope === "all"
               ? q
                 ? "一致するナンバーはありません"
                 : "登録されているナンバーはありません"
               : "所属しているナンバーはありません"}
           </p>
-        ) : (
-          <ul className="space-y-2">
-            {visible.map((number) => {
-              const color = numberColor(number.id);
-              const outside = isAdmin && !(number.isMember ?? true);
-              return (
-                <li key={number.id}>
-                  <Link
-                    href={`/numbers/${number.id}`}
-                    className="flex items-center gap-3 rounded-2xl bg-[var(--cell)] p-3.5 active:opacity-70"
-                  >
-                    <span
-                      aria-hidden
-                      className="h-3.5 w-3.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: color.bg }}
-                    />
-                    <span className="min-w-0 flex-1 space-y-0.5">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate text-[16px] font-semibold">
-                          {number.name}
-                        </span>
-                        {outside ? (
-                          <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]">
-                            参加外
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="block truncate text-[13px] text-[var(--muted)] tabular-nums">
-                        メンバー{number.memberCount}人
-                        {number.isOwner
-                          ? "・主催"
-                          : number.ownerName
-                            ? `・主催: ${number.ownerName}`
-                            : ""}
-                      </span>
-                    </span>
-                    {/* 本番が決まっていれば本番と残り日数、未定なら次回の練習 (v1.65) */}
-                    {number.performanceDate ? (
-                      <span className="shrink-0 text-right tabular-nums leading-tight">
-                        <span className="block text-[11px] text-[var(--muted)]">
-                          本番 {formatDateLabel(number.performanceDate)}
-                        </span>
-                        <span className="block text-[15px] font-semibold text-[var(--tint)]">
-                          {performanceCountdown(number.performanceDate, today)}
-                        </span>
-                      </span>
-                    ) : number.nextEvent ? (
-                      <span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[11px] font-semibold text-[var(--tint)] tabular-nums">
-                        次回 {formatDateLabel(number.nextEvent.date)} {number.nextEvent.startTime}
-                      </span>
-                    ) : null}
-                    <span aria-hidden className="text-[var(--muted)]">
-                      ›
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        ) : null}
+
+        {upcoming.length > 0 ? (
+          <div>
+            <GroupHeader>本番が近い順</GroupHeader>
+            <NumberRows numbers={upcoming} today={today} isAdmin={isAdmin} />
+          </div>
+        ) : null}
+
+        {undecided.length > 0 ? (
+          <div>
+            <GroupHeader>本番が決まっていない</GroupHeader>
+            <NumberRows numbers={undecided} today={today} isAdmin={isAdmin} />
+          </div>
+        ) : null}
+
+        {past.length > 0 ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              aria-expanded={showPast}
+              onClick={() => setShowPast((v) => !v)}
+              className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 text-left text-[16px] active:opacity-70"
+            >
+              <span className="flex-1">終わったナンバー</span>
+              <span className="text-[15px] text-[var(--muted)] tabular-nums">{past.length}</span>
+              <span aria-hidden className={`text-[var(--muted)] transition-transform duration-300 ${showPast ? "rotate-90" : ""}`}>
+                ›
+              </span>
+            </button>
+            {showPast ? <NumberRows numbers={past} today={today} isAdmin={isAdmin} /> : null}
+          </div>
+        ) : null}
       </section>
 
-      {/* 閲覧のみ (v1.30) はナンバーを作らない。所属の一覧だけ見せる */}
-      {canWrite ? (
-        <form
-          onSubmit={create}
-          className="space-y-2 rounded-2xl bg-[var(--cell)] p-3.5"
-          data-tour="number-create"
-        >
-          <h2 className="text-[15px] font-bold">ナンバーを作る</h2>
-          <input
-            aria-label="ナンバー名"
-            value={name}
-            placeholder="例: 初心者BREAK"
-            disabled={pending}
-            onChange={(e) => setName(e.target.value)}
-            className={inputClass}
-          />
-          <button
-            type="submit"
-            disabled={pending || name.trim().length === 0}
-            className={buttonClass}
-          >
-            作成する
-          </button>
-        </form>
+      {/* 閲覧のみ (v1.30) はナンバーを作らない。右上の + から窓で作る (v1.66) */}
+      {canWrite && creating ? (
+        <Sheet title="ナンバーを作る" onClose={() => setCreating(false)}>
+          <form onSubmit={create} className="space-y-3">
+            <input
+              aria-label="ナンバー名"
+              value={name}
+              placeholder="例: 初心者BREAK"
+              disabled={pending}
+              autoFocus
+              onChange={(e) => setName(e.target.value)}
+              className={inputClass}
+            />
+            <button type="submit" disabled={pending || name.trim().length === 0} className={buttonClass}>
+              作る
+            </button>
+          </form>
+        </Sheet>
       ) : null}
     </>
+  );
+}
+
+/**
+ * ナンバーの行 (Figma C1 / v1.66)。左に本番の月と日 (未定なら「未定」)、
+ * ナンバーの色の丸・名前・本番までの日数、右に人数
+ */
+function NumberRows({
+  numbers,
+  today,
+  isAdmin,
+}: {
+  numbers: NumberSummary[];
+  today: DateString;
+  isAdmin: boolean;
+}) {
+  return (
+    <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+      {numbers.map((number, index) => {
+        const color = numberColor(number.id);
+        const outside = isAdmin && !(number.isMember ?? true);
+        const date = number.performanceDate ?? null;
+        const [, month, day] = date ? date.split("-").map(Number) : [];
+        const sub = date
+          ? performanceCountdown(date, today)
+          : number.nextEvent
+            ? `次の練習 ${formatDateLabel(number.nextEvent.date)}`
+            : number.isOwner
+              ? "本番の日を決める"
+              : number.ownerName
+                ? `主催: ${number.ownerName}`
+                : "本番は未定";
+        return (
+          <li key={number.id}>
+            <Link
+              href={`/numbers/${number.id}`}
+              className="flex min-h-[64px] items-center gap-3 pl-4 active:bg-[var(--fill)]"
+            >
+              <span className="w-9 shrink-0 text-center leading-tight tabular-nums">
+                {date ? (
+                  <>
+                    <span className="block text-[11px] text-[var(--muted)]">{month}月</span>
+                    <span className="block text-[20px] font-bold">{day}</span>
+                  </>
+                ) : (
+                  <span className="block text-[13px] font-semibold text-[var(--muted)]">未定</span>
+                )}
+              </span>
+              <span
+                className={`flex min-h-[64px] min-w-0 flex-1 items-center gap-3 py-2.5 pr-4 ${
+                  index > 0 ? "border-t border-[var(--separator)]" : ""
+                }`}
+              >
+                <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color.bg }} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-[16px] font-semibold">{number.name}</span>
+                    {outside ? (
+                      <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]">
+                        参加外
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block truncate text-[13px] text-[var(--muted)] tabular-nums">{sub}</span>
+                </span>
+                <span className="shrink-0 text-[15px] text-[var(--muted)] tabular-nums">{number.memberCount}人</span>
+                <span aria-hidden className="text-[18px] text-[var(--muted)]">
+                  ›
+                </span>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -234,7 +234,6 @@ export default async function NumberTabPage() {
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
-      <h1 className="sr-only">ナンバー</h1>
 
       {loadError ? (
         <p
