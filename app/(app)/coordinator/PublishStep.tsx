@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { GenerationPeriodsSection } from "@/components/GenerationPeriods";
-import { ErrorMessage, GroupHeader, buttonClass, pillButtonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, pillButtonClass } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { GENRES, GENRE_COLORS } from "@/lib/constants";
 import { useRoomById } from "@/lib/rooms";

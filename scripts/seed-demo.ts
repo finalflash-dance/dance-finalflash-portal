@@ -10,7 +10,7 @@
  * 1. supabase/migrations を番号順に流す (流したものは seed_meta.applied_migrations に記録)
  * 2. 前回の見本 (予定・申請・出欠・ナンバーなど) と見本の部員を消す
  * 3. 部員・予約枠とコマ・申請・出欠・ナンバー・スタ練・イベント・締切・告知などを入れる
- * 4. 合言葉3種と管理者のログインを乱数で作り、demo-credentials.local.md に書く (git に入れない)
+ * 4. 合言葉2種と管理者のログインを乱数で作り、demo-credentials.local.md に書く (git に入れない)
  *
  * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (新規登録して
  * 登録を終えた人) を 3役(管理者) にする。
@@ -594,10 +594,22 @@ async function seed(sql: postgres.Sql): Promise<string> {
   await sql`insert into public.club_key_holders (user_id) values (${pick(rand, active).id})`;
 
   // ---- 合言葉 ----
-  const passphrases = { signup_pass: secret(), coordinator_pass: secret(), admin_pass: secret() };
+  // サークル生合言葉はやめた (v1.67)。新規登録は招待URLから
+  const passphrases = { coordinator_pass: secret(), admin_pass: secret() };
   for (const [key, value] of Object.entries(passphrases)) {
     await sql`insert into public.app_settings (key, value_hash) values (${key}, ${bcrypt.hashSync(value, 10)})
       on conflict (key) do update set value_hash = excluded.value_hash, updated_at = now()`;
+  }
+
+  // ---- 招待URL (v1.67。migration 0039 を流した DB だけ) ----
+  let invitePath = "(migration 0039 が未適用のため作っていません)";
+  const [{ ready }] = await sql`select to_regclass('public.signup_invites') is not null as ready`;
+  if (ready) {
+    const token = randomBytes(16).toString("base64url");
+    await sql`update public.signup_invites set stopped_at = now() where stopped_at is null`;
+    await sql`insert into public.signup_invites (token, created_by, valid_days, expires_at)
+      values (${token}, ${adminLogin.id}, 14, now() + interval '14 days')`;
+    invitePath = `/join/${token}`;
   }
 
   // ---- Google で登録済みの人を 3役 に (任意) ----
@@ -627,9 +639,12 @@ npm run seed:demo を流すたびに作り直します。**git に入れない�
 
 ## 合言葉
 
-- サークル生 (新規登録・Google で登録するとき): ${passphrases.signup_pass}
 - 折衝: ${passphrases.coordinator_pass}
 - 管理者 (3役): ${passphrases.admin_pass}
+
+## 新規登録の招待URL (2週間)
+
+- ${invitePath} (サイトのアドレスの後ろに付けて開く)
 ${promoted}
 `;
 }

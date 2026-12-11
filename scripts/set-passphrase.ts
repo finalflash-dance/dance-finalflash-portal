@@ -1,10 +1,9 @@
 /**
- * 合言葉3種を bcrypt ハッシュ化して app_settings に投入する (SPEC.md §14-4 / §3.5)
+ * 合言葉2種を bcrypt ハッシュ化して app_settings に投入する (SPEC.md §14-4 / §3.5)
  *
  *   実行: npm run set-passphrase
  *
  * 対象キー:
- *   signup_pass      … サークル生合言葉 (サインアップ時に必要, §3.2)
  *   coordinator_pass … 折衝パスワード   (ロール昇格, §3.4)
  *   admin_pass       … 管理者パスワード (ロール昇格, §3.4)
  *
@@ -23,7 +22,6 @@ import { createClient } from "@supabase/supabase-js";
 import bcrypt from "bcryptjs";
 
 const KEYS = [
-  { key: "signup_pass", label: "サークル生合言葉 (signup_pass)" },
   { key: "coordinator_pass", label: "折衝パスワード (coordinator_pass)" },
   { key: "admin_pass", label: "管理者パスワード (admin_pass)" },
 ] as const;
