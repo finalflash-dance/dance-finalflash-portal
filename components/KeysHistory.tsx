@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GroupHeader } from "@/components/ui";
 import { dbErrorMessage } from "@/lib/error-message";
-import { keyDate, keyDuration } from "@/lib/key-time";
+import { keyDate } from "@/lib/key-time";
 import { REFRESH_EVENT } from "@/lib/refresh-signal";
 import { useRoomById, useRooms } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
@@ -155,7 +155,6 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
                   {formatAsTokyoTime(item.at)}
                 </time>
                 <div className="flex min-w-0 flex-1 items-start gap-3 rounded-xl border-l-2 border-[var(--border)] bg-[var(--cell)] px-3 py-2.5">
-                  {kind === "club-key" ? <KeyAvatar username={item.who} /> : null}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
                       {kind === "room" ? (
@@ -167,11 +166,8 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
                         </>
                       ) : null}
                       <span className="break-all text-[15px] font-semibold">{item.who}</span>
-                      {kind === "club-key" ? (
-                        <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 text-[var(--muted)]">
-                          {newer ? keyDuration(item.at, newer.at) : "所持中"}
-                        </span>
-                      ) : null}
+                      {/* 部室の鍵は「だれが受け取ったか」だけ (v1.64。保持時間は出さない) */}
+                      {kind === "club-key" ? <span className="text-[var(--muted)]">受け取った</span> : null}
                     </div>
                     {item.body != null ? <p className="whitespace-pre-wrap break-words text-[14px]">{item.body}</p> : null}
                   </div>
@@ -192,14 +188,5 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
         </button>
       ) : null}
     </>
-  );
-}
-
-export function KeyAvatar({ username }: { username: string }) {
-  const initial = Array.from(username.replace(/^\d+[A-Z]+/, ""))[0] ?? "?";
-  return (
-    <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[13px] font-bold text-[var(--tint)]">
-      {initial}
-    </span>
   );
 }

@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { ClubKeyBoard } from "@/components/ClubKeyBoard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { readBoardMessages } from "@/lib/board-messages";
 import { KEY_HISTORY_LIMIT, toKeyHolderRows } from "@/lib/club-key";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
@@ -19,14 +18,11 @@ export default async function ClubKeyPage() {
   if (profile.role === "ob") redirect("/");
 
   const supabase = await createClient();
-  const [keyResult, messagesResult] = await Promise.all([
-    supabase
-      .from("club_key_holders")
-      .select("id, user_id, taken_at, profiles(username)")
-      .order("taken_at", { ascending: false })
-      .limit(KEY_HISTORY_LIMIT),
-    readBoardMessages(supabase, "club_key", null),
-  ]);
+  const keyResult = await supabase
+    .from("club_key_holders")
+    .select("id, user_id, taken_at, profiles(username)")
+    .order("taken_at", { ascending: false })
+    .limit(KEY_HISTORY_LIMIT);
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
@@ -34,7 +30,6 @@ export default async function ClubKeyPage() {
       <ClubKeyBoard
         initialRows={toKeyHolderRows(keyResult.data)}
         currentUserId={profile.user_id}
-        initialMessages={messagesResult.messages}
       />
     </main>
   );

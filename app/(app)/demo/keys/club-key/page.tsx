@@ -10,7 +10,6 @@ export default function DemoClubKey() {
       <ClubKeyBoard
         initialRows={boards.keyHolderRows}
         currentUserId={DEMO_USER_ID}
-        initialMessages={boards.keyMessages}
       />
     </main>
   );
