@@ -36,6 +36,7 @@ import {
 import type { Profile } from "@/lib/types";
 
 import { SettingsGroup } from "@/components/SettingsGroup";
+import { Sheet } from "@/components/Sheet";
 import { splitMemberName } from "@/lib/member-name";
 
 import { HomeLayoutSection } from "./HomeLayoutSection";
@@ -117,28 +118,8 @@ export function SettingsClient({
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
       <h1 className="text-[34px] font-bold leading-tight">設定</h1>
 
-      {/* 自分 (Figma B3): 頭文字の丸・名前・期とジャンルと役割 */}
-      <section aria-label="自分" className="flex items-center gap-4 rounded-[22px] bg-[var(--cell)] px-4 py-4">
-        <span
-          aria-hidden
-          className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[var(--tint-soft)] text-[22px] font-bold text-[var(--tint)]"
-        >
-          {splitMemberName(profile.username).name.slice(0, 1)}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[22px] font-bold leading-tight">
-            {splitMemberName(profile.username).name}
-          </span>
-          <span className="block truncate text-[15px] text-[var(--muted)]">
-            {[
-              `${profile.generation}期 ${GENRE_BY_ID.get(profile.main_genre_id)?.code ?? ""}`.trim(),
-              ROLE_SHORT[profile.role],
-            ]
-              .filter(Boolean)
-              .join("・")}
-          </span>
-        </span>
-      </section>
+      {/* 自分 (Figma B3): 頭文字の丸・名前・期とジャンルと役割。押すと名前を変えられる (v1.68) */}
+      <ProfileCard profile={profile} />
 
       <ErrorMessage>{error}</ErrorMessage>
       {notice ? (
@@ -580,5 +561,149 @@ function SubgenreSection({
       {/* 変えると過去の練習が消えるのでは、と迷わないように (§6.4.1 / v1.36) */}
       <p className="text-[14px] text-[var(--muted)]">今日から先の予定に反映されます。</p>
     </SettingsGroup>
+  );
+}
+
+/**
+ * 設定の上の「自分」の枠 (Figma B3 / SPEC §6.4.1 / v1.68)
+ *
+ * 押すと名前を変える窓が開く。名前を変えるとユーザーID
+ * (`{期}{1ジャン}{名前}`) も変わるので、窓の中で新しいIDを先に見せる。
+ * 期と1ジャンは本人では変えず、3役に頼む (アカウントの説明と同じ)。
+ */
+function ProfileCard({ profile }: { profile: Profile }) {
+  const router = useRouter();
+  const current = splitMemberName(profile.username).name;
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(current);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  const trimmed = name.trim();
+  const genreCode = GENRE_BY_ID.get(profile.main_genre_id)?.code ?? "";
+  const nextUsername = `${profile.generation}${genreCode}${trimmed}`;
+  const unchanged = trimmed === current;
+
+  function openSheet() {
+    setName(current);
+    setError(null);
+    setOpen(true);
+  }
+
+  async function save() {
+    if (!trimmed || unchanged || pending) return;
+    setPending(true);
+    setError(null);
+    const res = await fetch("/api/me/name", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ displayName: trimmed }),
+    }).catch(() => null);
+    const body = (await res?.json().catch(() => null)) as
+      | { username?: string; error?: string }
+      | null;
+    setPending(false);
+    if (!res || !res.ok) {
+      setError(body?.error ?? "名前を変えられませんでした。通信を確かめてください。");
+      return;
+    }
+    setOpen(false);
+    setSaved(body?.username ?? nextUsername);
+    router.refresh();
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openSheet}
+        aria-label={`${current} 名前を変える`}
+        className="flex w-full items-center gap-4 rounded-[22px] bg-[var(--cell)] px-4 py-4 text-left active:opacity-70"
+      >
+        <span
+          aria-hidden
+          className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[var(--tint-soft)] text-[22px] font-bold text-[var(--tint)]"
+        >
+          {current.slice(0, 1)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[22px] font-bold leading-tight">
+            {current}
+          </span>
+          <span className="block truncate text-[15px] text-[var(--muted)]">
+            {[
+              `${profile.generation}期 ${genreCode}`.trim(),
+              ROLE_SHORT[profile.role],
+            ]
+              .filter(Boolean)
+              .join("・")}
+          </span>
+        </span>
+        <svg
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden
+          className="shrink-0 text-[var(--muted)]"
+        >
+          <path
+            d="M9 5l7 7-7 7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+
+      {saved ? (
+        <p className="rounded-lg bg-[var(--surface)] px-3 py-2 text-[15px]">
+          名前を変えました。新しいユーザーIDは「{saved}」です。
+        </p>
+      ) : null}
+
+      {open ? (
+        <Sheet
+          title="名前を変える"
+          onClose={() => setOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={save}
+              disabled={!trimmed || unchanged || pending}
+              className="h-[50px] w-full rounded-[14px] bg-[var(--tint)] text-[17px] font-semibold text-white disabled:opacity-40"
+            >
+              {pending ? "保存しています" : "保存"}
+            </button>
+          }
+        >
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <label className="block">
+              <span className="mb-1 block text-[15px] text-[var(--muted)]">名前</span>
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={20}
+                autoFocus
+                autoComplete="nickname"
+                className="h-[48px] w-full rounded-[12px] bg-[var(--cell)] px-3 text-[17px]"
+              />
+            </label>
+            <p className="text-[15px] text-[var(--muted)]">
+              ユーザーIDも「{trimmed ? nextUsername : "-"}」に変わります。パスキーはそのまま使えます。
+            </p>
+            <ErrorMessage>{error}</ErrorMessage>
+          </form>
+        </Sheet>
+      ) : null}
+    </>
   );
 }
