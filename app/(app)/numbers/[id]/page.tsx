@@ -36,14 +36,20 @@ export default async function NumberDetailPage({
 
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data }, claimsRes] = await Promise.all([
-    supabase
+  // 本番の日 (0038) が無い DB では列を外して読み直す (SPEC.md §6.3 / v1.65)
+  const columns =
+    "id, name, owner_id, number_members(user_id, profiles(username, generation, main_genre_id, role)), number_events(id, date, start_time, end_time, place, note)";
+  async function loadNumber() {
+    const withPerformance = await supabase
       .from("numbers")
-      .select(
-        "id, name, owner_id, number_members(user_id, profiles(username, generation, main_genre_id, role)), number_events(id, date, start_time, end_time, place, note)",
-      )
+      .select(`${columns}, performance_date`)
       .eq("id", id)
-      .maybeSingle(),
+      .maybeSingle();
+    if (!withPerformance.error || !isMissingRelation(withPerformance.error)) return withPerformance;
+    return supabase.from("numbers").select(columns).eq("id", id).maybeSingle();
+  }
+  const [{ data }, claimsRes] = await Promise.all([
+    loadNumber(),
     supabase
       .from("claims")
       .select(
@@ -62,6 +68,7 @@ export default async function NumberDetailPage({
     id: string;
     name: string;
     owner_id: string;
+    performance_date?: string | null;
     number_members: {
       user_id: string;
       profiles: {
@@ -121,7 +128,12 @@ export default async function NumberDetailPage({
 
   return (
     <NumberDetailClient
-      number={{ id: row.id, name: row.name, ownerId: row.owner_id }}
+      number={{
+        id: row.id,
+        name: row.name,
+        ownerId: row.owner_id,
+        performanceDate: "performance_date" in row ? (row.performance_date ?? null) : undefined,
+      }}
       members={(row.number_members ?? []).map((member) => ({
         userId: member.user_id,
         username: member.profiles?.username ?? "(不明)",

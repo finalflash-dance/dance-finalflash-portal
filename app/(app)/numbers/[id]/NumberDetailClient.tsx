@@ -17,7 +17,7 @@ import { confirmAction } from "@/lib/confirm";
 import { GENRES, GENRE_BY_ID } from "@/lib/constants";
 import { formatSpanRange, spansMidnight } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
-import { numberColor } from "@/lib/numbers";
+import { numberColor, performanceCountdown } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
 import { showToast } from "@/lib/toast";
@@ -48,6 +48,8 @@ interface NumberInfo {
   id: string;
   name: string;
   ownerId: string;
+  /** 本番の日。undefined は 0038 が未適用で欄を出さない (v1.65) */
+  performanceDate?: string | null;
 }
 
 interface Member {
@@ -145,6 +147,16 @@ export function NumberDetailClient({
           </p>
         </div>
       </div>
+
+      {number.performanceDate !== undefined ? (
+        <PerformanceDate
+          numberId={number.id}
+          date={number.performanceDate}
+          today={today}
+          editable={isOwner}
+          onError={setError}
+        />
+      ) : null}
 
       <nav aria-label="ナンバーの手順">
         <ol className="grid grid-cols-3 gap-1.5">
@@ -990,5 +1002,88 @@ function MembersTab({
         </section>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 本番の日 (SPEC.md §6.3 / v1.65)。主催は日付を選んで変えられる。
+ * 未定のときは主催にだけ「本番の日を決める」を出す
+ */
+function PerformanceDate({
+  numberId,
+  date,
+  today,
+  editable,
+  onError,
+}: {
+  numberId: string;
+  date: string | null;
+  today: string;
+  editable: boolean;
+  onError: (message: string | null) => void;
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+
+  async function save(value: string | null) {
+    setPending(true);
+    onError(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("numbers")
+      .update({ performance_date: value })
+      .eq("id", numberId);
+    setPending(false);
+    if (error) {
+      onError(dbErrorMessage("本番の日を保存できませんでした", error));
+      return;
+    }
+    showToast(value ? "本番の日を保存しました" : "本番の日を消しました");
+    router.refresh();
+  }
+
+  if (!date && !editable) return null;
+
+  return (
+    <section className="flex min-h-14 items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-[var(--muted)]">本番</span>
+        {date ? (
+          <span className="block text-[17px] font-semibold tabular-nums">
+            {formatDateLabel(date)}
+            <span className="ml-2 text-[var(--tint)]">{performanceCountdown(date, today)}</span>
+          </span>
+        ) : (
+          <span className="block text-[15px] text-[var(--muted)]">まだ決まっていません</span>
+        )}
+      </span>
+      {editable ? (
+        <span className="flex shrink-0 items-center gap-2">
+          <label className="relative">
+            <span className="sr-only">本番の日</span>
+            <input
+              type="date"
+              value={date ?? ""}
+              disabled={pending}
+              onChange={(event) => void save(event.target.value || null)}
+              className="h-10 rounded-full bg-[var(--fill)] px-3 text-[15px] font-semibold text-[var(--tint)] disabled:opacity-50"
+            />
+          </label>
+          {date ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void save(null)}
+              aria-label="本番の日を消す"
+              className="grid h-10 w-10 place-items-center rounded-full bg-[var(--fill)] text-[var(--muted)] disabled:opacity-50"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          ) : null}
+        </span>
+      ) : null}
+    </section>
   );
 }
