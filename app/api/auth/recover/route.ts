@@ -1,3 +1,4 @@
+import { isAuthJsonRequest } from "@/lib/auth/json-request";
 import { issueSession } from "@/lib/auth/issue-session";
 import { hashRecoveryToken, readRecoveryLink, recoveryResponse, RECOVERY_FAILED, RECOVERY_INVALID, RECOVERY_UNAVAILABLE } from "@/lib/auth/recovery-link";
 import { hasSupabaseEnv } from "@/lib/env";
@@ -7,6 +8,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
+  if (!isAuthJsonRequest(request)) {
+    return Response.json({ error: "このリクエスト形式は使えません。" }, { status: 415 });
+  }
+
   if (!hasSupabaseEnv()) return recoveryResponse({ error: RECOVERY_UNAVAILABLE }, 503);
   if (!await hitRateLimit(`recover:ip:${clientIp(request)}`, 5, 60_000)) {
     return recoveryResponse({ error: "試行回数が多すぎます。1分ほど待ってください。" }, 429);

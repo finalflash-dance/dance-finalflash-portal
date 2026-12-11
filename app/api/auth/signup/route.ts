@@ -1,3 +1,4 @@
+import { isAuthJsonRequest } from "@/lib/auth/json-request";
 import { z } from "zod";
 
 import { issueSession } from "@/lib/auth/issue-session";
@@ -46,6 +47,10 @@ const schema = z
   });
 
 export async function POST(request: Request) {
+  if (!isAuthJsonRequest(request)) {
+    return Response.json({ error: "このリクエスト形式は使えません。" }, { status: 415 });
+  }
+
   // 試行回数の制限は DB で数える (§13.2 / v1.31.4)。IP ごと 5回/分
   if (!(await hitRateLimit(`signup:ip:${clientIp(request)}`, 5, 60_000))) {
     return Response.json(

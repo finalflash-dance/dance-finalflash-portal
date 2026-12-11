@@ -1,3 +1,4 @@
+import { isAuthJsonRequest } from "@/lib/auth/json-request";
 import { z } from "zod";
 
 import { requireRole } from "@/lib/auth/guard";
@@ -11,6 +12,10 @@ const idSchema = z.uuid();
 const optionsSchema = z.object({ revokeExisting: z.boolean().default(true) });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!isAuthJsonRequest(request)) {
+    return Response.json({ error: "このリクエスト形式は使えません。" }, { status: 415 });
+  }
+
   const actor = await requireRole("admin");
   if (actor instanceof Response) return actor;
 
