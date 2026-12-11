@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { SettingsGroup } from "@/components/SettingsGroup";
-import { Switch, primaryButtonClass } from "@/components/ui";
+import { GroupFooter, GroupHeader, Switch, groupClass } from "@/components/ui";
 import {
   isIos,
   isStandalone,
@@ -95,6 +95,26 @@ const DEFAULT_PREFS: PushPrefs = {
 };
 
 type Status = "checking" | "unsupported" | "ready";
+
+/** カードに出す短い名前 (Figma B3「練習・鍵」) */
+const SHORT_NAMES: Record<keyof PushPrefs, string> = {
+  schedule: "練習",
+  room: "鍵",
+  key: "部室",
+  message: "掲示板",
+  reminder: "予定",
+  deadline: "締切",
+  announcement: "告知",
+};
+
+function summarize(categories: { key: keyof PushPrefs }[], prefs: PushPrefs): string {
+  const on = categories.filter((c) => prefs[c.key]).map((c) => SHORT_NAMES[c.key]);
+  if (on.length === 0) return "オン";
+  // 練習と鍵をよく使うので先に出す
+  const order = ["練習", "鍵", "予定", "締切", "告知", "部室", "掲示板"];
+  const sorted = on.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return sorted.length > 2 ? `${sorted.slice(0, 2).join("・")}など` : sorted.join("・");
+}
 
 export function PushSection({ vapidPublicKey }: { vapidPublicKey: string }) {
   const [status, setStatus] = useState<Status>("checking");
@@ -282,7 +302,7 @@ export function PushSection({ vapidPublicKey }: { vapidPublicKey: string }) {
     <SettingsGroup
       title="通知"
       icon="bell"
-      summary={status === "ready" && subscribed ? "オン" : "オフ"}
+      summary={status === "ready" && subscribed ? summarize(categories, prefs) : "オフ"}
       hint="この端末だけの設定です。別の端末では別に登録が要ります。iPhone は、ホーム画面に追加したアイコンから開いたときだけ届きます。"
     >
 
@@ -320,57 +340,51 @@ export function PushSection({ vapidPublicKey }: { vapidPublicKey: string }) {
         </div>
       ) : null}
 
-      {status === "ready" && !subscribed ? (
-        <div className="space-y-2">
-          {denied ? (
-            <p className="text-[15px] text-[var(--danger-fg)]">
-              通知がブロックされています。端末の設定でこのサイトの通知を許可してから、もう一度押してください。
-            </p>
-          ) : null}
-          <button
-            type="button"
-            onClick={enable}
-            disabled={busy}
-            className={primaryButtonClass}
-          >
-            この端末で通知を受け取る
-          </button>
-        </div>
-      ) : null}
-
       {/*
         通知の種類 (v1.31.12)。**オンにする前から一覧を見せる** — 何が届くのかが
-        分からないとオンにする理由も分からない。オンにするまでは選べない状態で出す
+        分からないとオンにする理由も分からない。オンにするまでは選べない状態で出す。
+        v1.67 で Figma B3b の形 (受け取るもの → この端末) にした
       */}
-      <div className="space-y-2">
-        <p className="text-[15px] font-semibold">届く通知</p>
-        <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--fill)]">
+      <section>
+        <GroupHeader>受け取るもの</GroupHeader>
+        <ul className={groupClass}>
           {categories.map((category) => (
-            <li key={category.key} className="flex items-center gap-3 px-3 py-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[16px]">{category.label}</span>
-                <span className="block text-[13px] text-[var(--muted)]">{category.hint}</span>
-              </span>
+            <li key={category.key} className="flex min-h-[52px] items-center gap-3 px-4 py-2">
+              <span className="min-w-0 flex-1 text-[17px]">{category.label}</span>
               <Switch
                 checked={subscribed ? prefs[category.key] : false}
                 disabled={!subscribed || busy}
-                label={category.label}
+                label={`${category.label}。${category.hint}`}
                 onChange={() => toggle(category.key)}
               />
             </li>
           ))}
         </ul>
-        {!subscribed ? null : (
-          <button
-            type="button"
-            onClick={disable}
-            disabled={busy}
-            className="h-11 text-[15px] text-[var(--danger-fg)] disabled:opacity-50"
-          >
-            この端末への通知を止める
-          </button>
-        )}
-      </div>
+      </section>
+
+      {status === "ready" ? (
+        <section>
+          <GroupHeader>この端末</GroupHeader>
+          <div className={groupClass}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={subscribed}
+              onClick={subscribed ? disable : enable}
+              disabled={busy}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 text-left active:bg-[var(--fill)] disabled:opacity-50"
+            >
+              <span className="text-[17px]">この端末で受け取る</span>
+              <span className="text-[17px] text-[var(--muted)]">{subscribed ? "オン" : "オフ"}</span>
+            </button>
+          </div>
+          <GroupFooter>
+            {denied
+              ? "通知がブロックされています。端末の設定でこのサイトの通知を許可してから、もう一度押してください。"
+              : "オフにすると、この端末だけ通知が止まります。"}
+          </GroupFooter>
+        </section>
+      ) : null}
     </SettingsGroup>
   );
 }

@@ -4,6 +4,7 @@ import type { PasskeyListItem } from "@supabase/supabase-js";
 import { useCallback, useEffect, useState } from "react";
 
 import { PasskeyAction } from "@/components/PasskeyAction";
+import { SettingsGroup } from "@/components/SettingsGroup";
 import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
 import { passkeyError } from "@/lib/auth/passkey-browser";
 import { confirmAction } from "@/lib/confirm";
@@ -70,13 +71,18 @@ export function PasskeySection({ active }: { active: boolean }) {
   }
 
   return (
-    <section id="passkeys" className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
-      <h2 className="text-[17px] font-semibold">パスキー</h2>
+    <SettingsGroup
+      title="パスキー"
+      icon="passkey"
+      anchor="passkeys"
+      summary={keys === null ? undefined : `${keys.length}件`}
+      hint="パスキーは顔認証や指紋でログインする仕組みです。機種を変えたときは、新しい端末でここから追加してください。"
+    >
       {keys?.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">{active ? "パスキーを登録すると、次回からパスキーでログインできます。" : "登録済みのパスキーはありません"}</p>
       ) : null}
       {keys?.length ? (
-        <ul className="divide-y divide-[var(--separator)]">
+        <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)] px-4">
           {keys.map((key, index) => {
             const label = key.friendly_name || `パスキー ${index + 1}`;
             return (
@@ -105,6 +111,6 @@ export function PasskeySection({ active }: { active: boolean }) {
       ) : null}
       <ErrorMessage>{error}</ErrorMessage>
       <PasskeyAction mode="register" label="この端末を追加" onSuccess={refresh} />
-    </section>
+    </SettingsGroup>
   );
 }

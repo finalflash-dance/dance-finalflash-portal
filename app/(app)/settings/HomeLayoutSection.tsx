@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { SettingsGroup } from "@/components/SettingsGroup";
 import { Switch } from "@/components/ui";
 import {
+  DEFAULT_HOME_LAYOUT,
   HOME_SECTION_LABELS,
   REQUIRED_SECTIONS,
   readHomeLayout,
@@ -53,7 +54,11 @@ export function HomeLayoutSection({ showStaff = false }: { showStaff?: boolean }
     <SettingsGroup
       title="ホームの並び"
       icon="layout"
-      summary={`${HOME_SECTION_LABELS[visibleOrder[0]].split("・")[0]}が一番上`}
+      summary={
+        layout.hidden.length === 0 && layout.order.join() === DEFAULT_HOME_LAYOUT.order.join()
+          ? "いつもの順"
+          : `${HOME_SECTION_LABELS[visibleOrder[0]].split("・")[0]}が一番上`
+      }
       hint="よく見る欄を上に置けます。使わない欄はオフにすると隠れます。この端末だけの設定です。"
     >
       <ol className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">

@@ -9,7 +9,6 @@ import { useEffect, useState } from "react";
 import {
   ErrorMessage,
   Field,
-  destructiveButtonClass,
   fillButtonClass,
   inputClass,
   mediumButtonClass,
@@ -37,6 +36,7 @@ import {
 import type { Profile } from "@/lib/types";
 
 import { SettingsGroup } from "@/components/SettingsGroup";
+import { splitMemberName } from "@/lib/member-name";
 
 import { HomeLayoutSection } from "./HomeLayoutSection";
 import { PushSection } from "./PushSection";
@@ -47,6 +47,15 @@ import { PushSection } from "./PushSection";
  * サブジャンルは RLS の範囲内なのでブラウザから直接 upsert / delete する。
  * 購読トークンは RLS ポリシーが無く触れないため、再発行だけサーバー API を叩く。
  */
+/** 自分の行に出す役割の短い名前 (Figma B3「3役」) */
+const ROLE_SHORT: Record<Profile["role"], string> = {
+  ob: "OB/OG",
+  member: "",
+  coordinator: "折衝",
+  admin: "3役",
+  viewer: "閲覧のみ",
+};
+
 export function SettingsClient({
   profile,
   initialToken,
@@ -106,7 +115,30 @@ export function SettingsClient({
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
-      <h1 className="text-[28px] font-bold leading-tight">設定</h1>
+      <h1 className="text-[34px] font-bold leading-tight">設定</h1>
+
+      {/* 自分 (Figma B3): 頭文字の丸・名前・期とジャンルと役割 */}
+      <section aria-label="自分" className="flex items-center gap-4 rounded-[22px] bg-[var(--cell)] px-4 py-4">
+        <span
+          aria-hidden
+          className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[var(--tint-soft)] text-[22px] font-bold text-[var(--tint)]"
+        >
+          {splitMemberName(profile.username).name.slice(0, 1)}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[22px] font-bold leading-tight">
+            {splitMemberName(profile.username).name}
+          </span>
+          <span className="block truncate text-[15px] text-[var(--muted)]">
+            {[
+              `${profile.generation}期 ${GENRE_BY_ID.get(profile.main_genre_id)?.code ?? ""}`.trim(),
+              ROLE_SHORT[profile.role],
+            ]
+              .filter(Boolean)
+              .join("・")}
+          </span>
+        </span>
+      </section>
 
       <ErrorMessage>{error}</ErrorMessage>
       {notice ? (
@@ -116,7 +148,7 @@ export function SettingsClient({
       ) : null}
 
       {/* カードを2列に並べる (v1.31.11)。押すと下から窓が開く */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
       <SettingsGroup
         title="アカウント"
         icon="account"
@@ -260,20 +292,13 @@ export function SettingsClient({
 
       </div>
 
-      {profile.role !== "ob" ? (
-        <Link href="/history" className="flex min-h-11 items-center justify-between rounded-xl bg-[var(--cell)] px-4 text-[15px] font-semibold">
-          施設利用履歴 <span aria-hidden className="text-[var(--muted)]">›</span>
-        </Link>
-      ) : null}
-
-      {/* ログアウトは設定ではなく操作なので、すべての後ろに置く */}
-      <div className="pt-4">
+      {/* ログアウトは設定ではなく操作なので、すべての後ろに置く。白い丸い板に赤い文字 (Figma B3) */}
+      <div className="pt-1">
         <button
           type="button"
           onClick={logout}
           disabled={pending}
-          // iOS の設定と同じく、抜ける操作は赤い文字 (v1.50)
-          className={destructiveButtonClass}
+          className="flex h-[52px] w-full items-center justify-center rounded-full bg-[var(--cell)] text-[17px] font-medium text-[var(--danger-fg)] active:opacity-70 disabled:opacity-40"
         >
           ログアウト
         </button>
@@ -491,8 +516,8 @@ function RoleSection({
   return (
     <SettingsGroup
       title="権限"
-      icon="key"
-      summary={ROLE_LABELS[role]}
+      icon="crown"
+      summary={ROLE_SHORT[role] || ROLE_LABELS[role]}
       hint="折衝か3役の合言葉を入れると、その担当の画面が使えます。今の権限が減ることはありません。"
     >
 

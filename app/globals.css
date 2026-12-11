@@ -28,6 +28,8 @@
   --primary-fg: #ffffff;
   /* 頭文字の丸などの薄い青 (v1.67) */
   --tint-soft: #e3eefb;
+  /* タブバーの選んでいるタブの下の丸 (v1.67 / Figma B1) */
+  --tab-lens: rgba(118, 118, 128, 0.16);
   /* 未回答の帯と点 (v1.67) */
   --status-none-dot: #c7c7cc;
 
@@ -141,6 +143,7 @@
   --primary: #2a74d9;
   --primary-fg: #ffffff;
   --tint-soft: rgba(122, 185, 255, 0.18);
+  --tab-lens: rgba(255, 255, 255, 0.14);
   --status-none-dot: #545458;
 
   /* 暗い面の上では、濃い赤は沈んで読めない。明度を上げて彩度を下げる */
