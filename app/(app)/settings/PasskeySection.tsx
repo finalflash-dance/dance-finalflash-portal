@@ -10,7 +10,7 @@ import { passkeyError } from "@/lib/auth/passkey-browser";
 import { confirmAction } from "@/lib/confirm";
 import { createClient } from "@/lib/supabase/client";
 
-export function PasskeySection({ active }: { active: boolean }) {
+export function PasskeySection({ active, username }: { active: boolean; username?: string }) {
   const [keys, setKeys] = useState<PasskeyListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -110,7 +110,7 @@ export function PasskeySection({ active }: { active: boolean }) {
         </ul>
       ) : null}
       <ErrorMessage>{error}</ErrorMessage>
-      <PasskeyAction mode="register" label="この端末を追加" onSuccess={refresh} />
+      <PasskeyAction mode="register" label="この端末を追加" userName={username} onSuccess={refresh} />
     </SettingsGroup>
   );
 }

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { closeSettings } from "@/components/SettingsButton";
+import { cameByReturn, isTabPath, markReturnNavigation, noteArrival } from "@/lib/back-navigation";
 
 /**
  * ヘッダー左上の戻るボタン (SPEC §6.7.13 / v1.31.8 → v1.31.9)。
@@ -84,6 +85,13 @@ const BACK_TO_PREVIOUS = [
  */
 let inAppNavigations = -1;
 
+/** 1つ前に開いていた画面 (v1.68。運営のまとめから開いた画面を「入る前の画面」と取り違えないため) */
+let previousPath: string | null = null;
+
+function isStaffArea(bare: string): boolean {
+  return bare === "/staff" || isStaffChildPath(bare);
+}
+
 /** 丸いガラスの ‹ だけ (v1.67。Figma「UI案 v4」。行き先の名前は読み上げにだけ渡す) */
 const CLASS_NAME =
   "glass glass-press grid h-11 w-11 place-items-center rounded-full text-[var(--foreground)]";
@@ -93,11 +101,16 @@ export function BackButton() {
   const router = useRouter();
   useEffect(() => {
     inAppNavigations += 1;
+    noteArrival(pathname);
     const bare = pathname.replace(/^\/demo(?=\/)/, "");
-    if (!isStaffPath(pathname) && !isStaffChildPath(bare)) {
-      const clean = pathname.replace(/^\/demo(?=\/)/, "");
+    const prev = previousPath;
+    previousPath = bare;
+    // 運営のまとめ (とその中の画面) から開いた画面は「入る前の画面」にしない (v1.68)。
+    // 使用記録を運営のまとめから開いて戻ると、運営のまとめの戻るが使用記録を指し、
+    // 使用記録の戻る (来た画面へ) と行き来が止まらなかった
+    if (!isStaffArea(bare) && (isTabPath(bare) || !(prev !== null && isStaffArea(prev)))) {
       staffReturn.href = `${pathname}${window.location.search}`;
-      staffReturn.label = clean === "/settings" ? "設定" : "戻る";
+      staffReturn.label = bare === "/settings" ? "設定" : "戻る";
     }
   }, [pathname]);
   const baseTarget = backTarget(pathname);
@@ -126,7 +139,14 @@ export function BackButton() {
     return (
       <button
         type="button"
-        onClick={() => (inAppNavigations > 0 ? router.back() : router.push(target.href))}
+        onClick={() => {
+          // 戻るとして push で着いた画面で router.back() すると、送ってきた画面へ戻って行き来が止まらない (v1.68)
+          if (inAppNavigations > 0 && !cameByReturn()) router.back();
+          else {
+            markReturnNavigation(target.href);
+            router.push(target.href);
+          }
+        }}
         className={CLASS_NAME}
         data-header-action="back"
         data-header-label={target.label}
@@ -159,7 +179,9 @@ export function BackButton() {
         if (bare === "/coordinator" && new URLSearchParams(window.location.search).has("step")) {
           event.preventDefault();
           window.dispatchEvent(new Event(COORDINATOR_OVERVIEW_EVENT));
+          return;
         }
+        markReturnNavigation(target.href);
       }}
       className={CLASS_NAME}
       data-header-action="back"

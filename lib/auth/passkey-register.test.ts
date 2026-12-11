@@ -19,5 +19,17 @@ test("パスキーの名前をユーザーIDにし、user.id は変えない", (
   assert.equal(named.user.name, "25BREAKはる");
   assert.equal(named.user.displayName, "25BREAKはる");
   assert.equal(named.user.id, "dXNlcg");
-  assert.equal(withUserName(options, null), options);
+});
+
+test("ユーザーIDを引けなくても、ダミーメールのままにはしない", () => {
+  const options = {
+    challenge: "abc",
+    user: { id: "dXNlcg", name: "u_6e8f9156ecc9cfcc@noemail.example.com", displayName: "u_6e8f9156ecc9cfcc@noemail.example.com" },
+  };
+  const named = withUserName(options, null);
+  assert.equal(named.user.name, "Final Flash");
+  assert.equal(named.user.displayName, "Final Flash");
+  assert.equal(named.user.id, "dXNlcg");
+  const plain = { challenge: "abc", user: { id: "dXNlcg", name: "someone", displayName: "someone" } };
+  assert.equal(withUserName(plain, null), plain);
 });

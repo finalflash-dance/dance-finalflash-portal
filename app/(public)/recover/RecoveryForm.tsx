@@ -21,7 +21,7 @@ export function RecoveryForm({
   expiresLabel: string;
 }) {
   const browser = usePasskeyBrowser();
-  const { phase, error, start, retry } = usePasskeyCreation();
+  const { phase, error, start, retry } = usePasskeyCreation(username);
 
   async function prepare(): Promise<string | null> {
     try {
