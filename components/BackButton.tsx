@@ -38,6 +38,8 @@ export function backTarget(pathname: string): { href: string; label: string } | 
   }
   // 日程調整はホーム (メンバー) からも設定 (折衝・3役) からも来るので、来た画面へ戻る
   if (path === "/schedule" || path === "/schedule/plan") return { href: "/", label: "戻る" };
+  // 練習場所の使用記録はホームの行からも運営のまとめからも来る (v1.68。戻るが無く、ホームに戻れなかった)
+  if (path === "/history") return { href: "/", label: "戻る" };
   if (isStaffChildPath(path)) return { href: "/staff", label: "運営" };
   if (isStaffPath(pathname)) {
     return { href: "/settings", label: "設定" };
@@ -66,6 +68,7 @@ const BACK_TO_PREVIOUS = [
   "/notifications",
   "/schedule",
   "/schedule/plan",
+  "/history",
 ];
 
 /**
