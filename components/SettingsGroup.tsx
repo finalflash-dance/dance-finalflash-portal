@@ -14,7 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
  *
  * 説明の文は `hint` に渡すと、窓の上の ? を押したときだけ出る。
  */
-export type SettingsIcon = "account" | "genre" | "calendar" | "bell" | "layout" | "theme" | "key";
+export type SettingsIcon = "account" | "genre" | "calendar" | "bell" | "layout" | "theme" | "key" | "passkey" | "crown";
 
 export function SettingsGroup({
   title,
@@ -22,6 +22,7 @@ export function SettingsGroup({
   hint,
   icon,
   tour,
+  anchor,
   children,
 }: {
   title: string;
@@ -31,6 +32,8 @@ export function SettingsGroup({
   icon: SettingsIcon;
   /** 初回ツアーの目印 (data-tour) */
   tour?: string;
+  /** URL の #… がこれと同じなら、開いた状態で始める (例: #passkeys) */
+  anchor?: string;
   children: React.ReactNode;
 }) {
   /** closed → opening (カードの位置) → open (全画面) → closing (カードへ戻る) */
@@ -50,6 +53,15 @@ export function SettingsGroup({
     if (cardRef.current) setRect(cardRef.current.getBoundingClientRect());
     setPhase("closing");
   }
+
+  // #passkeys などで来たときは開いておく
+  useEffect(() => {
+    if (!anchor || window.location.hash !== `#${anchor}`) return;
+    const id = requestAnimationFrame(() => open());
+    return () => cancelAnimationFrame(id);
+    // 最初の1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // opening の1コマ目はカードの位置で描き、次のコマで全画面へ伸ばす (CSS の transition)
   useLayoutEffect(() => {
@@ -98,9 +110,10 @@ export function SettingsGroup({
   const expanded = phase === "open";
   // **枠の大きさは動かさず、切り抜き (clip-path) だけを動かす** (v1.50)。
   // 以前は top・left・width・height をバネで動かしていて、毎コマ組み直しが走り重かった
+  // v1.67: 開いた形は上を少し空けた下からの窓 (Figma B3b)。後ろの設定が上に少し見える
   const clip =
     expanded || !rect
-      ? "inset(0px 0px 0px 0px round 0px)"
+      ? `inset(${SHEET_TOP}px 0px 0px 0px round 22px 22px 0px 0px)`
       : `inset(${rect.top}px ${window.innerWidth - rect.right}px ${window.innerHeight - rect.bottom}px ${rect.left}px round 16px)`;
 
   return (
@@ -110,12 +123,22 @@ export function SettingsGroup({
         type="button"
         onClick={open}
         data-tour={tour}
-        className={`flex min-h-[88px] flex-col items-start gap-1.5 rounded-2xl bg-[var(--cell)] p-3 text-left active:scale-[0.97] transition-transform ${
+        id={anchor}
+        className={`relative flex min-h-[96px] flex-col items-start gap-2 rounded-[20px] bg-[var(--cell)] p-4 text-left active:scale-[0.97] transition-transform ${
           phase === "closed" ? "" : "invisible"
         }`}
       >
         <CardFace icon={icon} title={title} summary={summary} />
       </button>
+
+      {phase !== "closed" ? (
+        <div
+          aria-hidden
+          onClick={close}
+          className="fixed inset-0 z-[69] bg-black/30"
+          style={{ opacity: expanded ? 1 : 0, transition: `opacity ${DURATION}ms linear` }}
+        />
+      ) : null}
 
       {phase !== "closed" ? (
         <div
@@ -134,7 +157,7 @@ export function SettingsGroup({
           {/* 広がり始めはカードの見た目。すぐに消して中身を見せる */}
           {rect ? (
             <div
-              className="absolute flex flex-col items-start gap-1.5 bg-[var(--cell)] p-3"
+              className="absolute flex flex-col items-start gap-2 bg-[var(--cell)] p-4"
               style={{
                 top: rect.top,
                 left: rect.left,
@@ -155,31 +178,28 @@ export function SettingsGroup({
             改行の位置が動いて読みにくかった
           */}
           <div
-            className="absolute left-0 top-0 flex h-dvh w-screen flex-col"
-            style={{ opacity: expanded ? 1 : 0, transition: `opacity ${DURATION / 2}ms linear` }}
+            className="absolute left-0 flex w-screen flex-col"
+            style={{
+              top: SHEET_TOP,
+              height: `calc(100dvh - ${SHEET_TOP}px)`,
+              opacity: expanded ? 1 : 0,
+              transition: `opacity ${DURATION / 2}ms linear`,
+            }}
           >
-            <header className="app-top flex shrink-0 items-center gap-2 px-4 pb-2">
+            <span aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-[var(--separator)]" />
+            {/* Figma B3b: 左に閉じる、真ん中に見出し */}
+            <header className="relative flex shrink-0 items-center justify-center px-4 pb-2 pt-1">
               <button
                 type="button"
                 onClick={close}
                 aria-label="閉じる"
-                className="glass glass-press grid h-11 w-11 place-items-center rounded-full text-[var(--tint)]"
+                className="glass glass-press absolute left-4 top-1 grid h-11 w-11 place-items-center rounded-full text-[var(--foreground)]"
               >
-                <svg viewBox="0 0 10 18" width="10" height="17" aria-hidden>
-                  <path
-                    d="M8.5 1.5L1.5 9l7 7.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
+                  <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
                 </svg>
               </button>
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--fill)] text-[var(--tint)]">
-                <Icon name={icon} />
-              </span>
-              <h2 className="min-w-0 flex-1 truncate text-[20px] font-bold">{title}</h2>
+              <h2 className="flex h-11 max-w-[60%] items-center truncate text-[17px] font-bold">{title}</h2>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(env(safe-area-inset-bottom),24px)] pt-2">
               <div className="mx-auto max-w-2xl space-y-4">
@@ -214,6 +234,9 @@ export function SettingsGroup({
   );
 }
 
+/** 開いた窓の上の空き (px)。後ろの画面が少し見える (Figma B3b) */
+const SHEET_TOP = 52;
+
 /** 開閉の長さ (ms)。軽く感じるよう短めにし、行き過ぎて戻る動きはつけない (v1.50) */
 const DURATION = 280;
 
@@ -226,15 +249,19 @@ function CardFace({
   title: string;
   summary?: React.ReactNode;
 }) {
+  // Figma B3: 青い線の絵 (地なし)・右上に › ・見出し・今の値
   return (
     <>
-      <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--fill)] text-[var(--tint)]">
+      <span className="flex w-full items-start justify-between text-[var(--tint)]">
         <Icon name={icon} />
+        <svg viewBox="0 0 10 18" width="7" height="12" aria-hidden className="mt-0.5 text-[var(--muted)] opacity-60">
+          <path d="M1.5 1.5L8.5 9l-7 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </span>
       <span className="w-full">
-        <span className="block text-[16px] font-semibold leading-snug">{title}</span>
+        <span className="block text-[16px] font-bold leading-snug">{title}</span>
         {summary ? (
-          <span className="block truncate text-[14px] text-[var(--muted)]">{summary}</span>
+          <span className="block truncate text-[13px] text-[var(--muted)]">{summary}</span>
         ) : null}
       </span>
     </>
@@ -257,11 +284,25 @@ function Icon({ name }: { name: SettingsIcon }) {
         <path d="M4 21a8 8 0 0 1 16 0" />
       </>
     ),
+    // 2ジャン・3ジャン (Figma B3: 入れ替えの矢印)
     genre: (
       <>
-        <circle cx="7" cy="17" r="3" />
-        <circle cx="17" cy="15" r="3" />
-        <path d="M10 17V5l10-2v12" />
+        <path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8C14.3 16 15.5 17 17.5 17H21" />
+        <path d="M3 17h3.5c1.2 0 2.1-.4 2.9-1.2M14.6 8.2C15.4 7.4 16.3 7 17.5 7H21" />
+        <path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5" />
+      </>
+    ),
+    passkey: (
+      <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9" />
+        <circle cx="17.5" cy="14.5" r="2.5" />
+        <path d="M17.5 17v4M17.5 19.5h1.6" />
+      </>
+    ),
+    crown: (
+      <>
+        <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" />
       </>
     ),
     calendar: (

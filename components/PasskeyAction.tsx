@@ -21,10 +21,13 @@ export function PasskeyAction({
   mode,
   onSuccess,
   label,
+  buttonClassName = buttonClass,
 }: {
   mode: "signin" | "register";
   onSuccess?: () => void | Promise<void>;
   label?: string;
+  /** ログイン(A1)は黒い地の上の白い丸ボタン (v1.67) */
+  buttonClassName?: string;
 }) {
   const browser = usePasskeyBrowser();
   const [pending, setPending] = useState(false);
@@ -68,12 +71,12 @@ export function PasskeyAction({
       <PasskeyBrowserNotice />
       <button
         type="button"
-        className={`${buttonClass} gap-2.5`}
+        className={`${buttonClassName} gap-2.5`}
         disabled={pending || browser !== "supported"}
         onClick={run}
         aria-busy={pending}
       >
-        {done ? <CheckMark size={22} className="text-white/90" /> : <PasskeyGlyph active={pending} />}
+        {done ? <CheckMark size={22} /> : <PasskeyGlyph active={pending} />}
         {done
           ? mode === "signin"
             ? "ログインしました"

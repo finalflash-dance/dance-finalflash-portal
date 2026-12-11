@@ -40,6 +40,8 @@ function demoPath(pathname: string): string | null {
     "/manage": "/demo/manage",
     "/admin": "/demo/admin",
     "/coordinator": "/demo/coordinator",
+    "/staff": "/demo/staff",
+    "/invites": "/demo/invites",
     "/schedule": "/demo/schedule",
     "/schedule/plan": "/demo/schedule/plan",
   };
@@ -89,7 +91,8 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const isPublicPage = PUBLIC_PATHS.includes(pathname);
+  // 招待URL (v1.67)。トークンの判定はページと API が行う
+  const isPublicPage = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/join/");
   const isPublicApi = PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p));
 
   if (!user && !isPublicPage && !isPublicApi) {

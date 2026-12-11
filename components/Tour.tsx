@@ -102,7 +102,7 @@ const COORDINATOR_STEPS: Step[] = [
   {
     target: "coord-steps",
     title: "折衝の流れ",
-    body: "左の手順から順に進めます。月は一番上で選び、どの手順でも同じ月を見ます。",
+    body: "「流れ」の行を上から順に進めます。月は見出しの横の ‹ › で変えます。",
   },
   {
     target: "coord-body",
@@ -125,7 +125,7 @@ const ADMIN_STEPS: Step[] = [
   {
     target: "admin-pass",
     title: "合言葉",
-    body: "登録・折衝・3役の合言葉を変えます。代替わりと卒業の時期には必ず変えてください。",
+    body: "折衝・3役の合言葉を変えます。代替わりと卒業の時期には必ず変えてください。",
   },
 ];
 

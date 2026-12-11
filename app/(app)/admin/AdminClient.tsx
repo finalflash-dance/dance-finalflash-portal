@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
@@ -58,6 +58,12 @@ export function AdminClient({
   const [users, setUsers] = useState(initialUsers);
   const [error, setError] = useState<string | null>(loadError);
   const [notice, setNotice] = useState<string | null>(null);
+  // 運営のまとめの「パスキーの再登録」から来たとき (v1.67)。名簿から人を選ぶ
+  useEffect(() => {
+    if (window.location.hash === "#recover") {
+      setNotice("再登録リンクを出す人を、下の一覧から選んでください。");
+    }
+  }, []);
 
   const [query, setQuery] = useState("");
   const [generation, setGeneration] = useState<number | null>(null);
@@ -94,7 +100,6 @@ export function AdminClient({
 
   return (
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-4">
-      {/* 戻るは左上の戻るボタン、ほかの運営の画面へは上の切り替えから (v1.39) */}
       <h1 className="text-[28px] font-bold leading-tight">管理者</h1>
 
       {/* 人数の要約 (v1.42)。押すとその人たちに絞り込む */}
@@ -332,15 +337,14 @@ function PassphraseSection({
   onError: (message: string | null) => void;
   onNotice: (message: string | null) => void;
 }) {
+  // 新規登録は招待URLになり、サークル生合言葉は使わない (v1.67)
   const [values, setValues] = useState({
-    signupPass: "",
     coordinatorPass: "",
     adminPass: "",
   });
   const [pending, setPending] = useState(false);
 
   const entries = [
-    { field: "signupPass" as const, label: "サークル生合言葉", hint: "サインアップ時に必要" },
     { field: "coordinatorPass" as const, label: "折衝パスワード", hint: "折衝の権限を追加するとき" },
     { field: "adminPass" as const, label: "管理者パスワード", hint: "3役(管理者)の権限を追加するとき" },
   ];
@@ -351,7 +355,7 @@ function PassphraseSection({
     if (
       !await confirmAction(
         `${filled.map((e) => e.label).join("・")} を変更します。\n` +
-          "変更後は、新しい合言葉を知っている人しか登録・権限の追加ができません。",
+          "変更後は、新しい合言葉を知っている人しか権限の追加ができません。",
       )
     ) {
       return;
@@ -374,7 +378,7 @@ function PassphraseSection({
         onError(json.error ?? "合言葉を変更できませんでした。");
         return;
       }
-      setValues({ signupPass: "", coordinatorPass: "", adminPass: "" });
+      setValues({ coordinatorPass: "", adminPass: "" });
       onNotice(`${(json.updated ?? []).join("・")} を変更しました`);
       if (json.warning) onError(json.warning);
     } finally {

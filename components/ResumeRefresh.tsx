@@ -20,7 +20,7 @@ const STALE_AFTER_MS = 60_000;
 export function ResumeRefresh() {
   const router = useRouter();
   const pathname = usePathname();
-  const signedOut = SIGNED_OUT_PATHS.includes(pathname);
+  const signedOut = SIGNED_OUT_PATHS.includes(pathname) || pathname.startsWith("/join/");
 
   useEffect(() => {
     if (signedOut) clearHomeSnapshot();

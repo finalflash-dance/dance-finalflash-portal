@@ -19,7 +19,7 @@ const SIGNED_OUT_PATHS = ["/login", "/signup", "/recover"];
 export function NativeBridge() {
   const router = useRouter();
   const pathname = usePathname();
-  const signedOut = SIGNED_OUT_PATHS.includes(pathname);
+  const signedOut = SIGNED_OUT_PATHS.includes(pathname) || pathname.startsWith("/join/");
   const signedOutRef = useRef(signedOut);
   signedOutRef.current = signedOut;
 

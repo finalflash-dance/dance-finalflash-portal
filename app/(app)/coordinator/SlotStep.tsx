@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PeriodSummary, useGenerationPeriods } from "@/components/GenerationPeriods";
 import {
   ErrorMessage,
+  Segmented,
   buttonClass,
+  pillButtonClass,
   destructiveButtonClass,
   secondaryButtonClass,
 } from "@/components/ui";
@@ -54,7 +56,7 @@ import {
   type PaintTarget,
   type PeriodEdit,
 } from "./SlotGrid";
-import { SlotTimeline } from "./SlotTimeline";
+import { FEW_PEOPLE, SlotDayViews, slotPeople } from "./SlotDayViews";
 import {
   useMonthReservations,
   type ReservationInfo,
@@ -66,11 +68,12 @@ import { useSlotPeriods } from "./useSlotPeriods";
  *
  * 予約枠(第1層)を公式練・空き・使用不可のコマ(第2層)に割る。
  *
- * 表示は2つ (v1.28):
- *   **表** … 折衝係が Excel で作っているコマ割り表と同じ形 (SlotGrid)。
- *            列=練習場所 / 行=日にち×コマ。普段はこちらで進める。
- *   タイムライン … 縦=日付×部屋 / 横=時刻 (SlotTimeline)。
- *            基準のコマに合わない半端な時間のコマは、表では扱えないのでこちら。
+ * 表示は4つ (v1.67):
+ *   **時間・場所** … 日ごとのカードに時刻の目盛りとコマを置く (SlotDayViews。Figma D3・D3b)。
+ *            時間は重なるものを横に並べ、場所は部屋ごとの列に並べる。
+ *   日ごと … 予約枠ごとにコマを塗る (DayBoard。v1.48)
+ *   表 … 折衝係が Excel で作っているコマ割り表と同じ形 (SlotGrid)
+ * 予約枠の取消は、コマを押して開く窓から行う (前はタイムラインの行にあった)。
  *
  * 書き込みはブラウザから RLS 経由で直接行う (mod_slots が coordinator 以上を
  * 許可しているため)。検証は lib/slots.ts と DB の制約の二段構え。
@@ -80,8 +83,11 @@ export function SlotStep({
   month,
   header,
   availability = null,
+  onPublish,
 }: {
   month: DateString;
+  /** 下の「公開へ進む」(v1.67。Figma D3) */
+  onPublish?: () => void;
   /** 表の上に置くもの (自動の割り振り。v1.47) */
   header?: React.ReactNode;
   /** 出られる人の数 (v1.47) */
@@ -104,7 +110,7 @@ export function SlotStep({
     () => [...new Set(rooms.map((room) => room.section))],
     [rooms],
   );
-  const [view, setView] = useState<View>("board");
+  const [view, setView] = useState<View>("time");
   /** 同じセルへの二重書き込みを止める。連打すると重なり制約に当たるため */
   const painting = useRef(new Set<string>());
   const [editing, setEditing] = useState<{
@@ -615,12 +621,75 @@ export function SlotStep({
     });
   }
 
+  const fewSlots = visibleReservations.flatMap((reservation) =>
+    reservation.slots.filter((slot) => {
+      const people = slotPeople(availability, reservation.date, slot);
+      return people !== null && people < FEW_PEOPLE;
+    }),
+  );
+  const dayView = view === "time" || view === "place";
+
+  function selectSlot(reservation: ReservationInfo, slot: SlotInfo) {
+    setError(null);
+    setEditing({
+      reservation,
+      gap: { startTime: slot.startTime, endTime: slot.endTime },
+      draft: {
+        id: slot.id,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        status: slot.status,
+        genreId: slot.genreId,
+      },
+    });
+  }
+
+  function selectGap(reservation: ReservationInfo, gap: { startTime: string; endTime: string }) {
+    setError(null);
+    setEditing({
+      reservation,
+      gap,
+      // 時刻欄は空で開く。予約枠の時間が入ったままだと、
+      // 打ち直すのに一度消す手間がかかるため
+      draft: { id: null, startTime: "", endTime: "", status: "genre", genreId: null },
+    });
+  }
+
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${onPublish ? "pb-24" : ""}`}>
       {header}
 
+      <Segmented
+        label="表示"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: "time", label: "時間" },
+          { value: "place", label: "場所" },
+          { value: "board", label: "日ごと" },
+          { value: "grid", label: "表" },
+        ]}
+      />
+
+      {dayView && fewSlots.length > 0 ? (
+        <button
+          type="button"
+          onClick={() =>
+            document.querySelector("[data-few]")?.scrollIntoView({ behavior: "smooth", block: "center" })
+          }
+          className="flex w-full items-center gap-3 rounded-[14px] bg-[var(--cell)] px-4 py-3 text-left text-[15px] active:opacity-70"
+        >
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden className="shrink-0 text-[var(--danger-fg)]">
+            <path d="M10 2.5 18.5 17h-17Z" fill="currentColor" />
+            <path d="M10 8v4.2" stroke="white" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="10" cy="14.6" r="1" fill="white" />
+          </svg>
+          <span className="flex-1">人が少ないコマが{fewSlots.length}つ</span>
+          <span className="text-[var(--muted)]">見る ›</span>
+        </button>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ViewToggle view={view} onChange={setView} disabled={pending} />
         <WeekdayFilter
           practiceDaysOnly={practiceDaysOnly}
           hiddenCount={hiddenCount}
@@ -675,7 +744,27 @@ export function SlotStep({
         </div>
       </details>
 
-      {view === "board" ? (
+      {dayView ? (
+        visibleReservations.length === 0 ? (
+          <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
+            {loading
+              ? "読み込み中…"
+              : reservations.length > 0
+                ? "月・水・木の予約枠はありません"
+                : "この月の予約枠はありません"}
+          </p>
+        ) : (
+          <SlotDayViews
+            mode={view}
+            reservations={visibleReservations}
+            roomById={roomById}
+            availability={availability}
+            disabled={pending}
+            onSelectSlot={selectSlot}
+            onSelectGap={selectGap}
+          />
+        )
+      ) : view === "board" ? (
         reservations.length === 0 ? (
           <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
             {loading ? "読み込み中…" : "この月の予約枠はありません"}
@@ -721,56 +810,7 @@ export function SlotStep({
             }}
           />
         </>
-      ) : /* 保存のたびに一覧が消えるとスクロール位置が飛ぶので、
-            「読み込み中」に差し替えるのは月を切り替えた直後だけにする */
-      visibleReservations.length === 0 ? (
-        <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
-          {loading
-            ? "読み込み中…"
-            : reservations.length > 0
-              ? "月・水・木の予約枠はありません"
-              : "この月の予約枠はありません"}
-        </p>
-      ) : (
-        <>
-          <SlotTimeline
-            reservations={visibleReservations}
-            disabled={pending}
-            onSelectSlot={(reservation, slot) => {
-              setError(null);
-              setEditing({
-                reservation,
-                gap: { startTime: slot.startTime, endTime: slot.endTime },
-                draft: {
-                  id: slot.id,
-                  startTime: slot.startTime,
-                  endTime: slot.endTime,
-                  status: slot.status,
-                  genreId: slot.genreId,
-                },
-              });
-            }}
-            onSelectGap={(reservation, gap) => {
-              setError(null);
-              setEditing({
-                reservation,
-                gap,
-                // 時刻欄は空で開く。予約枠の時間が入ったままだと、
-                // 打ち直すのに一度消す手間がかかるため
-                draft: {
-                  id: null,
-                  startTime: "",
-                  endTime: "",
-                  status: "genre",
-                  genreId: null,
-                },
-              });
-            }}
-            onCancelReservation={cancelReservation}
-          />
-          <Legend />
-        </>
-      )}
+      ) : null}
 
       {editing ? (
         <SlotEditor
@@ -781,6 +821,11 @@ export function SlotStep({
           fromPeriods={periodMode}
           disabled={pending}
           onSave={(draft) => saveSlot(editing.reservation, draft)}
+          onCancelReservation={() => {
+            const reservation = editing.reservation;
+            setEditing(null);
+            void cancelReservation(reservation);
+          }}
           onDelete={() => {
             const slot = editing.reservation.slots.find(
               (s) => s.id === editing.draft.id,
@@ -789,6 +834,21 @@ export function SlotStep({
           }}
           onClose={() => setEditing(null)}
         />
+      ) : null}
+
+      {onPublish ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+          <div className="mx-auto max-w-xl">
+            <button
+              type="button"
+              onClick={onPublish}
+              disabled={pending}
+              className={`${pillButtonClass} pointer-events-auto shadow-lg`}
+            >
+              公開へ進む
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );
@@ -854,45 +914,8 @@ function SplitReservationNotice({
  * 開いた直後からその形になっている必要がある。
  * タイムラインは、基準のコマに合わない時間のコマを直すときの逃げ道として残す。
  */
-/** 日ごと (既定。v1.48) / コマ割り表 / タイムライン */
-type View = "board" | "grid" | "timeline";
-
-function ViewToggle({
-  view,
-  onChange,
-  disabled,
-}: {
-  view: View;
-  onChange: (view: View) => void;
-  disabled: boolean;
-}) {
-  return (
-    <div className="flex gap-2">
-      {(
-        [
-          { value: "board", label: "日ごと" },
-          { value: "grid", label: "表(コマ割り)" },
-          { value: "timeline", label: "タイムライン" },
-        ] as const
-      ).map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(option.value)}
-          aria-pressed={view === option.value}
-          className={`rounded-full px-3 py-1.5 text-sm transition-colors disabled:opacity-40 ${
-            view === option.value
-              ? "bg-[var(--primary)] font-semibold text-[var(--primary-fg)]"
-              : "bg-[var(--fill)]"
-          }`}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+/** 時間・場所 (既定。v1.67。Figma D3・D3b) / 日ごと (v1.48) / コマ割り表 */
+type View = "time" | "place" | "board" | "grid";
 
 /**
  * 曜日の絞り込み (SPEC §6.2 Step2-1 / v1.9.1)
@@ -937,15 +960,6 @@ function WeekdayFilter({
         </button>
       ))}
     </div>
-  );
-}
-
-function Legend() {
-  return (
-    // 文で説明せず、記号と意味の対応だけを並べる (§12 / v1.33)
-    <p className="text-xs text-[var(--muted)]">
-      ＋ 未割当 ・ 破線の枠 下書き ・ ● 空き申請の数 ・ ✕ 予約枠の取消
-    </p>
   );
 }
 
@@ -1060,6 +1074,7 @@ function SlotEditor({
   disabled,
   onSave,
   onDelete,
+  onCancelReservation,
   onClose,
 }: {
   reservation: ReservationInfo;
@@ -1073,6 +1088,8 @@ function SlotEditor({
   disabled: boolean;
   onSave: (draft: SlotDraft) => void;
   onDelete: () => void;
+  /** 予約枠ごと取り消す (前はタイムラインの行にあった) */
+  onCancelReservation: () => void;
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -1272,6 +1289,14 @@ function SlotEditor({
               このコマを削除する
             </button>
           ) : null}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onCancelReservation}
+            className={destructiveButtonClass}
+          >
+            この予約枠を取り消す
+          </button>
           <button
             type="button"
             onClick={onClose}

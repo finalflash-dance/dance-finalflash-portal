@@ -7,6 +7,7 @@ import { ErrorMessage } from "@/components/ui";
 import { ATTENDANCE_LABELS } from "@/lib/attendance";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useSchemaV2 } from "@/lib/schema-context";
+import { splitMemberName } from "@/lib/member-name";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateLabel, todayInTokyo } from "@/lib/time";
@@ -30,8 +31,6 @@ interface Row {
   reason?: string | null;
 }
 
-const SHORT: Record<AttendanceStatus, string> = { present: "出", absent: "欠", late: "遅", leave_early: "早" };
-
 export function AttendanceTable({
   events,
   members,
@@ -43,18 +42,20 @@ export function AttendanceTable({
   const schemaV2 = useSchemaV2();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showPast, setShowPast] = useState(false);
   /** 押したマス。理由などを表の下に出す */
   const [picked, setPicked] = useState<{ userId: string; eventId: string } | null>(null);
 
-  const visible = useMemo(
-    () =>
-      [...events]
-        .filter((e) => showPast || e.date >= today)
-        .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)),
-    [events, showPast, today],
+  // 4日ずつ見せて、左右の矢印でめくる (Figma C3)。最初は今日以降の日程が出る頁
+  const sorted = useMemo(
+    () => [...events].sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)),
+    [events],
   );
-  const pastCount = events.filter((e) => e.date < today).length;
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE));
+  const firstUpcoming = sorted.findIndex((e) => e.date >= today);
+  const startPage = firstUpcoming < 0 ? pageCount - 1 : Math.floor(firstUpcoming / PAGE);
+  const [page, setPage] = useState<number | null>(null);
+  const current = Math.min(page ?? startPage, pageCount - 1);
+  const visible = sorted.slice(current * PAGE, current * PAGE + PAGE);
 
   useEffect(() => {
     if (events.length === 0) {
@@ -114,89 +115,134 @@ export function AttendanceTable({
   const pickedEvent = picked ? events.find((e) => e.id === picked.eventId) : null;
 
   if (events.length === 0) {
-    return <p className="text-[15px] text-[var(--muted)]">登録されている日程はありません</p>;
+    return <p className="px-4 text-[15px] text-[var(--muted)]">登録されている日程はありません</p>;
   }
 
+  const first = visible[0]?.date;
+  const last = visible[visible.length - 1]?.date;
+
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       <ErrorMessage>{error}</ErrorMessage>
-      {pastCount > 0 ? (
+
+      {/* 頁の切り替え: ‹ 12/13 〜 12/24 › */}
+      <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => setShowPast((v) => !v)}
-          aria-pressed={showPast}
-          className="h-9 rounded-full bg-[var(--fill)] px-3 text-[14px] text-[var(--tint)]"
+          aria-label="前の日程"
+          disabled={current === 0}
+          onClick={() => setPage(current - 1)}
+          className="glass glass-press grid h-11 w-11 place-items-center rounded-full disabled:opacity-30"
         >
-          {showPast ? "過去を隠す" : `過去も表示(${pastCount})`}
+          <Chevron dir="left" />
         </button>
-      ) : null}
+        <p className="text-[17px] font-semibold tabular-nums">
+          {first ? `${shortDate(first)} 〜 ${shortDate(last!)}` : ""}
+        </p>
+        <button
+          type="button"
+          aria-label="次の日程"
+          disabled={current >= pageCount - 1}
+          onClick={() => setPage(current + 1)}
+          className="glass glass-press grid h-11 w-11 place-items-center rounded-full disabled:opacity-30"
+        >
+          <Chevron dir="right" />
+        </button>
+      </div>
 
       {rows === null ? (
-        <p className="text-[15px] text-[var(--muted)]">読み込み中…</p>
-      ) : visible.length === 0 ? (
-        <p className="text-[15px] text-[var(--muted)]">今後の日程はありません</p>
+        <div className="h-48 animate-pulse rounded-[20px] bg-[var(--cell)]" aria-busy="true" />
       ) : (
-        // 横にスクロールし、名前の列は固定する
-        <div className="h-scroll overflow-x-auto rounded-xl bg-[var(--cell)]">
-          <table className="border-separate border-spacing-0 text-[13px]">
+        <div className="overflow-hidden rounded-[20px] bg-[var(--cell)]">
+          <table className="w-full table-fixed border-separate border-spacing-0">
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 bg-[var(--cell)] px-3 py-2 text-left font-semibold">
-                  メンバー
+                <th className="w-[44%] px-4 py-2 text-left">
+                  <span className="sr-only">メンバー</span>
                 </th>
-                {visible.map((e) => (
-                  <th key={e.id} className="min-w-[64px] px-1 py-2 text-center font-normal tabular-nums">
-                    <span className="block font-semibold">{formatDateLabel(e.date)}</span>
-                    <span className="block text-[11px] text-[var(--muted)]">
-                      {e.startTime}
-                      {e.source === "claim" ? " 申請" : ""}
-                    </span>
-                  </th>
+                {visible.map((e) => {
+                  const wd = weekdayIndex(e.date);
+                  return (
+                    <th key={e.id} className="px-0.5 py-2 text-center font-normal tabular-nums">
+                      <span
+                        className={`block text-[12px] font-semibold ${
+                          wd === 6 ? "text-[var(--info)]" : wd === 0 ? "text-[var(--danger-fg)]" : "text-[var(--muted)]"
+                        }`}
+                      >
+                        {WEEKDAYS[wd]}
+                      </span>
+                      <span className="block text-[20px] font-bold leading-tight">{Number(e.date.slice(8, 10))}</span>
+                      <span className="sr-only">
+                        {formatDateLabel(e.date)} {e.startTime}
+                        {e.source === "claim" ? " 申請" : ""}
+                      </span>
+                    </th>
+                  );
+                })}
+                {Array.from({ length: PAGE - visible.length }, (_, k) => (
+                  <th key={`pad-${k}`} aria-hidden />
                 ))}
               </tr>
             </thead>
             <tbody>
-              {members.map((m) => (
-                <tr key={m.userId}>
-                  <th
-                    scope="row"
-                    className="sticky left-0 z-10 max-w-[140px] truncate border-t border-[var(--separator)] bg-[var(--cell)] px-3 py-1.5 text-left font-normal"
-                  >
-                    {m.username}
-                  </th>
-                  {visible.map((e) => {
-                    const row = byCell.get(`${m.userId}|${e.id}`);
-                    const on = picked?.userId === m.userId && picked.eventId === e.id;
-                    return (
-                      <td key={e.id} className="border-t border-[var(--separator)] p-0.5 text-center">
-                        {row ? (
-                          <button
-                            type="button"
-                            onClick={() => setPicked(on ? null : { userId: m.userId, eventId: e.id })}
-                            aria-label={`${m.username} ${formatDateLabel(e.date)} ${ATTENDANCE_LABELS[row.status]}`}
-                            className={`h-8 w-full rounded-md text-[12px] font-semibold tabular-nums ${
-                              row.status === "absent"
-                                ? "bg-[var(--danger-bg)] text-[var(--danger-fg)]"
-                                : row.status === "present"
-                                  ? "bg-[var(--success-bg)] text-[var(--success-fg)]"
-                                  : "bg-[var(--fill)]"
-                            } ${on ? "ring-2 ring-[var(--tint)]" : ""}`}
-                          >
-                            {SHORT[row.status]}
-                            {row.time_value ? ` ${row.time_value.slice(0, 5)}` : ""}
-                          </button>
-                        ) : (
-                          <span className="sr-only">未回答</span>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {members.map((m) => {
+                const member = splitMemberName(m.username);
+                return (
+                  <tr key={m.userId}>
+                    <th scope="row" className="border-t border-[var(--separator)] py-2 pl-4 pr-1 text-left font-normal">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          aria-hidden
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--tint-soft)] text-[14px] font-bold text-[var(--tint)]"
+                        >
+                          {member.name.slice(0, 1)}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[15px] font-semibold">{member.name}</span>
+                          {member.generation !== null ? (
+                            <span className="block truncate text-[12px] text-[var(--muted)]">
+                              {member.generation}
+                              {member.genre}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+                    </th>
+                    {visible.map((e) => {
+                      const row = byCell.get(`${m.userId}|${e.id}`);
+                      const on = picked?.userId === m.userId && picked.eventId === e.id;
+                      const label = `${m.username} ${formatDateLabel(e.date)} ${row ? ATTENDANCE_LABELS[row.status] : "未回答"}`;
+                      return (
+                        <td key={e.id} className="border-t border-[var(--separator)] p-0 text-center">
+                          {row ? (
+                            <button
+                              type="button"
+                              onClick={() => setPicked(on ? null : { userId: m.userId, eventId: e.id })}
+                              aria-label={label}
+                              aria-pressed={on}
+                              className={`mx-auto grid rounded-full ${on ? "ring-2 ring-[var(--tint)] ring-offset-2 ring-offset-[var(--cell)]" : ""}`}
+                            >
+                              <StatusMark status={row.status} />
+                            </button>
+                          ) : (
+                            <span className="mx-auto grid w-fit">
+                              <StatusMark status={schemaV2 ? null : "present"} />
+                              <span className="sr-only">{label}</span>
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    {Array.from({ length: PAGE - visible.length }, (_, k) => (
+                      <td key={`pad-${k}`} aria-hidden className="border-t border-[var(--separator)]" />
+                    ))}
+                  </tr>
+                );
+              })}
               {/* 日程ごとの「出席と答えた人」と「未回答」(v1.36。分けて出す) */}
               <tr>
-                <th className="sticky left-0 z-10 border-t border-[var(--separator)] bg-[var(--cell)] px-3 py-2 text-left font-semibold">
-                  {schemaV2 ? "出席 / 未回答" : "出席"}
+                <th className="border-t border-[var(--separator)] px-4 py-2.5 text-left text-[15px] font-semibold text-[var(--muted)]">
+                  出席
                 </th>
                 {visible.map((e) => {
                   const statuses = members.map((m) => byCell.get(`${m.userId}|${e.id}`)?.status);
@@ -206,19 +252,34 @@ export function AttendanceTable({
                     statuses.filter((st) => st === "present").length + (schemaV2 ? 0 : unanswered);
                   return (
                     <td key={e.id} className="border-t border-[var(--separator)] py-2 text-center tabular-nums">
-                      <RollingNumber value={present} className="font-semibold" />
-                      {schemaV2 ? <span className="text-[var(--muted)]"> / {unanswered}</span> : null}
+                      <RollingNumber value={present} className="block text-[20px] font-bold leading-tight text-[var(--status-present-fg)]" />
+                      {schemaV2 ? (
+                        <span className="block text-[11px] text-[var(--muted)]">未{unanswered}</span>
+                      ) : null}
                     </td>
                   );
                 })}
+                {Array.from({ length: PAGE - visible.length }, (_, k) => (
+                  <td key={`pad-${k}`} aria-hidden className="border-t border-[var(--separator)]" />
+                ))}
               </tr>
             </tbody>
           </table>
         </div>
       )}
 
+      {/* 凡例 */}
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[13px] text-[var(--muted)]">
+        {(schemaV2 ? (["present", "late", "absent", null] as const) : (["present", "late", "absent"] as const)).map((status) => (
+          <li key={status ?? "none"} className="flex items-center gap-1.5">
+            <StatusMark status={status} small />
+            {status === null ? "未回答" : status === "late" ? "遅刻・早退" : ATTENDANCE_LABELS[status]}
+          </li>
+        ))}
+      </ul>
+
       {pickedRow && pickedMember && pickedEvent ? (
-        <p className="rounded-xl bg-[var(--fill)] px-3 py-2 text-[14px]" aria-live="polite">
+        <p className="rounded-xl bg-[var(--cell)] px-3 py-2 text-[14px]" aria-live="polite">
           {pickedMember.username}・{formatDateLabel(pickedEvent.date)}:{" "}
           {ATTENDANCE_LABELS[pickedRow.status]}
           {pickedRow.time_value ? ` ${pickedRow.time_value.slice(0, 5)}` : ""}
@@ -226,5 +287,55 @@ export function AttendanceTable({
         </p>
       ) : null}
     </section>
+  );
+}
+
+const PAGE = 4;
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+function weekdayIndex(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+function shortDate(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
+
+/** 出欠の丸 (Figma C3): 出席は緑のチェック・遅刻早退は橙の時計・欠席は赤の×・未回答は点線の丸 */
+function StatusMark({ status, small = false }: { status: AttendanceStatus | null; small?: boolean }) {
+  const size = small ? 18 : 28;
+  if (status === null) {
+    return (
+      <span
+        aria-hidden
+        className="block rounded-full border-[1.5px] border-dashed border-[var(--status-none-dot)]"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  const look =
+    status === "present"
+      ? { bg: "var(--status-present-bg)", fg: "var(--status-present-fg)", d: "M7 12.5l3.2 3.2L17 9" }
+      : status === "absent"
+        ? { bg: "var(--status-absent-bg)", fg: "var(--status-absent-fg)", d: "M8.5 8.5l7 7M15.5 8.5l-7 7" }
+        : { bg: "var(--status-partial-bg)", fg: "var(--status-partial-fg)", d: "M12 8v4l2.5 1.5M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z" };
+  return (
+    <span
+      aria-hidden
+      className="grid place-items-center rounded-full"
+      style={{ width: size, height: size, backgroundColor: look.bg, color: look.fg }}
+    >
+      <svg viewBox="0 0 24 24" width={size * 0.62} height={size * 0.62} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={look.d} />
+      </svg>
+    </span>
+  );
+}
+
+function Chevron({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={dir === "left" ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
+    </svg>
   );
 }

@@ -8,6 +8,7 @@ import {
   type StudioPractice,
 } from "@/components/StudioPracticeSection";
 import { Segmented } from "@/components/ui";
+import { useCanWrite } from "@/lib/role";
 import { GENRE_COLORS, type GenreCode } from "@/lib/constants";
 
 /**
@@ -38,6 +39,8 @@ export function NumberCalendarClient({
 }) {
   const [section, setSection] = useState<"numbers" | "studio">("numbers");
   const [genreFilter, setGenreFilter] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const canWrite = useCanWrite();
 
   const hasStudio = studioGenres.length > 0;
   const studioCount = studioGenres.reduce((sum, g) => sum + g.practices.length, 0);
@@ -48,6 +51,24 @@ export function NumberCalendarClient({
 
   return (
     <div className="space-y-4">
+      {/* 大きな見出しと右上の + (Figma C1 / v1.66) */}
+      <div className="flex items-end justify-between gap-3 pt-1">
+        <h1 className="text-[34px] font-bold leading-tight">ナンバー</h1>
+        {canWrite && (!hasStudio || section === "numbers") ? (
+          <button
+            type="button"
+            aria-label="ナンバーを作る"
+            onClick={() => setCreating(true)}
+            className="glass glass-press grid h-11 w-11 place-items-center rounded-full"
+            data-tour="number-create"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        ) : null}
+      </div>
+
       {hasStudio ? (
         <Segmented
           label="表示する種別"
@@ -67,6 +88,8 @@ export function NumberCalendarClient({
           currentUserId={currentUserId}
           loadError={numbersError}
           isAdmin={isAdmin}
+          creating={creating}
+          onCreatingChange={setCreating}
         />
       ) : (
         <div className="space-y-4">

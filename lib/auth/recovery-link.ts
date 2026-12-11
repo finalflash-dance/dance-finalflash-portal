@@ -21,20 +21,21 @@ export function hashRecoveryToken(token: unknown): string | null {
 interface RecoveryLink {
   user_id: string;
   revoke_existing: boolean;
+  expires_at: string;
   profiles: { username: string } | null;
 }
 
 export async function readRecoveryLink(admin: ReturnType<typeof createAdminClient>, hash: string) {
   const { data, error } = await admin
     .from("passkey_recovery_links")
-    .select("user_id, revoke_existing, profiles!passkey_recovery_links_user_id_fkey(username)")
+    .select("user_id, revoke_existing, expires_at, profiles!passkey_recovery_links_user_id_fkey(username)")
     .eq("token_hash", hash)
     .is("used_at", null)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle<RecoveryLink>();
   if (error) return { kind: isMissingRelation(error) ? "unavailable" : "error" } as const;
   if (!data?.profiles) return { kind: "invalid" } as const;
-  return { kind: "valid", userId: data.user_id, username: data.profiles.username, revokeExisting: data.revoke_existing } as const;
+  return { kind: "valid", userId: data.user_id, username: data.profiles.username, revokeExisting: data.revoke_existing, expiresAt: data.expires_at } as const;
 }
 
 export function recoveryResponse(body: object, status = 200) {

@@ -23,9 +23,15 @@
   --border: #e2e8f0;
   --surface: #f8fafc;
 
-  /* 主ボタン・選択中のチップ。前景色を背景に敷いて反転させる */
-  --primary: #1f2933;
+  /* 主ボタン・選択中のチップ。v1.67 から Figma「UI案 v4」に合わせて青 (白い文字で AA 5:1 以上) */
+  --primary: #0066d6;
   --primary-fg: #ffffff;
+  /* 頭文字の丸などの薄い青 (v1.67) */
+  --tint-soft: #e3eefb;
+  /* タブバーの選んでいるタブの下の丸 (v1.67 / Figma B1) */
+  --tab-lens: rgba(118, 118, 128, 0.16);
+  /* 未回答の帯と点 (v1.67) */
+  --status-none-dot: #c7c7cc;
 
   /* エラー・取り消しなど、注意を引く必要があるもの */
   --danger-fg: #8b1a10;
@@ -67,6 +73,10 @@
   --status-absent-solid: #c0392b;
   --status-absent-fg: #c0392b;
   --status-absent-bg: #fdecea;
+  /* 帯と点の色 (v1.67 / Figma B2)。文字を載せないので明るい色でよい */
+  --status-present-dot: #34c759;
+  --status-partial-dot: #ff9500;
+  --status-absent-dot: #ff3b30;
 
   /* 土曜日の日付・折衝バッジの青 / OBバッジの赤紫 */
   --info: #2f6fb5;
@@ -129,9 +139,12 @@
   --border: #444c56;
   --surface: #2d333b;
 
-  /* 明るいグレーを敷いて暗い文字を乗せる (ライトの反転) */
-  --primary: #e6edf3;
-  --primary-fg: #1b1f24;
+  /* v1.67: ライトと同じく青。暗い地でも沈まない明るさにする */
+  --primary: #2a74d9;
+  --primary-fg: #ffffff;
+  --tint-soft: rgba(122, 185, 255, 0.18);
+  --tab-lens: rgba(255, 255, 255, 0.14);
+  --status-none-dot: #545458;
 
   /* 暗い面の上では、濃い赤は沈んで読めない。明度を上げて彩度を下げる */
   --danger-fg: #ff9a8f;
@@ -159,6 +172,9 @@
   --status-absent-solid: #b3352a;
   --status-absent-fg: #ff9a8f;
   --status-absent-bg: #3f2422;
+  --status-present-dot: #30d158;
+  --status-partial-dot: #ff9f0a;
+  --status-absent-dot: #ff453a;
 
   /* 暗い地の上では沈むので、どちらも明度を上げる */
   --info: #6cb0f5;

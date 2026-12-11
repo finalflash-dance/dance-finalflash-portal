@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 /**
  * POST /api/admin/passphrases  (SPEC.md §8.9 / §3.5 / §6.5)
  *
- * 合言葉3種 (サークル生 / 折衝 / 管理者) を bcrypt ハッシュにして
+ * 合言葉2種 (折衝 / 管理者。サークル生合言葉は v1.67 で招待URLに置き換えた) を bcrypt ハッシュにして
  * `app_settings` に upsert する。**代替わり・卒業時に必ず変更する**運用。
  *
  * 空欄の項目は触らない。1つだけ変えたい場面のほうが多いため。
@@ -27,7 +27,6 @@ const passphrase = z
 
 const schema = z
   .object({
-    signupPass: passphrase,
     coordinatorPass: passphrase,
     adminPass: passphrase,
   })
@@ -36,7 +35,6 @@ const schema = z
   });
 
 const KEYS = [
-  { field: "signupPass", key: "signup_pass", label: "サークル生合言葉" },
   { field: "coordinatorPass", key: "coordinator_pass", label: "折衝パスワード" },
   { field: "adminPass", key: "admin_pass", label: "管理者パスワード" },
 ] as const;
