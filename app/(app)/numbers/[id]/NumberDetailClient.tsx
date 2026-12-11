@@ -7,6 +7,8 @@ import { AttendanceSheet } from "@/components/AttendanceSheet";
 import { FilterMenu } from "@/components/FilterMenu";
 import {
   ErrorMessage,
+  GroupHeader,
+  Segmented,
   buttonClass,
   destructiveButtonClass,
   inputClass,
@@ -96,118 +98,56 @@ export function NumberDetailClient({
     isOwner && members.length <= 1 && events.length === 0 ? "members" : "events",
   );
   const [error, setError] = useState<string | null>(null);
-  const color = numberColor(number.id);
-  const today = todayInTokyo();
-  const upcomingCount = events.filter((e) => e.date >= today).length;
-
-  const steps: {
-    id: "members" | "events" | "table";
-    label: string;
-    status: string;
-    done: boolean;
-  }[] = [
-    {
-      id: "members",
-      label: "メンバー",
-      status: `${members.length}人`,
-      done: members.length > 1,
-    },
-    {
-      id: "events",
-      label: "練習予定",
-      status: `今後${upcomingCount}件`,
-      done: upcomingCount > 0,
-    },
-    {
-      id: "table",
-      label: "出欠表",
-      status: events.length > 0 ? "集計あり" : "—",
-      done: events.length > 0 && members.length > 1,
-    },
-  ];
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden
-          className="h-3.5 w-3.5 shrink-0 rounded-full"
-          style={{ backgroundColor: color.bg }}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-[28px] font-bold leading-tight">{number.name}</h1>
-            {adminReadOnly ? (
-              <span className="rounded-full bg-[var(--fill)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
-                3役閲覧モード(参加外)
-              </span>
-            ) : null}
-          </div>
-          <p className="text-[14px] text-[var(--muted)]">
-            メンバー{members.length}人{isOwner ? "・あなたが主催" : ""}
-          </p>
+      {/* 見出し・主催・人数 (Figma C2 / v1.66) */}
+      <div className="space-y-1 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="min-w-0 break-words text-[30px] font-bold leading-tight">{number.name}</h1>
+          {adminReadOnly ? (
+            <span className="rounded-full bg-[var(--fill)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
+              3役閲覧モード(参加外)
+            </span>
+          ) : null}
         </div>
+        <p className="flex flex-wrap items-center gap-x-1.5 text-[14px] text-[var(--muted)]">
+          <span className="inline-flex items-center gap-1">
+            <CrownGlyph />
+            <span className="sr-only">主催</span>
+            {isOwner ? "あなた" : members.find((m) => m.userId === number.ownerId)?.username ?? "主催"}
+          </span>
+          <span aria-hidden>・</span>
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <PeopleGlyph />
+            <span className="sr-only">メンバー</span>
+            {members.length}人
+          </span>
+        </p>
       </div>
 
-      {number.performanceDate !== undefined ? (
-        <PerformanceDate
-          numberId={number.id}
-          date={number.performanceDate}
-          today={today}
-          editable={isOwner}
-          onError={setError}
-        />
-      ) : null}
-
-      <nav aria-label="ナンバーの手順">
-        <ol className="grid grid-cols-3 gap-1.5">
-          {steps.map((s, index) => {
-            const on = tab === s.id;
-            return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  aria-current={on ? "step" : undefined}
-                  onClick={() => {
-                    setError(null);
-                    setTab(s.id);
-                  }}
-                  className={`w-full rounded-2xl px-2.5 py-2 text-left transition-[background-color,box-shadow] ${
-                    on
-                      ? "bg-[var(--background)] shadow-[0_0_0_2px_var(--tint)]"
-                      : "bg-[var(--cell)] active:opacity-70"
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
-                    <span
-                      aria-hidden
-                      className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
-                        s.done
-                          ? "bg-[var(--status-present-solid)] text-white"
-                          : on
-                            ? "bg-[var(--tint-solid)] text-white"
-                            : "bg-[var(--fill)] text-[var(--muted)]"
-                      }`}
-                    >
-                      {s.done ? "✓" : index + 1}
-                    </span>
-                    <span className="truncate">{s.label}</span>
-                  </span>
-                  <span className="mt-0.5 block truncate text-[12px] text-[var(--muted)] tabular-nums">
-                    {s.status}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
+      <Segmented
+        label="ナンバーの画面"
+        size="large"
+        value={tab}
+        options={[
+          { value: "events", label: "予定" },
+          { value: "table", label: "出欠表" },
+          { value: "members", label: "メンバー" },
+        ]}
+        onChange={(value) => {
+          setError(null);
+          setTab(value);
+        }}
+      />
 
       <ErrorMessage>{error}</ErrorMessage>
 
       {tab === "events" ? (
         <EventsTab
           numberId={number.id}
+          performanceDate={number.performanceDate}
+          color={numberColor(number.id).bg}
           numberName={number.name}
           events={events}
           isOwner={isOwner}
@@ -331,6 +271,8 @@ function DeleteSection({
 /** 日程一覧。owner だけが追加/編集/削除できる (SPEC §6.3「日程管理(ownerのみ)」) */
 function EventsTab({
   numberId,
+  performanceDate,
+  color,
   numberName,
   events,
   isOwner,
@@ -339,6 +281,10 @@ function EventsTab({
   onError,
 }: {
   numberId: string;
+  /** 本番の日。undefined は 0038 が未適用で欄を出さない (v1.65) */
+  performanceDate?: string | null;
+  /** ナンバーの色 (行の丸) */
+  color: string;
   /** 出欠管理窓の見出しに使う (v1.21) */
   numberName: string;
   events: NumberEvent[];
@@ -354,6 +300,7 @@ function EventsTab({
   /** 出欠管理窓を開いている予定 (v1.21)。日程の行から直接開ける */
   const [attending, setAttending] = useState<NumberEvent | null>(null);
   const [pending, setPending] = useState(false);
+  const [showPast, setShowPast] = useState(false);
   const today = todayInTokyo();
 
   async function remove(event: NumberEvent) {
@@ -362,7 +309,7 @@ function EventsTab({
         `${formatDateLabel(event.date)} ${formatSpanRange(event.startTime, event.endTime)} の予定を削除しますか?`,
       )
     ) {
-      return;
+      return false;
     }
     setPending(true);
     onError(null);
@@ -374,9 +321,10 @@ function EventsTab({
     setPending(false);
     if (error) {
       onError(dbErrorMessage("削除できませんでした", error));
-      return;
+      return false;
     }
     router.refresh();
+    return true;
   }
 
   async function removeClaim(event: NumberEvent) {
@@ -403,111 +351,160 @@ function EventsTab({
     router.refresh();
   }
 
-  return (
-    <div className="space-y-3">
-      {isOwner ? (
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            onError(null);
-            setCreating(true);
-          }}
-          className={secondaryButtonClass}
+  // Figma C2 (v1.66): 本番 → 月ごとの練習 (最後に「練習日を足す」) → 終わった練習
+  const upcoming = events.filter((event) => event.date >= today);
+  const past = events.filter((event) => event.date < today).reverse();
+  const months: { key: string; label: string; events: NumberEvent[] }[] = [];
+  for (const event of upcoming) {
+    const key = event.date.slice(0, 7);
+    let group = months.find((m) => m.key === key);
+    if (!group) {
+      group = { key, label: `${Number(event.date.slice(5, 7))}月の練習`, events: [] };
+      months.push(group);
+    }
+    group.events.push(event);
+  }
+
+  const row = (event: NumberEvent, index: number, dim: boolean) => {
+    const isClaim = event.source === "claim";
+    return (
+      <li key={event.id} className={`flex items-center pl-4 ${dim ? "opacity-60" : ""}`}>
+        <span className="w-8 shrink-0 text-center leading-tight tabular-nums">
+          <span className="block text-[11px] text-[var(--muted)]">{weekdayOf(event.date)}</span>
+          <span className="block text-[20px] font-bold">{Number(event.date.slice(8, 10))}</span>
+        </span>
+        <span
+          className={`flex min-h-[60px] min-w-0 flex-1 items-center gap-3 py-2 pl-3 pr-2 ${
+            index > 0 ? "border-t border-[var(--separator)]" : ""
+          }`}
         >
-          日程を追加する
-        </button>
-      ) : readOnly ? null : (
-        <p className="text-[13px] text-[var(--muted)]">
-          日程を変えられるのは主催だけです。
-        </p>
+          <button
+            type="button"
+            onClick={() => {
+              onError(null);
+              setAttending(event);
+            }}
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          >
+            <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[16px] font-semibold tabular-nums">
+                {formatSpanRange(event.startTime, event.endTime)}
+              </span>
+              <span className="block truncate text-[13px] text-[var(--muted)]">
+                {[event.place || "場所未定", isClaim ? "申請中" : null, event.note].filter(Boolean).join(" ")}
+              </span>
+            </span>
+            <span aria-hidden className="text-[18px] text-[var(--muted)]">›</span>
+          </button>
+          {isClaim ? (
+            event.claimOwnerId === currentUserId && !readOnly && canWrite ? (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => removeClaim(event)}
+                className={`${smallDestructiveButtonClass} shrink-0`}
+              >
+                申請取消
+              </button>
+            ) : null
+          ) : isOwner ? (
+            <button
+              type="button"
+              disabled={pending}
+              aria-label={`${formatDateLabel(event.date)}の練習を直す`}
+              onClick={() => {
+                onError(null);
+                setEditing(event);
+              }}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--muted)] active:bg-[var(--fill)]"
+            >
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+                <path d="M13.5 6.5l4 4" />
+              </svg>
+            </button>
+          ) : null}
+        </span>
+      </li>
+    );
+  };
+
+  const addRow = isOwner ? (
+    <li className="pl-4">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          onError(null);
+          setCreating(true);
+        }}
+        className="flex min-h-12 w-full items-center gap-3 border-t border-[var(--separator)] pr-4 text-left text-[16px] text-[var(--tint)] first:border-t-0"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        練習日を足す
+      </button>
+    </li>
+  ) : null;
+
+  return (
+    <div className="space-y-4">
+      {performanceDate !== undefined ? (
+        <div>
+          <GroupHeader>本番</GroupHeader>
+          <PerformanceDate
+            numberId={numberId}
+            date={performanceDate}
+            today={today}
+            editable={isOwner}
+            onError={onError}
+          />
+        </div>
+      ) : null}
+
+      {months.length === 0 ? (
+        <div>
+          <GroupHeader>これからの練習</GroupHeader>
+          <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+            <li className="px-4 py-4 text-[15px] text-[var(--muted)]">
+              {isOwner ? "練習の予定はまだありません" : "練習の予定はまだありません。日程を変えられるのは主催だけです。"}
+            </li>
+            {addRow}
+          </ul>
+        </div>
+      ) : (
+        months.map((month, monthIndex) => (
+          <div key={month.key}>
+            <GroupHeader>{month.label}</GroupHeader>
+            <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+              {month.events.map((event, index) => row(event, index, false))}
+              {monthIndex === months.length - 1 ? addRow : null}
+            </ul>
+          </div>
+        ))
       )}
 
-      {events.length === 0 ? (
-        <p className="rounded-xl bg-[var(--cell)] px-4 py-6 text-center text-[15px] text-[var(--muted)]">
-          登録されている日程はありません
-        </p>
-      ) : (
-        <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">
-          {events.map((event) => {
-            const isClaim = event.source === "claim";
-            return (
-              <li
-                key={event.id}
-                className={`flex items-center gap-2 px-3 py-2 ${
-                  event.date < today ? "opacity-50" : ""
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onError(null);
-                    setAttending(event);
-                  }}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="flex flex-wrap items-center gap-x-1.5 text-[16px] leading-[22px]">
-                    <span className="font-semibold">
-                      {formatDateLabel(event.date)}
-                    </span>
-                    <span className="tabular-nums">
-                      {formatSpanRange(event.startTime, event.endTime)}
-                    </span>
-                    {isClaim ? (
-                      <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--tint)]">
-                        空き申請
-                      </span>
-                    ) : null}
-                  </p>
-                  <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
-                    {[
-                      event.place,
-                      event.note,
-                      isClaim && event.claimOwnerName ? `申請: ${event.claimOwnerName}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join("・")}
-                  </p>
-                </button>
-                {isClaim ? (
-                  event.claimOwnerId === currentUserId && !readOnly && canWrite ? (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => removeClaim(event)}
-                      className={`${smallDestructiveButtonClass} shrink-0`}
-                    >
-                      申請取消
-                    </button>
-                  ) : null
-                ) : isOwner ? (
-                  <div className="flex shrink-0 gap-1">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => {
-                        onError(null);
-                        setEditing(event);
-                      }}
-                      className={smallButtonClass}
-                    >
-                      編集
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => remove(event)}
-                      className={smallDestructiveButtonClass}
-                    >
-                      削除
-                    </button>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {past.length > 0 ? (
+        <div className="space-y-2">
+          <button
+            type="button"
+            aria-expanded={showPast}
+            onClick={() => setShowPast((v) => !v)}
+            className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 text-left text-[16px] active:opacity-70"
+          >
+            <span className="flex-1">終わった練習</span>
+            <span className="text-[15px] text-[var(--muted)] tabular-nums">{past.length}</span>
+            <span aria-hidden className={`text-[var(--muted)] transition-transform duration-300 ${showPast ? "rotate-90" : ""}`}>
+              ›
+            </span>
+          </button>
+          {showPast ? (
+            <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">{past.map((event, index) => row(event, index, true))}</ul>
+          ) : null}
+        </div>
+      ) : null}
 
       {creating || editing ? (
         <EventEditor
@@ -517,6 +514,13 @@ function EventsTab({
             setCreating(false);
             setEditing(null);
           }}
+          onDelete={
+            editing
+              ? async () => {
+                  if (await remove(editing)) setEditing(null);
+                }
+              : undefined
+          }
           onError={onError}
         />
       ) : null}
@@ -552,11 +556,14 @@ function EventEditor({
   numberId,
   initial,
   onClose,
+  onDelete,
   onError,
 }: {
   numberId: string;
   initial: NumberEvent | null;
   onClose: () => void;
+  /** 直しているときだけ「この練習を削除」を出す (v1.66。行の削除ボタンをここへ移した) */
+  onDelete?: () => void;
   onError: (message: string | null) => void;
 }) {
   const router = useRouter();
@@ -726,6 +733,11 @@ function EventEditor({
         <button type="button" onClick={onClose} className={secondaryButtonClass}>
           閉じる
         </button>
+        {initial && onDelete ? (
+          <button type="button" disabled={pending} onClick={onDelete} className={destructiveButtonClass}>
+            この練習を削除
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -1076,31 +1088,37 @@ function PerformanceDate({
     router.refresh();
   }
 
-  if (!date && !editable) return null;
-
   return (
-    <section className="flex min-h-14 items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-2.5">
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] text-[var(--muted)]">本番</span>
+    <div className="relative flex min-h-[60px] items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-2">
+      <span className="w-8 shrink-0 text-center leading-tight tabular-nums">
         {date ? (
-          <span className="block text-[17px] font-semibold tabular-nums">
-            {formatDateLabel(date)}
-            <span className="ml-2 text-[var(--tint)]">{performanceCountdown(date, today)}</span>
-          </span>
+          <>
+            <span className="block text-[11px] text-[var(--muted)]">{weekdayOf(date)}</span>
+            <span className="block text-[17px] font-bold">
+              {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))}
+            </span>
+          </>
         ) : (
-          <span className="block text-[15px] text-[var(--muted)]">まだ決まっていません</span>
+          <span className="block text-[13px] font-semibold text-[var(--muted)]">未定</span>
         )}
       </span>
+      <span className="min-w-0 flex-1 pl-1">
+        <span className="block text-[16px] font-semibold">本番</span>
+        <span className={`block text-[13px] ${date ? "text-[var(--muted)]" : editable ? "text-[var(--tint)]" : "text-[var(--muted)]"}`}>
+          {date ? performanceCountdown(date, today) : editable ? "本番の日を決める" : "まだ決まっていません"}
+        </span>
+      </span>
       {editable ? (
-        <span className="flex shrink-0 items-center gap-2">
-          <label className="relative">
+        <>
+          {/* 行のどこを押しても日付を選べる (見えない日付の欄を行に重ねる) */}
+          <label className="absolute inset-0 cursor-pointer rounded-2xl">
             <span className="sr-only">本番の日</span>
             <input
               type="date"
               value={date ?? ""}
               disabled={pending}
               onChange={(event) => void save(event.target.value || null)}
-              className="h-10 rounded-full bg-[var(--fill)] px-3 text-[15px] font-semibold text-[var(--tint)] disabled:opacity-50"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             />
           </label>
           {date ? (
@@ -1109,15 +1127,43 @@ function PerformanceDate({
               disabled={pending}
               onClick={() => void save(null)}
               aria-label="本番の日を消す"
-              className="grid h-10 w-10 place-items-center rounded-full bg-[var(--fill)] text-[var(--muted)] disabled:opacity-50"
+              className="relative z-10 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[var(--muted)] disabled:opacity-50"
             >
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
-          ) : null}
-        </span>
+          ) : (
+            <span aria-hidden className="text-[18px] text-[var(--muted)]">›</span>
+          )}
+        </>
       ) : null}
-    </section>
+    </div>
+  );
+}
+
+/** 日付の曜日 (一文字) */
+function weekdayOf(date: string): string {
+  return ["日", "月", "火", "水", "木", "金", "土"][new Date(`${date}T00:00:00Z`).getUTCDay()];
+}
+
+/** 主催の印 (Figma C2 の王冠) */
+function CrownGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5L3 8z" />
+    </svg>
+  );
+}
+
+/** 人数の印 */
+function PeopleGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5" />
+      <circle cx="17" cy="9" r="2.6" />
+      <path d="M17.5 14.6c2.3.3 3.7 2 4 4.4" />
+    </svg>
   );
 }
