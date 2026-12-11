@@ -476,7 +476,7 @@ function ChipRow({
  * 1人分の編集 (SPEC §6.5 / §6.5.1)
  *
  * 期・1ジャン・表示名のどれを変えても username が変わるため、
- * **変更後のログインIDを出したうえで確認を取る**。本人へ伝えるのは admin の仕事。
+ * **変更後のユーザーIDを出したうえで確認を取る**。本人へ伝えるのは admin の仕事。
  */
 function EditPanel({
   user,
@@ -498,8 +498,6 @@ function EditPanel({
   const [mainGenreId, setMainGenreId] = useState(user.mainGenreId);
   const [role, setRole] = useState<Role>(user.role);
   const [pending, setPending] = useState(false);
-  /** 発行した仮パスワード。画面から離れると読めなくなるので消さずに出しておく */
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const generationNumber = Number(generation);
   const valid =
@@ -532,7 +530,7 @@ function EditPanel({
     const lines = [`${user.username} の情報を変更します。`];
     if (nextUsername !== user.username) {
       lines.push(
-        `\n変更後のログインIDは「${nextUsername}」になります。\n本人へ必ず連絡してください。`,
+        `\n変更後のユーザーIDは「${nextUsername}」になります。\n本人へ必ず連絡してください。`,
       );
     }
     if (graduating) {
@@ -595,39 +593,8 @@ function EditPanel({
       onNotice(
         body.username === user.username
           ? `${body.username} を更新しました`
-          : `更新しました。新しいログインIDは「${body.username}」です。本人へ伝えてください`,
+          : `更新しました。新しいユーザーIDは「${body.username}」です。本人へ伝えてください`,
       );
-      if (body.warning) onError(body.warning);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function resetPassword() {
-    if (
-      !await confirmAction(
-        `${user.username} の仮パスワードを発行します。\n` +
-          "今のパスワードは使えなくなります。発行した文字列は本人へ伝えてください。",
-      )
-    ) {
-      return;
-    }
-
-    setPending(true);
-    onError(null);
-    onNotice(null);
-    try {
-      const res = await fetch(
-        `/api/admin/users/${user.userId}/reset-password`,
-        { method: "POST" },
-      );
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        onError(body.error ?? "仮パスワードを発行できませんでした。");
-        return;
-      }
-      setTempPassword(body.password);
-      onNotice(`${body.username} の仮パスワードを発行しました`);
       if (body.warning) onError(body.warning);
     } finally {
       setPending(false);
@@ -732,7 +699,7 @@ function EditPanel({
       </Field>
 
       <p className="text-[13px] text-[var(--muted)]">
-        変更後のログインID:{" "}
+        変更後のユーザーID:{" "}
         <strong className="font-mono">{nextUsername}</strong>
       </p>
 
@@ -747,26 +714,6 @@ function EditPanel({
 
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
         <PasskeyRecoveryControl userId={user.userId} username={user.username} />
-        <button
-          type="button"
-          onClick={resetPassword}
-          disabled={pending}
-          className={secondaryButtonClass}
-        >
-          仮パスワードを発行する
-        </button>
-
-        {tempPassword ? (
-          <div className="rounded-lg border border-[var(--foreground)] px-3 py-2">
-            <p className="text-[13px] text-[var(--muted)]">
-              仮パスワード(この画面でしか見られません。本人に伝えてください)
-            </p>
-            <p className="select-all font-mono text-lg font-bold">
-              {tempPassword}
-            </p>
-          </div>
-        ) : null}
-
         {/* 削除は取り返しがつかないので、他の操作と色でも分けておく */}
         <button
           type="button"
