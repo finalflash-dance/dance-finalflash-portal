@@ -23,16 +23,19 @@ import { createClient } from "@/lib/supabase/client";
  */
 export type PasskeyPhase = "idle" | "working" | "retry" | "done";
 
-export function usePasskeyCreation() {
+/** knownName: 端末に保存するパスキーの名前 (ユーザーID。v1.68)。分かっていれば渡す */
+export function usePasskeyCreation(knownName?: string | null) {
   const [phase, setPhase] = useState<PasskeyPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const prepared = useRef(false);
+  const nameRef = useRef<string | null>(knownName ?? null);
+  nameRef.current = nameRef.current ?? knownName ?? null;
 
   async function register() {
     setPhase("working");
     setError(null);
     try {
-      const result = await registerPasskeyWithName(createClient());
+      const result = await registerPasskeyWithName(createClient(), nameRef.current);
       if (result.error || !result.data) {
         const { name } = (result.error ?? {}) as { name?: string };
         setError(name === "NotAllowedError" ? null : passkeyError(result.error, "パスキーを作れませんでした。"));
@@ -64,7 +67,12 @@ export function usePasskeyCreation() {
     await register();
   }
 
-  return { phase, error, start, retry: register };
+  /** 登録で決まったユーザーID (サーバーが返したもの) を名前にする */
+  function setName(name: string | null) {
+    nameRef.current = name;
+  }
+
+  return { phase, error, start, retry: register, setName };
 }
 
 /** 作っている間・やり直し・できたときの全画面 */

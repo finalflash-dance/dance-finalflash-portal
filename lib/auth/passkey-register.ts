@@ -22,13 +22,18 @@ interface CreationOptionsJSON {
  * (challenge・origin・RP ID) には入らない。user.id は変えない (ログインで会員を見分けるのに使う)。
  * 名前を引けないときは Supabase の名前のまま作る。デモの見本の接続では今までの registerPasskey に任せる。
  */
-export async function registerPasskeyWithName(client: BrowserClient) {
+export async function registerPasskeyWithName(client: BrowserClient, knownName?: string | null) {
   const auth = client.auth;
   // デモの見本の接続 (lib/supabase/demo-client.ts) には passkey が無い
   if (!("passkey" in auth) || !auth.passkey) return auth.registerPasskey();
 
   // 通信を待ったあとだと端末の確認を出さないブラウザがあるので、名前は並べて取りに行く
-  const [started, username] = await Promise.all([auth.passkey.startRegistration(), ownUsername(client)]);
+  // 画面が名前を知っているとき (設定・再登録リンク・招待URL) はそれを使い、引きに行かない (v1.68)
+  const known = knownName?.trim() || null;
+  const [started, username] = await Promise.all([
+    auth.passkey.startRegistration(),
+    known ? Promise.resolve(known) : ownUsername(client),
+  ]);
   if (started.error || !started.data) return { data: null, error: started.error };
 
   const options = withUserName(started.data.options as unknown as CreationOptionsJSON, username);
@@ -51,10 +56,23 @@ export async function registerPasskeyWithName(client: BrowserClient) {
   });
 }
 
-/** 名前と表示名をユーザーIDに差し替える (user.id はそのまま) */
+/** 名前を引けなかったときの名前。ダミーメールよりは何のパスキーか分かる */
+export const FALLBACK_PASSKEY_NAME = "Final Flash";
+
+/** ログイン用のダミーメール (§3.1)。これが端末に出ると誰のものか分からない */
+function isDummyEmail(value: string | undefined): boolean {
+  return !!value && /@noemail\.example\.com$/i.test(value);
+}
+
+/**
+ * 名前と表示名をユーザーIDに差し替える (user.id はそのまま)。
+ * ユーザーIDを引けなかったときも、ダミーメールのままにはしない (v1.68)
+ */
 export function withUserName(options: CreationOptionsJSON, username: string | null): CreationOptionsJSON {
-  if (!username) return options;
-  return { ...options, user: { ...options.user, name: username, displayName: username } };
+  const name =
+    username ?? (isDummyEmail(options.user.name) || isDummyEmail(options.user.displayName) ? FALLBACK_PASSKEY_NAME : null);
+  if (!name) return options;
+  return { ...options, user: { ...options.user, name, displayName: name } };
 }
 
 async function ownUsername(client: BrowserClient): Promise<string | null> {

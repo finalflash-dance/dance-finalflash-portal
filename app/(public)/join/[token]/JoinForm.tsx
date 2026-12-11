@@ -28,7 +28,7 @@ export function JoinForm({
   generationChoices: number[];
 }) {
   const browser = usePasskeyBrowser();
-  const { phase, error, start, retry } = usePasskeyCreation();
+  const { phase, error, start, retry, setName } = usePasskeyCreation();
   const [displayName, setDisplayName] = useState("");
   const [generation, setGeneration] = useState(generationChoices[0] ? String(generationChoices[0]) : "");
   const [otherGeneration, setOtherGeneration] = useState(generationChoices.length === 0);
@@ -70,6 +70,9 @@ export function JoinForm({
         const body = await res.json().catch(() => null);
         return body?.error ?? "登録に失敗しました。";
       }
+      // 端末に保存するパスキーの名前は、サーバーが決めたユーザーID (v1.68)
+      const created = (await res.json().catch(() => null)) as { username?: string } | null;
+      setName(created?.username ?? username);
       return null;
     } catch {
       return "通信に失敗しました。電波状況を確認してください。";

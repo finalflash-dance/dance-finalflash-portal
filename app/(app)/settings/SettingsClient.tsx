@@ -156,7 +156,7 @@ export function SettingsClient({
         OB と閲覧のみ (v1.30) には表示しない: 公式練の参加者を決める設定で、
         どちらも参加者に載らないため (SPEC §6.4.1)
       */}
-      <PasskeySection active={isActiveMember(profile.role)} />
+      <PasskeySection active={isActiveMember(profile.role)} username={profile.username} />
 
       {isActiveMember(profile.role) ? (
         <SubgenreSection

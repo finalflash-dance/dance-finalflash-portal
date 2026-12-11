@@ -22,9 +22,12 @@ export function PasskeyAction({
   mode,
   onSuccess,
   label,
+  userName,
   buttonClassName = buttonClass,
 }: {
   mode: "signin" | "register";
+  /** 端末に保存するパスキーの名前 (ユーザーID。v1.68)。分かっていれば渡す */
+  userName?: string | null;
   onSuccess?: () => void | Promise<void>;
   label?: string;
   /** ログイン(A1)は黒い地の上の白い丸ボタン (v1.67) */
@@ -49,7 +52,7 @@ export function PasskeyAction({
           return;
         }
       } else {
-        const result = await registerPasskeyWithName(createClient());
+        const result = await registerPasskeyWithName(createClient(), userName);
         if (result.error || !result.data) {
           setError(passkeyError(result.error, fallback));
           return;
