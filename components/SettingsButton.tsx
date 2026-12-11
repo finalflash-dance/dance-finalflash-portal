@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { isTabPath, markReturnNavigation } from "@/lib/back-navigation";
+
 /**
  * ヘッダの設定ボタン (SPEC.md §12)
  *
@@ -61,6 +63,9 @@ export const BUTTON_CLASS =
  * 設定に入る前の画面。ヘッダー左上の戻るボタン (BackButton) と右上の ✕ が
  * 同じ行き先を使うので、モジュールに1つだけ持つ (レイアウトは作り直されない)
  */
+/** 1つ前に開いていた画面 (v1.68) */
+let previousSettingsPath: string | null = null;
+
 const settingsReturn: { cameFrom: string | null; oneStepBack: boolean } = {
   cameFrom: null,
   oneStepBack: false,
@@ -77,6 +82,7 @@ export function closeSettings(router: ReturnType<typeof useRouter>) {
   } else {
     // 設定の上に管理者・折衝を積んでいる。何回戻ればよいかは
     // 数えられない (端末の戻るでも動く) ので、行き先を直接指定する
+    markReturnNavigation(settingsReturn.cameFrom);
     router.push(settingsReturn.cameFrom);
   }
 }
@@ -84,7 +90,12 @@ export function closeSettings(router: ReturnType<typeof useRouter>) {
 export function SettingsButton() {
   const pathname = usePathname();
   useEffect(() => {
-    if (!isAboveTabs(pathname)) {
+    const prev = previousSettingsPath;
+    previousSettingsPath = pathname;
+    // 設定・運営の上から開いた画面 (使用記録・ナンバーなど) は「設定に入る前」にしない (v1.68)。
+    // 覚えると、設定の戻るがその画面へ送り、その画面の戻るが設定へ戻して行き来が止まらない
+    const openedFromAbove = prev !== null && isAboveTabs(prev.replace(/^\/demo(?=\/)/, ""));
+    if (!isAboveTabs(pathname) && (isTabPath(pathname) || !openedFromAbove)) {
       // タブ側の画面。`?date=` まで含めて覚え、戻ったときに同じ日を出す
       settingsReturn.cameFrom = `${pathname}${window.location.search}`;
       settingsReturn.oneStepBack = true;
