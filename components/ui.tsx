@@ -42,6 +42,14 @@ export const compactInputClass =
 export const buttonClass =
   "flex h-[50px] w-full items-center justify-center rounded-[14px] bg-[var(--tint-solid)] px-4 text-[17px] font-semibold text-white transition-opacity active:opacity-80 disabled:opacity-40";
 
+/** 丸い主ボタン (v1.67。Figma の画面の下の「公開へ進む」「パスキーを作って登録」など) */
+export const pillButtonClass =
+  "flex h-[52px] w-full items-center justify-center rounded-full bg-[var(--tint-solid)] px-5 text-[17px] font-semibold text-white transition-opacity active:opacity-80 disabled:opacity-40";
+
+/** 丸い副ボタン (v1.67。灰色の地) */
+export const pillSecondaryButtonClass =
+  "flex h-[52px] w-full items-center justify-center rounded-full bg-[var(--fill)] px-5 text-[17px] font-semibold text-[var(--foreground)] transition-opacity active:opacity-70 disabled:opacity-40";
+
 /** 大の副ボタン (fillButtonClass と同じ。前からの名前) */
 export const secondaryButtonClass =
   "flex h-[50px] w-full items-center justify-center rounded-[14px] bg-[var(--fill)] px-4 text-[17px] font-semibold text-[var(--tint)] transition-opacity active:opacity-70 disabled:opacity-40";

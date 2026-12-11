@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { GenerationPeriodsSection } from "@/components/GenerationPeriods";
-import { ErrorMessage, GroupHeader, buttonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, buttonClass, pillButtonClass } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { GENRES, GENRE_COLORS } from "@/lib/constants";
 import { useRoomById } from "@/lib/rooms";
@@ -257,7 +257,7 @@ export function PublishStep({
 
           <div className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
             <div className="mx-auto max-w-2xl">
-              <button type="button" disabled={pending} onClick={publish} className={`${buttonClass} gap-2 shadow-lg`}>
+              <button type="button" disabled={pending} onClick={publish} className={`${pillButtonClass} gap-2 shadow-lg`}>
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z" />
                 </svg>

@@ -7,6 +7,7 @@ import {
   ErrorMessage,
   Segmented,
   buttonClass,
+  pillButtonClass,
   destructiveButtonClass,
   secondaryButtonClass,
 } from "@/components/ui";
@@ -842,7 +843,7 @@ export function SlotStep({
               type="button"
               onClick={onPublish}
               disabled={pending}
-              className={`${buttonClass} pointer-events-auto rounded-full shadow-lg`}
+              className={`${pillButtonClass} pointer-events-auto shadow-lg`}
             >
               公開へ進む
             </button>
