@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { GenerationPeriodsSection } from "@/components/GenerationPeriods";
@@ -140,9 +141,31 @@ export function PublishStep({
       {loading ? (
         <div className="h-40 animate-pulse rounded-[20px] bg-[var(--cell)]" aria-busy="true" />
       ) : total === 0 ? (
-        <p className="rounded-[20px] bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
-          {slots.length === 0 ? "この月のコマはありません" : "公開していないコマはありません"}
-        </p>
+        <div className="space-y-3">
+          <p className="rounded-[20px] bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
+            {slots.length === 0 ? "この月のコマはありません" : "この月のコマはすべて公開しました"}
+          </p>
+          {/* 公開したあとの次の一歩を分けて出す (v1.68。外部レビュー) */}
+          {slots.length > 0 ? (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <Link
+                href={`/?date=${encodeURIComponent(month)}`}
+                className="flex h-[52px] items-center justify-center rounded-full bg-[var(--cell)] px-5 text-[16px] font-semibold text-[var(--tint)] active:opacity-70"
+              >
+                公開した予定を見る
+              </Link>
+              {onBack ? (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="flex h-[52px] items-center justify-center rounded-full bg-[var(--cell)] px-5 text-[16px] text-[var(--tint)] active:opacity-70"
+                >
+                  割り振りに戻って直す
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2.5" aria-label="公開するコマ">

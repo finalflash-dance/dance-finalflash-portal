@@ -9,7 +9,9 @@ import { hasSupabaseEnv } from "@/lib/env";
 import { inviteStatusLabel } from "@/lib/invites";
 import { hasSchemaV2 } from "@/lib/schema";
 import { getOpenRound } from "@/lib/scheduling/live";
+import { loadNumberSummaries } from "@/lib/number-summaries";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { parseDate, todayInTokyo } from "@/lib/time";
 
 /**
@@ -25,9 +27,10 @@ export default async function StaffPage() {
     notFound();
   }
   const isAdmin = profile!.role === "admin";
-  const [schemaV2, round, members, inviteLabel] = await Promise.all([
+  const today = todayInTokyo();
+  const [schemaV2, round, members, inviteLabel, numbers] = await Promise.all([
     hasSchemaV2(),
-    getOpenRound(todayInTokyo(), profile!.user_id),
+    getOpenRound(today, profile!.user_id),
     isAdmin
       ? createAdminClient()
           .from("profiles")
@@ -35,7 +38,12 @@ export default async function StaffPage() {
           .not("role", "in", OFF_ROSTER_ROLES)
       : null,
     isAdmin ? inviteStatusLabel() : null,
+    isAdmin ? createClient().then((client) => loadNumberSummaries(client, profile!.user_id, today)) : null,
   ]);
+  // 本番が決まっていないか、本番がまだ先のナンバー (v1.68)
+  const activeNumbers = numbers
+    ? numbers.numbers.filter((n) => !n.performanceDate || n.performanceDate >= today).length
+    : null;
 
   return (
     <StaffHub
@@ -44,6 +52,7 @@ export default async function StaffPage() {
       showEvents={schemaV2}
       memberCount={members?.count ?? null}
       inviteLabel={inviteLabel}
+      activeNumberCount={activeNumbers}
     />
   );
 }

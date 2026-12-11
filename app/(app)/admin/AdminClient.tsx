@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
@@ -58,10 +58,14 @@ export function AdminClient({
   const [users, setUsers] = useState(initialUsers);
   const [error, setError] = useState<string | null>(loadError);
   const [notice, setNotice] = useState<string | null>(null);
-  // 運営のまとめの「パスキーの再登録」から来たとき (v1.67)。名簿から人を選ぶ
+  // 運営のまとめの「パスキーの再登録」から来たとき (v1.67)。名簿から人を選ぶ。
+  // まず人を探すので、検索欄に入って打てる状態にする (v1.68。外部レビュー)
+  const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (window.location.hash === "#recover") {
-      setNotice("再登録リンクを出す人を、下の一覧から選んでください。");
+      setNotice("再登録リンクを出す人を、名前・期・ジャンルで探して選んでください。");
+      searchRef.current?.scrollIntoView({ block: "center" });
+      searchRef.current?.focus();
     }
   }, []);
 
@@ -89,7 +93,7 @@ export function AdminClient({
     .filter((u) => !withoutPasskeys || u.passkeyCount === 0)
     .filter((u) => generation === null || u.generation === generation)
     .filter((u) => genreId === null || u.mainGenreId === genreId)
-    .filter((u) => query.trim() === "" || u.username.includes(query.trim()));
+    .filter((u) => matchesQuery(u, query));
 
   /** 保存後に手元の行だけ差し替える */
   function replaceUser(next: AdminUser) {
@@ -171,8 +175,9 @@ export function AdminClient({
           <input
             type="search"
             value={query}
-            placeholder="IDで探す(例: 22BREAK)"
-            aria-label="ユーザーIDで検索"
+            ref={searchRef}
+            placeholder="名前・期・ジャンルで探す(例: 22BREAK)"
+            aria-label="名前・期・ジャンルで検索"
             onChange={(e) => setQuery(e.target.value)}
             className={`${inputClass} min-w-0 flex-1`}
           />
@@ -768,4 +773,15 @@ function BulkGraduateSection({
       </div>
     </section>
   );
+}
+
+/**
+ * 名簿の検索 (v1.68)。ユーザーID (期・1ジャン・名前) と名前に、大文字小文字を問わず当てる。
+ * 空白で区切ると全部を含む人 (例:「25 break」)
+ */
+function matchesQuery(user: AdminUser, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = `${user.username} ${user.displayName} ${user.generation}期`.toLowerCase();
+  return words.every((word) => haystack.includes(word));
 }

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CheckMark } from "@/components/motion/CheckMark";
 import { ErrorMessage, buttonClass } from "@/components/ui";
 import { passkeyError, usePasskeyBrowser } from "@/lib/auth/passkey-browser";
+import { registerPasskeyWithName } from "@/lib/auth/passkey-register";
 import { createClient } from "@/lib/supabase/client";
 
 export function PasskeyBrowserNotice() {
@@ -48,7 +49,7 @@ export function PasskeyAction({
           return;
         }
       } else {
-        const result = await auth.registerPasskey();
+        const result = await registerPasskeyWithName(createClient());
         if (result.error || !result.data) {
           setError(passkeyError(result.error, fallback));
           return;
