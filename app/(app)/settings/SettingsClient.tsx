@@ -521,9 +521,9 @@ function RoleSection({
       hint="折衝か3役の合言葉を入れると、その担当の画面が使えます。今の権限が減ることはありません。"
     >
 
-      {/* 運営の画面は1つの入口に (v1.39)。中の切り替えで 折衝・割り振り・イベント・管理者 を行き来する */}
+      {/* 運営の画面は運営のまとめから開く (v1.67) */}
       {isCoordinatorOrAbove(role) ? (
-        <Link href="/coordinator" className={secondaryButtonClass}>
+        <Link href="/staff" className={secondaryButtonClass}>
           運営の画面を開く
         </Link>
       ) : null}

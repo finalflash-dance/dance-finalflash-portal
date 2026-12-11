@@ -40,6 +40,8 @@ function demoPath(pathname: string): string | null {
     "/manage": "/demo/manage",
     "/admin": "/demo/admin",
     "/coordinator": "/demo/coordinator",
+    "/staff": "/demo/staff",
+    "/invites": "/demo/invites",
     "/schedule": "/demo/schedule",
     "/schedule/plan": "/demo/schedule/plan",
   };

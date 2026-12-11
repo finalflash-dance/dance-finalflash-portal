@@ -345,7 +345,7 @@ export default async function HomePage({
         currentUserId={profile.user_id}
         upcomingDeadlines={upcomingDeadlines}
         keysSummary={keysSummary}
-        staffHref={canUseCoordinator(profile) ? "/coordinator" : null}
+        staffHref={canUseCoordinator(profile) ? "/staff" : null}
       />
     </main>
   );

@@ -16,9 +16,14 @@ import { closeSettings } from "@/components/SettingsButton";
  *
  * どこへ戻るかは画面で決まる。タブの画面 (ホーム・ナンバー) では出さない。
  */
+/** 運営のまとめ (/staff。v1.67) から開く画面。戻ると運営のまとめへ */
+function isStaffChildPath(path: string): boolean {
+  return path === "/manage" || path.startsWith("/admin") || path.startsWith("/coordinator") || path === "/invites";
+}
+
+/** 運営のまとめそのもの。ホームからも設定からも入るので、入る前の画面へ戻る */
 function isStaffPath(pathname: string): boolean {
-  const path = pathname.replace(/^\/demo(?=\/)/, "");
-  return path === "/manage" || path.startsWith("/admin") || path.startsWith("/coordinator");
+  return pathname.replace(/^\/demo(?=\/)/, "") === "/staff";
 }
 
 export function backTarget(pathname: string): { href: string; label: string } | null {
@@ -30,6 +35,7 @@ export function backTarget(pathname: string): { href: string; label: string } | 
   }
   // 日程調整はホーム (メンバー) からも設定 (折衝・3役) からも来るので、来た画面へ戻る
   if (path === "/schedule" || path === "/schedule/plan") return { href: "/", label: "戻る" };
+  if (isStaffChildPath(path)) return { href: "/staff", label: "運営" };
   if (isStaffPath(pathname)) {
     return { href: "/settings", label: "設定" };
   }
@@ -66,15 +72,17 @@ const BACK_TO_PREVIOUS = [
  */
 let inAppNavigations = -1;
 
+/** 丸いガラスの ‹ だけ (v1.67。Figma「UI案 v4」。行き先の名前は読み上げにだけ渡す) */
 const CLASS_NAME =
-  "glass glass-press inline-flex h-11 items-center justify-center gap-1 rounded-full px-3.5 text-[16px] font-semibold leading-none text-[var(--tint)]";
+  "glass glass-press grid h-11 w-11 place-items-center rounded-full text-[var(--foreground)]";
 
 export function BackButton() {
   const pathname = usePathname();
   const router = useRouter();
   useEffect(() => {
     inAppNavigations += 1;
-    if (!isStaffPath(pathname)) {
+    const bare = pathname.replace(/^\/demo(?=\/)/, "");
+    if (!isStaffPath(pathname) && !isStaffChildPath(bare)) {
       const clean = pathname.replace(/^\/demo(?=\/)/, "");
       staffReturn.href = `${pathname}${window.location.search}`;
       staffReturn.label = clean === "/settings" ? "設定" : "戻る";
@@ -86,18 +94,17 @@ export function BackButton() {
 
   const content = (
     <>
-      <svg viewBox="0 0 10 18" width="9" height="16" aria-hidden className="shrink-0">
+      <svg viewBox="0 0 10 18" width="10" height="17" aria-hidden className="mr-0.5 shrink-0">
         <path
           d="M8.5 1.5L1.5 9l7 7.5"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
       </svg>
-      {/* 矢印のぶん左が重く見えるので、文字を少しだけ右に寄せない (余白は左右同じ) */}
-      <span>{target.label}</span>
+      <span className="sr-only">{target.label}へ戻る</span>
     </>
   );
 

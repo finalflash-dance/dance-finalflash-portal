@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { GenerationPeriodsSection } from "@/components/GenerationPeriods";
 import { Sheet } from "@/components/Sheet";
@@ -63,6 +63,10 @@ export function ManageClient({
   loadError: string | null;
 }) {
   const [tab, setTab] = useState<Tab>("events");
+  // 運営のまとめの「全体へのお知らせ」から来たとき (v1.67)
+  useEffect(() => {
+    if (isAdmin && window.location.hash === "#announcements") setTab("announcements");
+  }, [isAdmin]);
 
   const tabs: { value: Tab; label: string }[] = [
     { value: "events", label: "イベント" },

@@ -34,6 +34,8 @@ const SETTINGS_PATH = "/settings";
 const ABOVE_TABS = [
   SETTINGS_PATH,
   "/admin",
+  "/staff",
+  "/invites",
   "/coordinator",
   "/manage",
   "/schedule",
