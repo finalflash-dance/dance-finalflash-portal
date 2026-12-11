@@ -10,7 +10,8 @@
  * 1. supabase/migrations を番号順に流す (流したものは seed_meta.applied_migrations に記録)
  * 2. 前回の見本 (予定・申請・出欠・ナンバーなど) と見本の部員を消す
  * 3. 部員・予約枠とコマ・申請・出欠・ナンバー・スタ練・イベント・締切・告知などを入れる
- * 4. 管理者のログインを乱数で作り、招待URLと一緒に、demo-credentials.local.md に書く (git に入れない)
+ * 4. 管理者とレビュー用の一般部員のログインを乱数で作り、招待URLと一緒に、
+ *    demo-credentials.local.md に書く (git に入れない)
  *
  * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (新規登録して
  * 登録を終えた人) を 3役(管理者) にする。
@@ -264,6 +265,10 @@ async function seed(sql: postgres.Sql): Promise<string> {
   // 管理者のログイン (ユーザーIDとパスワード)。招待URLと一緒にファイルへ書く
   const adminLogin = addMember(22, "admin", "BREAK", "かんり");
   const adminPassword = secret(12);
+  // レビュー用の一般部員 (サークル生)。パスキーを使えない外部のレビュー (AI に操作させる) 用に、
+  // 管理者と同じくパスワードでログインできるようにする。見本の DB にだけ作る (v1.68)
+  const reviewerLogin = addMember(25, "member", "HIPHOP", "レビュー");
+  const reviewerPassword = secret(12);
   for (const [generation, count] of ACTIVE_GENERATIONS) {
     for (let i = 0; i < count; i++) addMember(generation, "member");
   }
@@ -277,14 +282,19 @@ async function seed(sql: postgres.Sql): Promise<string> {
   const admins = members.filter((m) => m.role === "admin");
 
   const adminHash = bcrypt.hashSync(adminPassword, 10);
+  const reviewerHash = bcrypt.hashSync(reviewerPassword, 10);
+  const passwordLogins = new Map<string, string>([
+    [adminLogin.id, adminHash],
+    [reviewerLogin.id, reviewerHash],
+  ]);
   await sql`insert into auth.users ${sql(
     members.map((m) => ({
       instance_id: "00000000-0000-0000-0000-000000000000",
       id: m.id,
       aud: "authenticated",
       role: "authenticated",
-      email: m === adminLogin ? dummyEmail(m.username) : `seed_${m.id.slice(0, 8)}@noemail.example.com`,
-      encrypted_password: m === adminLogin ? adminHash : "",
+      email: passwordLogins.has(m.id) ? dummyEmail(m.username) : `seed_${m.id.slice(0, 8)}@noemail.example.com`,
+      encrypted_password: passwordLogins.get(m.id) ?? "",
       email_confirmed_at: new Date(),
       raw_app_meta_data: sql.json({ provider: "email", providers: ["email"], seed: "true" }),
       raw_user_meta_data: sql.json({}),
@@ -296,17 +306,17 @@ async function seed(sql: postgres.Sql): Promise<string> {
       recovery_token: "",
     })),
   )}`;
-  await sql`insert into auth.identities ${sql([
-    {
+  await sql`insert into auth.identities ${sql(
+    [adminLogin, reviewerLogin].map((m) => ({
       id: randomUUID(),
-      user_id: adminLogin.id,
-      provider_id: adminLogin.id,
-      identity_data: sql.json({ sub: adminLogin.id, email: dummyEmail(adminLogin.username), email_verified: true }),
+      user_id: m.id,
+      provider_id: m.id,
+      identity_data: sql.json({ sub: m.id, email: dummyEmail(m.username), email_verified: true }),
       provider: "email",
       created_at: new Date(),
       updated_at: new Date(),
-    },
-  ])}`;
+    })),
+  )}`;
   await sql`insert into public.profiles ${sql(
     members.map((m) => ({
       user_id: m.id,
@@ -630,6 +640,12 @@ npm run seed:demo を流すたびに作り直します。**git に入れない�
 
 - ユーザーID: ${adminLogin.username}
 - パスワード: ${adminPassword}
+
+## レビュー用の一般部員 (サークル生。ユーザーIDとパスワード)
+
+- ユーザーID: ${reviewerLogin.username}
+- パスワード: ${reviewerPassword}
+- ログインの画面で「パスワードでログイン」を押して入る。役割はサークル生で、運営の画面は出ない
 
 ## 新規登録の招待URL (2週間)
 
