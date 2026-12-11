@@ -17,9 +17,7 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabaseEnv } from "@/lib/env";
  */
 
 /** 未ログインでもアクセスできるパス */
-// /auth/callback は Google でログインしたあとの戻り先 (§3.7 / v1.34)
-// /auth/app-callback は iOS アプリのログインで、アプリ内の Safari が開く (§2.3 / v1.37)
-const PUBLIC_PATHS = ["/login", "/signup", "/auth/callback", "/auth/app-callback"];
+const PUBLIC_PATHS = ["/login", "/signup"];
 /** 認証を要求しない API (トークン自体が鍵 / cron 用) */
 const PUBLIC_API_PREFIXES = ["/api/auth", "/api/cal", "/api/health", "/api/cron"];
 
@@ -50,6 +48,9 @@ function demoPath(pathname: string): string | null {
 }
 
 export async function middleware(request: NextRequest) {
+  // 再登録の確認ページはログインCookieを更新しない（メッセージアプリの先読み対策）。
+  if (request.nextUrl.pathname === "/recover") return NextResponse.next({ request });
+
   // Supabase 未設定 (セットアップ前) は素通しして dev を起動できるようにする。
   // デモのある画面は、デモの中身を出す
   if (!hasSupabaseEnv()) {
@@ -98,13 +99,6 @@ export async function middleware(request: NextRequest) {
     }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
-
-  if (user && isPublicPage) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
     url.search = "";
     return NextResponse.redirect(url);
   }

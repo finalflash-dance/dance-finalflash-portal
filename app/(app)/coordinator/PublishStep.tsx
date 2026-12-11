@@ -52,10 +52,10 @@ export function PublishStep({
   const total = drafts.length + gaps.length;
 
   async function publish() {
-    const lines = [`${drafts.length}件の下書きコマを公開します。`];
+    const lines = [`${drafts.length}件の下書きコマをみんなのカレンダーに反映します。`];
     if (gaps.length > 0) {
       lines.push(
-        `あわせて、コマを割り当てていない時間帯 ${gaps.length}件を「空き」として公開します(個人練の申請ができるようになります)。`,
+        `あわせて、コマを割り当てていない時間帯 ${gaps.length}件を「空き」として出します(ジャンル練・ナンバー練の申請ができるようになります)。`,
       );
     }
     lines.push("OB以外の全員にお知らせが配られます。よろしいですか?");
@@ -79,7 +79,7 @@ export function PublishStep({
       // 207 = 公開は済んだがお知らせで失敗。両方伝える
       if (body.error) setError(body.error);
       setResult(
-        `${body.published}件を公開しました` +
+        `${body.published}件をカレンダーに反映しました` +
           (body.filled ? ` (うち自動生成の空き ${body.filled}件)` : "") +
           (body.notified ? ` / ${body.notified}人にお知らせを配りました` : ""),
       );
@@ -145,7 +145,7 @@ export function PublishStep({
               <div className="space-y-2 border-t border-[var(--border)] pt-4">
                 <p className="text-sm text-[var(--muted)]">
                   現役全員にお知らせが届きます。
-                  {gaps.length > 0 ? `割り振っていない ${gaps.length}件は空きとして個人練に開きます。` : ""}
+                  {gaps.length > 0 ? `割り振っていない ${gaps.length}件は空きとして申請できるようになります。` : ""}
                 </p>
                 <button
                   type="button"
@@ -153,7 +153,7 @@ export function PublishStep({
                   onClick={publish}
                   className={buttonClass}
                 >
-                  {total}件を公開する
+                  みんなのカレンダーに反映する({total}件)
                 </button>
               </div>
             </>

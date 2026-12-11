@@ -1,5 +1,7 @@
+import { isAuthJsonRequest } from "@/lib/auth/json-request";
 import { z } from "zod";
 
+import { issueSession } from "@/lib/auth/issue-session";
 import { dummyEmail } from "@/lib/auth/email";
 import {
   createMemberRecords,
@@ -11,11 +13,11 @@ import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { clientIp, hitRateLimit } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * POST /api/auth/signup  (SPEC.md §8.1 / §3.2)
  *
- * ユーザーIDとパスワードでの登録。Google での登録は /api/auth/complete-profile (§3.7)。
  * 合言葉の照合・ユーザーIDの組み立て・プロフィールの作成は lib/auth/register.ts と共通。
  *
  * 1) app_settings.signup_pass と bcrypt 照合 (不一致 → 403)
@@ -45,6 +47,10 @@ const schema = z
   });
 
 export async function POST(request: Request) {
+  if (!isAuthJsonRequest(request)) {
+    return Response.json({ error: "このリクエスト形式は使えません。" }, { status: 415 });
+  }
+
   // 試行回数の制限は DB で数える (§13.2 / v1.31.4)。IP ごと 5回/分
   if (!(await hitRateLimit(`signup:ip:${clientIp(request)}`, 5, 60_000))) {
     return Response.json(
@@ -80,14 +86,15 @@ export async function POST(request: Request) {
   const username = reserved.value;
 
   // ---- 3. auth ユーザー作成 ----
+  const email = dummyEmail(username);
   const { data: created, error: createError } = await admin.auth.admin.createUser({
-    email: dummyEmail(username),
+    email,
     password: passwords.data.password,
     email_confirm: true,
   });
   if (createError || !created.user) {
     return Response.json(
-      { error: `登録に失敗しました: ${createError?.message ?? "unknown"}` },
+      { error: "登録に失敗しました。" },
       { status: 500 },
     );
   }
@@ -99,5 +106,6 @@ export async function POST(request: Request) {
     return Response.json({ error: records.error }, { status: records.status });
   }
 
-  return Response.json({ username }, { status: 201 });
+  const sessionReady = await issueSession(admin, await createClient(), email, created.user.id).catch(() => false);
+  return Response.json({ username, sessionReady }, { status: 201 });
 }

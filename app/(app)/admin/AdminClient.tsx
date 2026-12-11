@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
+
 import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { confirmAction } from "@/lib/confirm";
@@ -26,6 +28,7 @@ export interface AdminUser {
   mainGenreId: number;
   displayName: string;
   role: Role;
+  passkeyCount?: number;
 }
 
 /**
@@ -59,6 +62,7 @@ export function AdminClient({
   const [generation, setGeneration] = useState<number | null>(null);
   const [genreId, setGenreId] = useState<number | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment>("active");
+  const [withoutPasskeys, setWithoutPasskeys] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const generations = [...new Set(users.map((u) => u.generation))].sort(
@@ -75,6 +79,7 @@ export function AdminClient({
             ? u.role === "viewer"
             : isActiveMember(u.role),
     )
+    .filter((u) => !withoutPasskeys || u.passkeyCount === 0)
     .filter((u) => generation === null || u.generation === generation)
     .filter((u) => genreId === null || u.mainGenreId === genreId)
     .filter((u) => query.trim() === "" || u.username.includes(query.trim()));
@@ -172,6 +177,12 @@ export function AdminClient({
             onClick: () => setEnrollment(value),
           }))}
         />
+        {users.some((user) => user.passkeyCount !== undefined) ? (
+          <ChipRow label="パスキー" items={[
+            { key: "all", label: "すべて", on: !withoutPasskeys, onClick: () => setWithoutPasskeys(false) },
+            { key: "none", label: "パスキー未登録", on: withoutPasskeys, onClick: () => setWithoutPasskeys(true) },
+          ]} />
+        ) : null}
         <ChipRow
           label="期"
           items={[
@@ -243,6 +254,11 @@ export function AdminClient({
                     </span>
                   </span>
                   <RoleBadge role={user.role} />
+                  {user.passkeyCount !== undefined ? (
+                    <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-1 text-[12px] text-[var(--muted)]">
+                      パスキー {user.passkeyCount}件
+                    </span>
+                  ) : null}
                   {user.userId === currentUserId ? (
                     <span className="shrink-0 text-[12px] text-[var(--muted)]">自分</span>
                   ) : null}
@@ -574,6 +590,7 @@ function EditPanel({
         mainGenreId: body.mainGenreId,
         displayName: body.displayName,
         role: body.role,
+        passkeyCount: user.passkeyCount,
       });
       onNotice(
         body.username === user.username
@@ -729,6 +746,7 @@ function EditPanel({
       </button>
 
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
+        <PasskeyRecoveryControl userId={user.userId} username={user.username} />
         <button
           type="button"
           onClick={resetPassword}

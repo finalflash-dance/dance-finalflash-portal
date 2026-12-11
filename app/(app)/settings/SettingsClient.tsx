@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+
+import { PasskeySection } from "./PasskeySection";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -141,6 +143,8 @@ export function SettingsClient({
         OB と閲覧のみ (v1.30) には表示しない: 公式練の参加者を決める設定で、
         どちらも参加者に載らないため (SPEC §6.4.1)
       */}
+      <PasskeySection active={isActiveMember(profile.role)} />
+
       {isActiveMember(profile.role) ? (
         <SubgenreSection
           userId={profile.user_id}

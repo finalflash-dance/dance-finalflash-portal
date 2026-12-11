@@ -14,7 +14,7 @@ export interface HomeLayout {
 
 export const HOME_SECTION_LABELS: Record<HomeSection, string> = {
   deadlines: "近い締切",
-  freeRooms: "今日自主練できる部屋",
+  freeRooms: "今日空いている部屋",
   keys: "練習場所の鍵・部室の鍵・連絡",
   calendar: "カレンダー・選んだ日の予定",
   staff: "運営の画面",

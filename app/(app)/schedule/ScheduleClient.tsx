@@ -5,8 +5,11 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 
 import { CheckMark } from "@/components/motion/CheckMark";
 import { RollingNumber } from "@/components/motion/RollingNumber";
+import { RulesButton } from "@/components/RulesSheet";
+import { SlotExplainSheet } from "@/components/SlotExplainSheet";
 import { ErrorMessage, GroupHeader, Segmented, groupClass, primaryButtonClass } from "@/components/ui";
 import { GENRE_COLORS, ROOM_BY_ID, type GenreCode } from "@/lib/constants";
+import { explainSlot } from "@/lib/scheduling/explain";
 import learned from "@/lib/scheduling/learned.json";
 import { measure, type PlanMetrics } from "@/lib/scheduling/metrics";
 import { DEFAULT_SETTINGS, answerKey, defaultPerGenre, isBigRoom } from "@/lib/scheduling/plan";
@@ -519,23 +522,28 @@ export function PlanPanel({
   return (
     <div className="space-y-4">
       {showStats ? (
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
-        {round.id ? (
-          <Stat
-            label="締切"
-            sub={formatDateLabel(round.deadline)}
-            value={(() => {
-              const days = daysBetween(todayInTokyo(), round.deadline);
-              return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
-            })()}
-          />
-        ) : (
-          // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
-          <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
-        )}
-        <Stat label="予約したコマ" value={`${total}`} />
-      </div>
+        <>
+          <div className="flex justify-end">
+            <RulesButton />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
+            {round.id ? (
+              <Stat
+                label="締切"
+                sub={formatDateLabel(round.deadline)}
+                value={(() => {
+                  const days = daysBetween(todayInTokyo(), round.deadline);
+                  return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
+                })()}
+              />
+            ) : (
+              // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
+              <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
+            )}
+            <Stat label="予約したコマ" value={`${total}`} />
+          </div>
+        </>
       ) : null}
 
       <section className={`${groupClass} space-y-4 p-4`}>
@@ -836,6 +844,7 @@ function ResultView({
   /** 案を下書きにする月 */
   month: string;
 }) {
+  const [inspectId, setInspectId] = useState<string | null>(null);
   const genreCode = new Map(input.genres.map((g) => [g.id, g.code]));
   const byCandidate = new Map(result.assignments.map((a) => [a.candidateId, a]));
   const dates = [...new Set(input.candidates.map((c) => c.date))].sort();
@@ -847,6 +856,12 @@ function ResultView({
     result.assignments.filter(
       (a) => a.genreId === genreId && isBigRoom(settings, byIdAll.get(a.candidateId)!.roomId),
     ).length;
+  const mainCount = (genreId: number) =>
+    input.members.filter((m) => m.genres[0] === genreId).length;
+  const explanation = useMemo(
+    () => (inspectId ? explainSlot(input, settings, result, inspectId) : null),
+    [inspectId, input, settings, result],
+  );
 
   if (result.status === "infeasible" || result.status === "error") {
     return <ErrorMessage>{result.message ?? "計算できませんでした"}</ErrorMessage>;
@@ -880,7 +895,7 @@ function ResultView({
                   {g.slots}コマ・平均{g.slots ? (g.expected / g.slots).toFixed(1) : "0"}人
                 </span>
                 <span className="block text-[11px] opacity-90 tabular-nums">
-                  広い部屋 {bigCount(g.genreId)}回
+                  広い部屋 {bigCount(g.genreId)}回・1ジャン{mainCount(g.genreId)}人
                 </span>
               </li>
             );
@@ -905,8 +920,13 @@ function ResultView({
           byCandidate={byCandidate}
           genreCode={genreCode}
           maybeWeight={settings.maybeWeight}
+          onInspect={setInspectId}
         />
       ))}
+
+      {explanation ? (
+        <SlotExplainSheet explanation={explanation} onClose={() => setInspectId(null)} />
+      ) : null}
     </div>
   );
 }
@@ -991,12 +1011,14 @@ function DateGrid({
   byCandidate,
   genreCode,
   maybeWeight,
+  onInspect,
 }: {
   date: string;
   candidates: Candidate[];
   byCandidate: Map<string, PlanResult["assignments"][number]>;
   genreCode: Map<number, string>;
   maybeWeight: number;
+  onInspect: (candidateId: string) => void;
 }) {
   const sections = [...new Set(candidates.map((c) => c.section))];
   return (
@@ -1027,11 +1049,19 @@ function DateGrid({
                       {rooms.map((roomId) => {
                         const c = list.find((x) => x.roomId === roomId && `${x.startTime}〜${x.endTime}` === range);
                         if (!c) return <td key={roomId} />;
+                        const roomName = (ROOM_BY_ID.get(roomId)?.name ?? "?").replace(/[(（][^)）]*[)）]$/, "");
                         const a = byCandidate.get(c.id);
                         if (!a) {
                           return (
-                            <td key={roomId} className="px-1 py-1 text-center text-[var(--muted)]">
-                              ○
+                            <td key={roomId} className="p-0.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => onInspect(c.id)}
+                                aria-label={`${roomName} ${range} 空きの比較を見る`}
+                                className="w-full cursor-pointer rounded-md px-1 py-1.5 text-[var(--muted)] transition-transform hover:bg-[var(--fill)] active:scale-[0.98]"
+                              >
+                                ○
+                              </button>
                             </td>
                           );
                         }
@@ -1039,8 +1069,13 @@ function DateGrid({
                         const color = GENRE_COLORS[code as GenreCode];
                         return (
                           <td key={roomId} className="p-0.5">
-                            <div
-                              className={`rounded-md px-1 py-0.5 text-center leading-tight ${a.belowMin ? "ring-2 ring-[var(--danger-solid)]" : ""}`}
+                            <button
+                              type="button"
+                              onClick={() => onInspect(c.id)}
+                              aria-label={`${roomName} ${range} ${code}の比較を見る`}
+                              className={`w-full cursor-pointer rounded-md px-1 py-0.5 text-center leading-tight transition-transform active:scale-[0.98] ${
+                                a.belowMin ? "ring-2 ring-[var(--danger-solid)]" : ""
+                              }`}
                               style={{ backgroundColor: color?.bg, color: color?.fg }}
                             >
                               <span className="block font-bold">{code}</span>
@@ -1050,7 +1085,7 @@ function DateGrid({
                               {a.lostToOverlap > 0 ? (
                                 <span className="block text-[10px]">重なり −{a.lostToOverlap}</span>
                               ) : null}
-                            </div>
+                            </button>
                           </td>
                         );
                       })}

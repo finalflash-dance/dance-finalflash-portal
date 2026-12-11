@@ -11,7 +11,7 @@ type Screen = { href: string; title: string; note: string };
  */
 const GROUPS: readonly (readonly Screen[])[] = [
   [
-    { href: "/demo/calendar", title: "ホーム(現役)", note: "今日・自主練できる部屋・鍵の入口・週の帯・その日" },
+    { href: "/demo/calendar", title: "ホーム(現役)", note: "今日・空いている部屋・鍵の入口・週の帯・その日" },
     { href: "/demo/calendar?ob=1", title: "ホーム(OB/OG)", note: "鍵や他ジャンルが出ない2タブの見え方" },
     { href: "/demo/calendar?tour=1", title: "初回ツアー", note: "カレンダーの上で吹き出しの案内を始める" },
     { href: "/demo/keys/room", title: "練習場所", note: "ホームの「練習場所」から開く画面" },

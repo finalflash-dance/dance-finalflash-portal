@@ -4,18 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ErrorMessage, buttonClass, inputClass } from "@/components/ui";
+import { ErrorMessage, Segmented, buttonClass, inputClass } from "@/components/ui";
 import { dbErrorMessage } from "@/lib/error-message";
 import { numberColor } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
+import { formatDateLabel } from "@/lib/time";
 
 /**
- * 所属ナンバーの一覧と新規作成 (SPEC.md §6.3)
+ * 所属ナンバーの一覧と新規作成 (SPEC.md §6.3 / v1.56)
  *
- * **タブ②を開いた時点でここが見える** (v1.14.2)。以前は「ナンバー管理」を
- * 押して別ページへ移らないと出てこなかったが、所属しているナンバーの確認と
- * 日程の登録はタブ②で一番よくやることで、毎回1タップ挟んでいた。
+ * - カードに人数・主催・次回練習日を出し、迷わず開けるようにする
+ * - 3役(admin)には「参加中」と「すべて・3役」の切り替えと検索を出す(編集は主催のみ)
  *
  * 作成は RLS 経由で直接 insert する (`ins_numbers` が owner_id = auth.uid() を
  * 許可)。作成者がメンバーに入るのは DB のトリガ (trg_numbers_owner_member) の
@@ -25,23 +25,41 @@ export interface NumberSummary {
   id: string;
   name: string;
   isOwner: boolean;
+  /** 自分がメンバーに入っているか (3役の「すべて」表示で区別するため) */
+  isMember?: boolean;
+  ownerName?: string | null;
   memberCount: number;
+  nextEvent?: { date: string; startTime: string } | null;
 }
 
 export function NumberList({
   numbers,
   currentUserId,
   loadError,
+  isAdmin = false,
 }: {
   numbers: NumberSummary[];
   currentUserId: string;
   loadError: string | null;
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(loadError);
+  const [scope, setScope] = useState<"joined" | "all">("joined");
+  const [query, setQuery] = useState("");
   const canWrite = useCanWrite();
+
+  const joined = numbers.filter((n) => n.isMember ?? true);
+  const q = query.trim().toLowerCase();
+  const visible = (isAdmin && scope === "all" ? numbers : joined).filter((n) => {
+    if (!(isAdmin && scope === "all") || !q) return true;
+    return (
+      n.name.toLowerCase().includes(q) ||
+      (n.ownerName?.toLowerCase().includes(q) ?? false)
+    );
+  });
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -54,10 +72,8 @@ export function NumberList({
     const supabase = createClient();
     // **.select() を付けてはいけない。**
     // PostgreSQL は INSERT ... RETURNING に SELECT ポリシーも適用する。
-    // sel_numbers は「メンバーであること」を要求するが、作成者をメンバーに
-    // 入れるのは AFTER INSERT トリガなので RETURNING の時点ではまだ見えず、
-    // 42501 (new row violates row-level security policy) で落ちる。
-    // 作成した行が要るときは insert 後に改めて select すること。
+    // 作成者をメンバーに入れるのは AFTER INSERT トリガなので RETURNING の時点ではまだ見えず、
+    // 42501 で落ちる (非メンバーが作成する場合)。
     const { error: insertError } = await supabase
       .from("numbers")
       .insert({ name: trimmed, owner_id: currentUserId });
@@ -75,37 +91,86 @@ export function NumberList({
     <>
       <ErrorMessage>{error}</ErrorMessage>
 
-      <section className="space-y-2" data-tour="numbers">
-        <h2 className="text-[15px] font-bold">現在進行中のナンバー</h2>
+      <section className="space-y-2.5" data-tour="numbers">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[15px] font-bold">現在進行中のナンバー</h2>
+          <span className="text-[12px] text-[var(--muted)] tabular-nums">
+            {visible.length}件
+          </span>
+        </div>
 
-        {numbers.length === 0 ? (
+        {isAdmin ? (
+          <Segmented
+            label="表示するナンバー"
+            size="large"
+            value={scope}
+            options={[
+              { value: "joined", label: `参加中(${joined.length})` },
+              { value: "all", label: `すべて・3役(${numbers.length})` },
+            ]}
+            onChange={setScope}
+          />
+        ) : null}
+
+        {isAdmin && scope === "all" ? (
+          <input
+            aria-label="ナンバー名・主催で検索"
+            value={query}
+            placeholder="ナンバー名・主催で検索"
+            onChange={(e) => setQuery(e.target.value)}
+            className={inputClass}
+          />
+        ) : null}
+
+        {visible.length === 0 ? (
           <p className="rounded-xl bg-[var(--cell)] px-4 py-5 text-center text-[15px] text-[var(--muted)]">
-            所属しているナンバーはありません
+            {isAdmin && scope === "all"
+              ? q
+                ? "一致するナンバーはありません"
+                : "登録されているナンバーはありません"
+              : "所属しているナンバーはありません"}
           </p>
         ) : (
           <ul className="space-y-2">
-            {numbers.map((number) => {
+            {visible.map((number) => {
               const color = numberColor(number.id);
+              const outside = isAdmin && !(number.isMember ?? true);
               return (
                 <li key={number.id}>
                   <Link
                     href={`/numbers/${number.id}`}
-                    className="flex items-center gap-3 rounded-xl bg-[var(--cell)] p-3"
+                    className="flex items-center gap-3 rounded-2xl bg-[var(--cell)] p-3.5 active:opacity-70"
                   >
                     <span
                       aria-hidden
-                      className="h-3 w-3 shrink-0 rounded-full"
+                      className="h-3.5 w-3.5 shrink-0 rounded-full"
                       style={{ backgroundColor: color.bg }}
                     />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">
-                        {number.name}
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[16px] font-semibold">
+                          {number.name}
+                        </span>
+                        {outside ? (
+                          <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]">
+                            参加外
+                          </span>
+                        ) : null}
                       </span>
-                      <span className="block text-[13px] text-[var(--muted)]">
+                      <span className="block truncate text-[13px] text-[var(--muted)] tabular-nums">
                         メンバー{number.memberCount}人
-                        {number.isOwner ? "・主催" : ""}
+                        {number.isOwner
+                          ? "・主催"
+                          : number.ownerName
+                            ? `・主催: ${number.ownerName}`
+                            : ""}
                       </span>
                     </span>
+                    {number.nextEvent ? (
+                      <span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[11px] font-semibold text-[var(--tint)] tabular-nums">
+                        次回 {formatDateLabel(number.nextEvent.date)} {number.nextEvent.startTime}
+                      </span>
+                    ) : null}
                     <span aria-hidden className="text-[var(--muted)]">
                       ›
                     </span>
@@ -121,7 +186,7 @@ export function NumberList({
       {canWrite ? (
         <form
           onSubmit={create}
-          className="space-y-2 rounded-xl bg-[var(--cell)] p-3"
+          className="space-y-2 rounded-2xl bg-[var(--cell)] p-3.5"
           data-tour="number-create"
         >
           <h2 className="text-[15px] font-bold">ナンバーを作る</h2>

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { SetupNotice } from "@/components/SetupNotice";
+import { passkeyCounts } from "@/lib/auth/passkey-admin";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -37,18 +38,21 @@ export default async function AdminPage() {
     .order("generation", { ascending: false })
     .order("username");
 
-  const users: AdminUser[] = (
+  const rows = (
     (data ?? []) as Pick<
       Profile,
       "user_id" | "username" | "generation" | "main_genre_id" | "display_name" | "role"
     >[]
-  ).map((row) => ({
+  );
+  const counts = await passkeyCounts(rows.map((row) => row.user_id), profile.user_id);
+  const users: AdminUser[] = rows.map((row) => ({
     userId: row.user_id,
     username: row.username,
     generation: row.generation,
     mainGenreId: row.main_genre_id,
     displayName: row.display_name,
     role: row.role,
+    passkeyCount: counts.get(row.user_id),
   }));
 
   return (

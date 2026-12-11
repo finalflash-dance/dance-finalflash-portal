@@ -116,7 +116,18 @@ export function demoCalendar(isOb: boolean) {
         slot({
           id: `f136-${n}`, roomId: 6, startTime: from, endTime: "23:50", status: "open",
           claims: r(41) < 0.5
-            ? [{ id: `cl136-${n}`, userId: "u2", username: "23LOCKはなこ", startTime: "16:00", endTime: "17:30", purpose: null }]
+            ? [
+                {
+                  id: `cl136-${n}`,
+                  userId: "u2",
+                  username: "23LOCKはなこ",
+                  startTime: "16:00",
+                  endTime: "17:30",
+                  usageType: "number",
+                  numberMasked: true,
+                  purpose: null,
+                },
+              ]
             : [],
         }),
       );
@@ -130,7 +141,21 @@ export function demoCalendar(isOb: boolean) {
 
     // ---- 自分の空き使用 (たまに) ----
     if (r(50) < 0.15 && blocks.some((b) => b.id === `f136-${n}`)) {
-      events.push(ev({ kind: "claim", sourceId: `c-${n}`, date, title: "空き使用(個人練)", startTime: "20:00", endTime: "21:30", location: ROOM_NAMES[6] }));
+      events.push(
+        ev({
+          kind: "claim",
+          sourceId: `c-${n}`,
+          date,
+          title: "BREAK練(空き申請)",
+          genreCode: "BREAK",
+          genreId: 1,
+          claimUsageType: "genre",
+          claimOwnerId: DEMO_USER_ID,
+          startTime: "20:00",
+          endTime: "21:30",
+          location: ROOM_NAMES[6],
+        }),
+      );
     }
 
     // ---- ナンバー練 ----

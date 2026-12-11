@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { SetupNotice } from "@/components/SetupNotice";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
+import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeTime } from "@/lib/time";
 
@@ -11,8 +12,8 @@ import { NumberDetailClient } from "./NumberDetailClient";
 /**
  * ナンバー詳細: 日程一覧 + メンバー管理 (SPEC.md §6.3 / §7)
  *
- * **非メンバーは 404。** ここでは権限を判定しておらず、RLS の `sel_numbers`
- * (= is_number_member) が非メンバーに対して 0 件を返すので、
+ * **非メンバー(3役・admin を除く)は 404。** ここでは権限を判定しておらず、RLS の `sel_numbers`
+ * (= is_number_member or admin) が閲覧権のない人に 0 件を返すので、
  * 「取れなかった = 見せてはいけない」として notFound() に落としている。
  * 存在の有無すら漏らさないための形 (SPEC §7)。
  *
@@ -35,13 +36,23 @@ export default async function NumberDetailPage({
 
   const { id } = await params;
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("numbers")
-    .select(
-      "id, name, owner_id, number_members(user_id, profiles(username, generation, main_genre_id, role)), number_events(id, date, start_time, end_time, place, note)",
-    )
-    .eq("id", id)
-    .maybeSingle();
+  const [{ data }, claimsRes] = await Promise.all([
+    supabase
+      .from("numbers")
+      .select(
+        "id, name, owner_id, number_members(user_id, profiles(username, generation, main_genre_id, role)), number_events(id, date, start_time, end_time, place, note)",
+      )
+      .eq("id", id)
+      .maybeSingle(),
+    supabase
+      .from("claims")
+      .select(
+        "id, user_id, start_time, end_time, purpose, profiles(username), slots!inner(date, published, rooms(name))",
+      )
+      .eq("usage_type", "number")
+      .eq("number_id", id)
+      .eq("slots.published", true),
+  ]);
 
   if (!data) {
     notFound();
@@ -70,6 +81,44 @@ export default async function NumberDetailPage({
     }[] | null;
   };
 
+  const claimRows =
+    claimsRes.error && isMissingRelation(claimsRes.error)
+      ? []
+      : ((claimsRes.data ?? []) as unknown as {
+          id: string;
+          user_id: string;
+          start_time: string;
+          end_time: string;
+          purpose: string | null;
+          profiles: { username: string } | null;
+          slots: { date: string; rooms: { name: string } | null } | null;
+        }[]);
+
+  const events = [
+    ...(row.number_events ?? []).map((event) => ({
+      id: event.id,
+      date: event.date,
+      startTime: normalizeTime(event.start_time),
+      endTime: normalizeTime(event.end_time),
+      place: event.place,
+      note: event.note,
+      source: "event" as const,
+    })),
+    ...claimRows
+      .filter((claim) => claim.slots !== null)
+      .map((claim) => ({
+        id: claim.id,
+        date: claim.slots!.date,
+        startTime: normalizeTime(claim.start_time),
+        endTime: normalizeTime(claim.end_time),
+        place: claim.slots!.rooms?.name ?? "",
+        note: claim.purpose,
+        source: "claim" as const,
+        claimOwnerId: claim.user_id,
+        claimOwnerName: claim.profiles?.username ?? null,
+      })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+
   return (
     <NumberDetailClient
       number={{ id: row.id, name: row.name, ownerId: row.owner_id }}
@@ -80,20 +129,9 @@ export default async function NumberDetailPage({
         mainGenreId: member.profiles?.main_genre_id ?? 0,
         isOb: member.profiles?.role === "ob",
       }))}
-      events={(row.number_events ?? [])
-        .map((event) => ({
-          id: event.id,
-          date: event.date,
-          startTime: normalizeTime(event.start_time),
-          endTime: normalizeTime(event.end_time),
-          place: event.place,
-          note: event.note,
-        }))
-        .sort(
-          (a, b) =>
-            a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
-        )}
+      events={events}
       currentUserId={profile.user_id}
+      isAdmin={profile.role === "admin"}
     />
   );
 }

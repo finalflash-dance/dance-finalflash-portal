@@ -32,6 +32,11 @@ export function RoleProvider({
   return <RoleContext.Provider value={role}>{children}</RoleContext.Provider>;
 }
 
+/** 今のロール。レイアウトの外では null */
+export function useRole(): Role | null {
+  return useContext(RoleContext);
+}
+
 /** 書き込みのボタンを出してよいか。閲覧のみなら false */
 export function useCanWrite(): boolean {
   const role = useContext(RoleContext);
