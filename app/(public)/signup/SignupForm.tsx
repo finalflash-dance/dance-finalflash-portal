@@ -32,6 +32,7 @@ export function SignupForm({
 }) {
   const router = useRouter();
   const [generation, setGeneration] = useState("");
+  const [otherGeneration, setOtherGeneration] = useState(false);
   const [mainGenreId, setMainGenreId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [subgenre2Id, setSubgenre2Id] = useState("");
@@ -126,38 +127,46 @@ export function SignupForm({
       <PasskeyBrowserNotice />
       <Field label="期" hint="入会した年度の代。ユーザーIDの先頭の数字になります。">
         {/*
-          今いる期を押せるように並べる (v1.36)。自分が何期か分からない1年生が
-          迷うため。どれでもなければ下に数字で入れる
+          今いる期はプルダウンで選ぶ (v1.36 → v1.65 で1つの欄に)。1年生が自分の期を
+          迷わないように候補を並べ、どれでもなければ「ほかの期」で数字を入れる
         */}
         {generationChoices.length > 0 ? (
-          <div className="mb-2 mt-1 flex flex-wrap gap-1.5" role="group" aria-label="期の候補">
+          <select
+            className={inputClass}
+            value={otherGeneration ? "other" : generation}
+            onChange={(e) => {
+              if (e.target.value === "other") {
+                setOtherGeneration(true);
+                setGeneration("");
+              } else {
+                setOtherGeneration(false);
+                setGeneration(e.target.value);
+              }
+            }}
+            required={!otherGeneration}
+          >
+            <option value="">選択してください</option>
             {generationChoices.map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={generation === String(g)}
-                onClick={() => setGeneration(String(g))}
-                className={`h-10 rounded-full px-4 text-[15px] font-semibold ${
-                  generation === String(g)
-                    ? "bg-[var(--tint-solid)] text-white"
-                    : "bg-[var(--fill)]"
-                }`}
-              >
+              <option key={g} value={String(g)}>
                 {g}期
-              </button>
+              </option>
             ))}
-          </div>
+            <option value="other">ほかの期</option>
+          </select>
         ) : null}
-        <input
-          className={inputClass}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={99}
-          value={generation}
-          onChange={(e) => setGeneration(e.target.value)}
-          required
-        />
+        {generationChoices.length === 0 || otherGeneration ? (
+          <input
+            className={inputClass}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={99}
+            value={generation}
+            onChange={(e) => setGeneration(e.target.value)}
+            aria-label="期の数字"
+            required
+          />
+        ) : null}
       </Field>
 
       <Field label="1ジャン(メインジャンル)" hint="登録した後は、自分では変えられません。">

@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/BrandMark";
 import { PasskeyEnrollment } from "@/components/PasskeyEnrollment";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { generationChoices } from "@/lib/auth/generations";
@@ -18,10 +19,13 @@ export default async function SignupPage() {
   const choices = profile ? [] : await generationChoices();
   return (
     <div className="space-y-6">
-      <header>
+      <header className="space-y-1 text-center">
+        <div className="rise-in -mb-3">
+          <BrandMark size={88} />
+        </div>
         <h1 className="text-[28px] font-bold leading-tight">新規登録</h1>
         {!profile ? (
-          <p className="mt-1 text-[15px] text-[var(--muted)]">サークル生合言葉が必要です。</p>
+          <p className="text-[15px] text-[var(--muted)]">サークル生合言葉が必要です。</p>
         ) : null}
       </header>
       {profile ? <PasskeyEnrollment /> : <SignupForm generationChoices={choices} />}

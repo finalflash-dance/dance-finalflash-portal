@@ -702,3 +702,63 @@ h3 {
     animation: none;
   }
 }
+
+/*
+ * ロゴの後光 (SPEC §12「UI v4」/ v1.65)
+ *
+ * 色は起動画面の光線 (components/Splash.tsx の COLORS) と同じ系統。
+ * 細い光の筋を円すいの階調で並べ、外へ向かって消す。ぼかしは使わない
+ */
+.brand-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 95, 126, 0.55) 0deg 3deg,
+    transparent 3deg 14deg,
+    rgba(245, 178, 94, 0.5) 14deg 16deg,
+    transparent 16deg 27deg,
+    rgba(236, 232, 232, 0.9) 27deg 29.5deg,
+    transparent 29.5deg 41deg,
+    rgba(255, 116, 171, 0.45) 41deg 44deg,
+    transparent 44deg 53deg,
+    rgba(111, 118, 255, 0.4) 53deg 55deg,
+    transparent 55deg 66deg,
+    rgba(240, 224, 112, 0.5) 66deg 68deg,
+    transparent 68deg 80deg,
+    rgba(95, 227, 238, 0.4) 80deg 81.5deg,
+    transparent 81.5deg 90deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 30%, rgba(0, 0, 0, 0.6) 48%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 30%, rgba(0, 0, 0, 0.6) 48%, transparent 70%);
+  animation: brand-rays-turn 48s linear infinite;
+}
+@keyframes brand-rays-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-rays {
+    animation: none;
+  }
+}
+
+/* パスキーの確認を待つ間、絵の外の輪が脈打つ (v1.65) */
+@keyframes passkey-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+.passkey-pulse {
+  animation: passkey-pulse 1.2s var(--ease-smooth) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .passkey-pulse {
+    animation: none;
+    opacity: 0.5;
+  }
+}
