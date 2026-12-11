@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BoardMessages } from "@/components/BoardMessages";
+import { KeysHistory } from "@/components/KeysHistory";
 import { Sheet } from "@/components/Sheet";
 import type { BoardMessage } from "@/lib/board-messages";
 import { dbErrorMessage } from "@/lib/error-message";
+import { keyDuration } from "@/lib/key-time";
 import { UNDO_WINDOW_MS } from "@/lib/key-undo";
 import { useCanWrite } from "@/lib/role";
-import { useRooms } from "@/lib/rooms";
+import { useRooms, type Room } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { formatAsTokyoTime, formatDateLabel } from "@/lib/time";
@@ -53,6 +55,7 @@ export function RoomStatusBoard({
   roomIds,
   initialRows,
   initialMessages,
+  initialRoomTags,
   currentUserId,
   carriedRows = [],
 }: {
@@ -62,12 +65,16 @@ export function RoomStatusBoard({
   initialRows: RoomStatusRow[];
   /** 今日の連絡 (§6.1.3 / v1.27) */
   initialMessages: BoardMessage[];
+  initialRoomTags?: boolean;
   currentUserId: string;
   /** 前日に「開いている」のまま終わり、今日まだ報告の無い部屋 (v1.50.4) */
   carriedRows?: RoomStatusRow[];
 }) {
   const allRooms = useRooms();
   const [rows, setRows] = useState(initialRows);
+  const [messages, setMessages] = useState(initialMessages);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const updateHistory = () => setHistoryRevision((revision) => revision + 1);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [pendingRoomId, setPendingRoomId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +133,7 @@ export function RoomStatusBoard({
       return;
     }
     await refresh();
+    updateHistory();
     setPendingRoomId(null);
     // 押し間違いは8秒以内なら戻せる (v1.50.4)。通知はサーバーがそのあいだ待つ
     if (!undo) {
@@ -136,153 +144,122 @@ export function RoomStatusBoard({
     }
   }
 
-  const rooms = allRooms.filter((room) => roomIds.includes(room.id));
+  const todayRows = new Map(rows.map((row) => [row.room_id, row]));
+  const carriedByRoom = new Map(carriedRows.map((row) => [row.room_id, row]));
+  const scheduled = new Set(roomIds);
+  const rooms = allRooms.filter((room) => scheduled.has(room.id) || todayRows.has(room.id) || carriedByRoom.has(room.id));
+  const groups = new Map<string, Room[]>();
+  for (const room of rooms) {
+    const group = groups.get(room.section);
+    if (group) group.push(room);
+    else groups.set(room.section, [room]);
+  }
+  const unlockedCount = rooms.filter(({ id }) => (todayRows.get(id) ?? carriedByRoom.get(id))?.is_unlocked).length;
+  const carriedCount = rooms.filter(({ id }) => carriedByRoom.has(id) && !todayRows.has(id)).length;
+  const latestByRoom = new Map<number, BoardMessage>();
+  for (const message of messages) {
+    if (message.roomId != null) latestByRoom.set(message.roomId, message);
+  }
+  const now = fetchedAt?.getTime();
 
-  if (rooms.length === 0) {
-    return (
-      <section className="rounded-2xl bg-[var(--cell)] p-3" data-tour="room-board">
-        <h2 className="text-[17px] font-bold">{formatDateLabel(today)}</h2>
-        <p className="mt-1 text-[15px] text-[var(--muted)]">
-          今日使う練習場所はありません
-        </p>
-        {/* 予約が無い日でも連絡は残せる (鍵の受け渡しなど) */}
+  return (
+    <>
+      <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-3" data-tour="room-board">
+        <header className="flex items-center justify-between gap-2">
+          <h2 className="text-[17px] font-bold">{formatDateLabel(today)}</h2>
+          <button
+            type="button"
+            onClick={refresh}
+            aria-label="最新の状態にする"
+            className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--tint)] active:opacity-60"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+            </svg>
+            {fetchedAt ? `${formatAsTokyoTime(fetchedAt)} 時点` : "更新"}
+          </button>
+        </header>
+        <div className="flex flex-wrap gap-2 text-[13px] font-semibold">
+          {carriedCount ? <span className="rounded-full bg-[var(--fill)] px-3 py-1 text-[var(--danger-fg)]">前日から開錠 {carriedCount}室</span> : null}
+          <span className="rounded-full bg-[var(--success-bg)] px-3 py-1 text-[var(--success-fg)]">開錠中 {unlockedCount}室</span>
+          <span className="rounded-full bg-[var(--fill)] px-3 py-1 text-[var(--muted)]">本日予定 {rooms.filter(({ id }) => scheduled.has(id)).length}室</span>
+        </div>
+
+        {error ? <p role="alert" className="text-[13px] text-[var(--danger-fg)]">{error}</p> : null}
+        {rooms.length === 0 ? <p className="text-[15px] text-[var(--muted)]">今日使う練習場所はありません</p> : null}
+        {Array.from(groups, ([section, sectionRooms]) => (
+          <section key={section} className="space-y-1.5">
+            <h3 className="px-1 text-[13px] font-semibold text-[var(--muted)]">{section}</h3>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {sectionRooms.map((room) => {
+                const carried = !todayRows.has(room.id) && carriedByRoom.has(room.id);
+                const row = todayRows.get(room.id) ?? carriedByRoom.get(room.id);
+                const unlocked = row?.is_unlocked ?? false;
+                const stale = !carried && unlocked && row && now !== undefined && now - Date.parse(row.updated_at) > STALE_THRESHOLD_MS;
+                const message = latestByRoom.get(room.id);
+
+                return (
+                  <li key={room.id} className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirming({ roomId: room.id, name: room.name, unlock: !unlocked })}
+                      disabled={!canWrite || pendingRoomId !== null}
+                      aria-label={canWrite ? `${room.name}を${unlocked ? "閉めた" : "開けた"}と報告する` : `${room.name} ${unlocked ? "開錠" : "施錠"}`}
+                      aria-pressed={unlocked}
+                      className={`flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left active:opacity-70 disabled:cursor-default ${unlocked ? "border-[var(--success-fg)] bg-[var(--success-bg)]" : "border-transparent bg-[var(--background)]"} ${pendingRoomId === room.id ? "opacity-40" : ""}`}
+                    >
+                      <LockBadge unlocked={unlocked} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-[15px] font-semibold">{room.name}</span>
+                        <span className={`block text-[13px] font-semibold ${unlocked ? "text-[var(--success-fg)]" : "text-[var(--muted)]"}`}>
+                          {carried ? "前日から開いたまま" : unlocked ? "開錠" : "施錠"}{stale ? "(古いかも)" : ""}
+                        </span>
+                        {row ? (
+                          <span className="block break-words text-[12px] text-[var(--muted)]">
+                            {row.profiles?.username}{" "}
+                            <time dateTime={row.updated_at}>
+                              {carried ? "前日 " : ""}{formatAsTokyoTime(row.updated_at)}
+                              {!carried && now !== undefined ? `・${keyDuration(row.updated_at, now)}前` : ""}
+                            </time>
+                          </span>
+                        ) : null}
+                        {message ? (
+                          <span className="block truncate text-[12px] text-[var(--muted)]" title={message.body}>{message.body}</span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+
+        {confirming ? (
+          <ReportSheet
+            name={confirming.name}
+            unlock={confirming.unlock}
+            onClose={() => setConfirming(null)}
+            onReport={() => {
+              const { roomId, unlock } = confirming;
+              setConfirming(null);
+              void toggle(roomId, !unlock);
+            }}
+          />
+        ) : null}
+
         <BoardMessages
           scope="room"
           date={today}
           initialMessages={initialMessages}
+          initialRoomTags={initialRoomTags}
           currentUserId={currentUserId}
+          onMessagesChange={setMessages}
+          onHistoryChange={updateHistory}
         />
       </section>
-    );
-  }
-
-  const byRoomId = new Map(rows.map((row) => [row.room_id, row]));
-
-  return (
-    /*
-     * 縦を詰めるため2列のグリッドにしてある。1行1部屋の縦並びだと
-     * 部屋数ぶんそのまま高さになり、下の日別ビューが画面外まで押し出されていた。
-     * 「誰がいつ開けたか」は ○ のときだけ出す (× は既定値で、誰も触っていない
-     * ことがほとんどのため表示する価値が薄い)。
-     */
-    /*
-     * v1.31.11: 見やすく作り直した。○× と 10px の凡例では読み取りにくかったので、
-     * 状態は「開いている / 閉まっている」と言葉で出し、カードを大きくした
-     */
-    <section className="rounded-2xl bg-[var(--cell)] p-3" data-tour="room-board">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-[17px] font-bold">{formatDateLabel(today)}</h2>
-        <button
-          type="button"
-          onClick={refresh}
-          aria-label="最新の状態にする"
-          className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--tint)] active:opacity-60"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-            <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
-          </svg>
-          {fetchedAt ? `${formatAsTokyoTime(fetchedAt)} 時点` : "更新"}
-        </button>
-      </header>
-
-      {error ? (
-        <p role="alert" className="mt-1 text-[13px] text-[var(--danger-fg)]">
-          {error}
-        </p>
-      ) : null}
-
-      <ul className="mt-3 space-y-2">
-        {rooms.map((room) => {
-          // 今日の報告が無ければ、前日から開いたままの行を使う (v1.50.4)
-          const carried = byRoomId.has(room.id)
-            ? null
-            : (carriedRows.find((r) => r.room_id === room.id) ?? null);
-          const row = byRoomId.get(room.id) ?? carried ?? undefined;
-          // 行が無い = 未設定。UI 上は × (施錠中) を既定とする
-          const unlocked = row?.is_unlocked ?? false;
-          const stale =
-            !carried &&
-            unlocked &&
-            row != null &&
-            Date.now() - new Date(row.updated_at).getTime() >
-              STALE_THRESHOLD_MS;
-
-          return (
-            <li key={room.id}>
-              {/*
-                閲覧のみ (v1.30) は押せないだけで、**薄くはしない**。
-                ○× は見るために置いているので、読みにくくなっては意味が無い
-              */}
-              <button
-                type="button"
-                onClick={() =>
-                  setConfirming({ roomId: room.id, name: room.name, unlock: !unlocked })
-                }
-                // 閲覧のみ (v1.30) は押せない。状態は読めるよう薄くしない
-                disabled={!canWrite || pendingRoomId === room.id}
-                aria-label={
-                  canWrite
-                    ? `${room.name} を${unlocked ? "施錠中" : "開錠済"}に切り替える`
-                    : `${room.name}: ${unlocked ? "開錠済" : "施錠中"}`
-                }
-                aria-pressed={unlocked}
-                className={`flex min-h-[64px] w-full items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition-colors active:opacity-70 disabled:cursor-default ${
-                  unlocked
-                    ? "border-[var(--success-fg)] bg-[var(--success-bg)]"
-                    : "border-transparent bg-[var(--background)]"
-                } ${stale ? "opacity-60" : ""} ${pendingRoomId === room.id ? "opacity-40" : ""}`}
-              >
-                {/* 状態は錠前の絵で示す (v1.50.4)。開いていれば、つるの外れた錠前を緑の丸に */}
-                <LockBadge unlocked={unlocked} />
-                {/* 1列にして、部屋と開けた人の名前は切らずに折り返す (v1.50.4) */}
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="break-words text-[16px] font-semibold leading-snug">
-                    {room.name}
-                  </span>
-                  <span className="flex flex-wrap items-baseline gap-x-2 text-[13px] leading-snug">
-                    <span
-                      className={`shrink-0 font-semibold ${
-                        unlocked ? "text-[var(--success-fg)]" : "text-[var(--muted)]"
-                      }`}
-                    >
-                      {carried ? "前日から開いたまま" : unlocked ? "開いている" : "閉まっている"}
-                    </span>
-                    {unlocked && row ? (
-                      <span className="break-words text-[var(--muted)]">
-                        {carried ? "前日 " : ""}
-                        {formatAsTokyoTime(row.updated_at)} {row.profiles?.username ?? ""}
-                        {stale ? " (古いかも)" : ""}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-
-      {confirming ? (
-        <ReportSheet
-          name={confirming.name}
-          unlock={confirming.unlock}
-          onClose={() => setConfirming(null)}
-          onReport={() => {
-            const { roomId, unlock } = confirming;
-            setConfirming(null);
-            void toggle(roomId, !unlock);
-          }}
-        />
-      ) : null}
-
-      {/* ○×では表せない状況を書き残す欄 (§6.1.3)。中身は窓の中 */}
-      <BoardMessages
-        scope="room"
-        date={today}
-        initialMessages={initialMessages}
-        currentUserId={currentUserId}
-      />
-    </section>
+      <KeysHistory kind="room" revision={historyRevision} />
+    </>
   );
 }
 
@@ -343,7 +320,7 @@ function LockBadge({ unlocked }: { unlocked: boolean }) {
     <span
       aria-hidden
       className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors ${
-        unlocked ? "bg-[var(--success-fg)] text-white" : "bg-[var(--fill)] text-[var(--muted)]"
+        unlocked ? "bg-[var(--success-fg)] text-[var(--background)]" : "bg-[var(--fill)] text-[var(--muted)]"
       }`}
     >
       <LockIcon unlocked={unlocked} size={22} />

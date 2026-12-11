@@ -1,133 +1,205 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { GroupHeader, groupClass } from "@/components/ui";
+import { GroupHeader } from "@/components/ui";
 import { dbErrorMessage } from "@/lib/error-message";
-import { useRooms } from "@/lib/rooms";
+import { keyDate, keyDuration } from "@/lib/key-time";
+import { REFRESH_EVENT } from "@/lib/refresh-signal";
+import { useRoomById, useRooms } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
-import { formatAsTokyoDateTime } from "@/lib/time";
+import { formatAsTokyoTime, formatDateLabel } from "@/lib/time";
 
-/**
- * これまでの記録 (SPEC.md §6.1.1 / v1.50.4)。
- *
- * 練習場所は開け閉め (room_status_logs)、部室の鍵は受け渡し (club_key_holders) を
- * 新しい順に10件ずつ出す。連絡は「連絡」の窓で見られるので混ぜない。
- */
-
-const PAGE = 10;
-
-interface Item {
-  key: string;
-  at: string;
-  who: string;
-  what: string;
-}
-
+const PAGE_SIZE = 10;
 type Kind = "room" | "club-key";
 
-export function KeysHistory({ kind }: { kind: Kind }) {
+interface HistoryRow {
+  id: string | number;
+  created_at?: string;
+  taken_at?: string;
+  room_id?: number;
+  is_unlocked?: boolean | null;
+  body?: string | null;
+  username?: string | null;
+  profiles?: { username: string } | null;
+}
+
+interface HistoryItem {
+  id: string;
+  at: string;
+  who: string;
+  roomId?: number;
+  unlocked?: boolean | null;
+  body?: string | null;
+}
+
+async function readHistory(kind: Kind, roomId: number | null, before: HistoryItem | null, signal: AbortSignal) {
+  const supabase = createClient();
+
+  function read(table: string, columns: string, timeColumn: string) {
+    let query = supabase.from(table).select(columns);
+    if (roomId !== null) query = query.eq("room_id", roomId);
+    if (before) {
+      query = query.or(`${timeColumn}.lt.${before.at},and(${timeColumn}.eq.${before.at},id.lt.${before.id})`);
+    }
+    return query
+      .order(timeColumn, { ascending: false })
+      .order("id", { ascending: false })
+      .limit(PAGE_SIZE + 1)
+      .abortSignal(signal);
+  }
+
+  const result = kind === "club-key"
+    ? await read("club_key_holders", "id, taken_at, profiles(username)", "taken_at")
+    : await read("room_key_history", "id, room_id, is_unlocked, created_at, username, body", "created_at");
+  // 0035 適用前も開閉記録は読める。0031 適用前は開閉履歴がない。
+  if (kind === "room" && isMissingRelation(result.error)) {
+    const legacy = await read("room_status_logs", "id, room_id, is_unlocked, created_at, profiles(username)", "created_at");
+    return { data: legacy.data, error: isMissingRelation(legacy.error) ? null : legacy.error };
+  }
+  return result;
+}
+
+export function KeysHistory({ kind, revision }: { kind: Kind; revision: number }) {
   const rooms = useRooms();
-  const [items, setItems] = useState<Item[]>([]);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(
-    async (before: string | null) => {
-      setLoading(true);
-      setError(null);
-      const supabase = createClient();
-      const roomName = new Map(rooms.map((room) => [room.id, room.name]));
-      const column = kind === "room" ? "created_at" : "taken_at";
-
-      const base =
-        kind === "room"
-          ? supabase
-              .from("room_status_logs")
-              .select("id, room_id, is_unlocked, created_at, profiles(username)")
-          : supabase.from("club_key_holders").select("id, taken_at, profiles(username)");
-      const ordered = base.order(column, { ascending: false }).limit(PAGE);
-      const result = await (before ? ordered.lt(column, before) : ordered);
-
-      // 開け閉めの表が無い DB (0031 前) では、記録が無いのと同じに出す
-      if (result.error && !isMissingRelation(result.error)) {
-        setError(dbErrorMessage("記録を読めませんでした", result.error));
-        setLoading(false);
-        return;
-      }
-
-      const rows = (result.error ? [] : (result.data ?? [])) as unknown as {
-        id: string | number;
-        room_id?: number;
-        is_unlocked?: boolean;
-        created_at?: string;
-        taken_at?: string;
-        profiles: { username: string } | null;
-      }[];
-      const page: Item[] = rows
-        .map((row) => ({
-          key: String(row.id),
-          at: (row.created_at ?? row.taken_at)!,
-          who: row.profiles?.username ?? "(退会したユーザー)",
-          what:
-            kind === "room"
-              ? `${roomName.get(row.room_id!) ?? "練習場所"}を${row.is_unlocked ? "開けた" : "閉めた"}`
-              : "受け取った",
-        }))
-        // デモのクライアントは lt を当てないので、ここでも絞る
-        .filter((item) => !before || item.at < before)
-        .slice(0, PAGE);
-
-      setItems((prev) => (before ? [...prev, ...page] : page));
-      setMore(rows.length === PAGE);
-      setLoading(false);
-    },
-    [kind, rooms],
-  );
-
-  useEffect(() => {
-    void load(null);
-  }, [load]);
-
+  const [roomId, setRoomId] = useState<number | null>(null);
   return (
     <section>
       <GroupHeader>これまでの記録</GroupHeader>
-      {error ? (
-        <p role="alert" className="px-1 pb-2 text-[13px] text-[var(--danger-fg)]">
-          {error}
+      {kind === "room" ? (
+        <div role="group" aria-label="履歴の部屋絞り込み" className="mb-3 flex gap-1.5 overflow-x-auto pb-1" data-no-swipe>
+          {[{ id: null, name: "すべての部屋" }, ...rooms].map((room) => (
+            <button
+              key={room.id ?? "all"}
+              type="button"
+              aria-pressed={roomId === room.id}
+              onClick={() => setRoomId(room.id)}
+              className="min-h-9 shrink-0 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--muted)] aria-pressed:bg-[var(--tint-solid)] aria-pressed:text-white"
+            >
+              {room.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <HistoryTimeline key={roomId ?? "all"} kind={kind} roomId={roomId} revision={revision} />
+    </section>
+  );
+}
+
+function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: number | null; revision: number }) {
+  const roomById = useRoomById();
+  const [items, setItems] = useState<HistoryItem[]>([]);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (before: HistoryItem | null) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(null);
+
+    const result = await readHistory(kind, roomId, before, controller.signal);
+    if (controller.signal.aborted) return;
+    setLoading(false);
+    if (result.error) {
+      setError(dbErrorMessage("記録を読めませんでした", result.error));
+      return;
+    }
+
+    const rows = (result.data ?? []) as unknown as HistoryRow[];
+    const page = rows.slice(0, PAGE_SIZE).map((row) => ({
+      id: String(row.id),
+      at: (row.created_at ?? row.taken_at)!,
+      who: row.username ?? row.profiles?.username ?? "(退会したユーザー)",
+      roomId: row.room_id,
+      unlocked: row.is_unlocked,
+      body: row.body,
+    }));
+    setItems((old) => before ? [...old, ...page] : page);
+    setMore(rows.length > PAGE_SIZE);
+  }, [kind, roomId]);
+
+  useEffect(() => {
+    const refresh = () => void load(null);
+    refresh();
+    window.addEventListener(REFRESH_EVENT, refresh);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, refresh);
+      request.current?.abort();
+    };
+  }, [load, revision]);
+
+  return (
+    <>
+      {error ? <p role="alert" className="pb-2 text-[13px] text-[var(--danger-fg)]">{error}</p> : null}
+      {items.length === 0 && !error ? (
+        <p className="rounded-xl bg-[var(--cell)] px-4 py-3 text-[15px] text-[var(--muted)]">
+          {loading ? "読み込み中…" : "記録はまだありません"}
         </p>
       ) : null}
-      {items.length === 0 && !loading && !error ? (
-        <p className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
-          記録はまだありません
-        </p>
-      ) : (
-        <ul className={groupClass}>
-          {items.map((item) => (
-            <li key={item.key} className="flex gap-3 px-4 py-2.5">
-              <span className="w-[44px] shrink-0 pt-px text-[13px] leading-snug text-[var(--muted)] tabular-nums">
-                {formatAsTokyoDateTime(item.at)}
-              </span>
-              <span className="min-w-0 flex-1 text-[15px] leading-snug">
-                <span className="break-words font-semibold">{item.who}</span>
-                <span className="break-words text-[var(--muted)]"> が{item.what}</span>
-              </span>
+      <ol aria-label={kind === "room" ? "開閉と連絡の記録" : "鍵の受け渡し記録"} className="space-y-2">
+        {items.map((item, index) => {
+          const newer = items[index - 1];
+          const date = keyDate(item.at);
+          const newDay = !newer || keyDate(newer.at) !== date;
+          const room = item.roomId === undefined ? undefined : roomById.get(item.roomId);
+          return (
+            <li key={item.id}>
+              {newDay ? <p className="mb-2 mt-4 text-[13px] font-semibold text-[var(--muted)]">{formatDateLabel(date)}</p> : null}
+              <div className="flex items-start gap-3">
+                <time dateTime={item.at} className="w-11 shrink-0 pt-3 text-[13px] tabular-nums text-[var(--muted)]">
+                  {formatAsTokyoTime(item.at)}
+                </time>
+                <div className="flex min-w-0 flex-1 items-start gap-3 rounded-xl border-l-2 border-[var(--border)] bg-[var(--cell)] px-3 py-2.5">
+                  {kind === "club-key" ? <KeyAvatar username={item.who} /> : null}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                      {kind === "room" ? (
+                        <>
+                          <span className={`rounded-full px-2 py-0.5 font-semibold ${item.unlocked ? "bg-[var(--success-bg)] text-[var(--success-fg)]" : "bg-[var(--fill)] text-[var(--muted)]"}`}>
+                            {item.body != null ? "連絡" : item.unlocked ? "開錠" : "施錠"}
+                          </span>
+                          <span className="break-words font-medium text-[var(--muted)]">{room?.name ?? "練習場所"}</span>
+                        </>
+                      ) : null}
+                      <span className="break-all text-[15px] font-semibold">{item.who}</span>
+                      {kind === "club-key" ? (
+                        <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 text-[var(--muted)]">
+                          {newer ? keyDuration(item.at, newer.at) : "所持中"}
+                        </span>
+                      ) : null}
+                    </div>
+                    {item.body != null ? <p className="whitespace-pre-wrap break-words text-[14px]">{item.body}</p> : null}
+                  </div>
+                </div>
+              </div>
             </li>
-          ))}
-        </ul>
-      )}
-      {more ? (
+          );
+        })}
+      </ol>
+      {more || error ? (
         <button
           type="button"
           disabled={loading}
-          onClick={() => void load(items[items.length - 1]?.at ?? null)}
-          className="mt-2 h-11 w-full rounded-xl text-[15px] font-semibold text-[var(--tint)] active:opacity-60 disabled:opacity-40"
+          onClick={() => void load(error ? null : (items.at(-1) ?? null))}
+          className="mt-2 h-11 w-full rounded-xl text-[15px] font-semibold text-[var(--tint)] disabled:opacity-40"
         >
-          さらに10件
+          {error ? "再読み込み" : "さらに10件"}
         </button>
       ) : null}
-    </section>
+    </>
+  );
+}
+
+export function KeyAvatar({ username }: { username: string }) {
+  const initial = Array.from(username.replace(/^\d+[A-Z]+/, ""))[0] ?? "?";
+  return (
+    <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[13px] font-bold text-[var(--tint)]">
+      {initial}
+    </span>
   );
 }

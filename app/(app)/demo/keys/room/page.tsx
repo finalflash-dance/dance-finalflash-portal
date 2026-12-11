@@ -1,4 +1,3 @@
-import { KeysHistory } from "@/components/KeysHistory";
 import { RoomStatusBoard } from "@/components/RoomStatusBoard";
 import { ROOMS } from "@/lib/constants";
 import { usedRoomIds } from "@/lib/room-board";
@@ -18,19 +17,19 @@ export default function DemoRoomKeys() {
       <h1 className="text-[28px] font-bold leading-tight">練習場所</h1>
       <RoomStatusBoard
         today={data.today}
-        roomIds={[...usedRoomIds(
+        roomIds={usedRoomIds(
           (data.blocksByDate[data.today] ?? []).map((b) => ({
             room_id: b.roomId,
             status: b.status,
             claims: b.claims,
           })),
-        ), ...carried.map((row) => row.room_id)]}
+        )}
         carriedRows={carried}
         initialRows={boards.roomStatusRows}
         initialMessages={boards.roomMessages}
+        initialRoomTags
         currentUserId={DEMO_USER_ID}
       />
-      <KeysHistory kind="room" />
     </main>
   );
 }
