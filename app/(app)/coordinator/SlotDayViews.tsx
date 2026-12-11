@@ -168,7 +168,7 @@ function DayCard({
       <GroupHeader>{dayHeading(date)}</GroupHeader>
       <div className="rounded-[20px] bg-[var(--cell)] px-3 pb-3 pt-2">
         {mode === "place" ? (
-          <div className="mb-1 flex pl-11 text-center text-[12px] text-[var(--muted)]">
+          <div className="mb-1 flex pl-14 text-center text-[12px] text-[var(--muted)]">
             {columns.map((column) => (
               <span key={column.label} className="min-w-0 flex-1 truncate px-0.5">
                 {column.label}
@@ -184,13 +184,13 @@ function DayCard({
               style={{ top: ((t - first) / 60) * HOUR_PX }}
               aria-hidden
             >
-              <span className="w-9 -translate-y-0 text-right text-[11px] tabular-nums text-[var(--muted)]">
+              <span className="w-12 shrink-0 pl-1 text-right text-[11px] tabular-nums text-[var(--muted)]">
                 {String(t / 60).padStart(2, "0")}:00
               </span>
               <span className="h-px flex-1 bg-[var(--separator)]" />
             </div>
           ))}
-          <div className="absolute bottom-0 left-11 right-0 top-0 flex gap-1">
+          <div className="absolute bottom-0 left-14 right-0 top-0 flex gap-1">
             {columns.map((column, index) => (
               <div key={column.label ?? index} className="relative min-w-0 flex-1">
                 {column.items.map((item) => (
@@ -250,11 +250,16 @@ function Block({
       disabled={disabled}
       onClick={onClick}
       data-few={few || undefined}
-      className="absolute inset-x-0 overflow-hidden rounded-[10px] px-2 py-1.5 text-left text-[12px] leading-tight active:opacity-70"
+      className="absolute inset-x-0 flex flex-col gap-px overflow-hidden rounded-[10px] px-2.5 py-1.5 text-left text-[12px] leading-tight active:opacity-70"
       style={{ top: top + 1, height: Math.max(height - 2, 22), ...style }}
       aria-label={`${time} ${title} ${item.roomName}${people !== null ? ` ${people}人` : ""}${slot && !slot.published ? " 下書き" : ""}`}
     >
-      <span className="block truncate text-[13px] font-semibold">{title}</span>
+      {/* 名前と、下書きなら小さく「下書き」(線で見分けるのはやめた。v1.68) */}
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="truncate text-[14px] font-semibold">{title}</span>
+        {slot && !slot.published ? <span className="shrink-0 text-[11px] opacity-80">下書き</span> : null}
+      </span>
+      {height >= 44 ? <span className="block truncate tabular-nums opacity-80">{time}</span> : null}
       {showRoom || !slot ? <span className="block truncate opacity-80">{item.roomName}</span> : null}
       {people !== null ? (
         <span className={`mt-0.5 flex items-center gap-1 ${few ? "font-bold text-[var(--danger-fg)]" : "opacity-80"}`}>

@@ -28,33 +28,21 @@ export function eventInk(color: string): string {
   return `color-mix(in srgb, ${color} ${INK}%, var(--foreground))`;
 }
 
-/**
- * 外周 (v1.65 / UI v4 → v1.67)。予定の強い色で全辺同じ太さの外周を描く。
- * Haru「全ての端で均等になるべき」(v1.67) で左の帯はやめた。うすい予定には付けない
- */
-export function eventEdge(color: string, ring = 1): string {
-  return `inset 0 0 0 ${ring}px ${color}`;
-}
-
-/** 地 + 文字 + 外周。時間表・部屋の表のブロックに使う */
+/** 地 + 文字。時間表・部屋の表のブロックに使う。v1.68 から外周の線は付けない (Haru「コマの枠の周りの線は無くそう」) */
 export function eventBlockStyle(color: string, pale = false): CSSProperties {
   return {
     backgroundColor: eventTint(color, pale),
     color: eventInk(color),
-    ...(pale ? {} : { boxShadow: eventEdge(color) }),
   };
 }
 
 /**
- * 割り振りのコマ (v1.65 → v1.67)。Haru「コンポーネントの外周をその色の強い色で囲う」。
- * 外周は全辺 1.5px。下書きは外周を点線にして、公開済みと見分ける
+ * 割り振りのコマ (v1.65 → v1.68)。線は付けず、地の濃さで分ける。
+ * 下書きは地をうすくし、公開済みと見分ける (文字の「下書き」は呼び出し側で出す)
  */
 export function slotFaceStyle(color: string, published = true): CSSProperties {
   return {
-    backgroundColor: eventTint(color),
+    backgroundColor: eventTint(color, !published),
     color: eventInk(color),
-    ...(published
-      ? { boxShadow: eventEdge(color, 1.5) }
-      : { outline: `1.5px dashed ${color}`, outlineOffset: "-1.5px" }),
   };
 }

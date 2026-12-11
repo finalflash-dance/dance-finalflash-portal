@@ -237,7 +237,7 @@ export function DayTimeline({
                 aria-label={`${range} ${item.title}${item.subtitle ? `・${item.subtitle}` : ""}`}
                 // ボタンは中身を縦の中央に寄せるので、上詰めを明示する。
                 // 長いブロックだと見出しが開始時刻から離れた位置に出てしまう
-                // 予定のブロック (v1.65): 色を混ぜた地・濃い文字・強い色の外周と左の帯
+                // 予定のブロック (v1.68): 色を混ぜた地と濃い文字。線は付けない
                 className={`absolute flex flex-col justify-start overflow-hidden rounded-[8px] text-left ${size} ${blockHeight >= ROOMY_BLOCK_HEIGHT ? "gap-0.5" : ""}`}
                 style={{
                   top,
