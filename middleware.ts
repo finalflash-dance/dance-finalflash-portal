@@ -32,6 +32,7 @@ function demoPath(pathname: string): string | null {
     "/": "/demo/calendar",
     "/number-cal": "/demo/numbers",
     "/settings": "/demo/settings",
+    "/history": "/demo/history",
     "/keys": "/demo/keys",
     "/keys/room": "/demo/keys/room",
     "/keys/club-key": "/demo/keys/club-key",

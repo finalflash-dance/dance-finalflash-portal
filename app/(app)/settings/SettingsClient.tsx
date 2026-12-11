@@ -260,6 +260,12 @@ export function SettingsClient({
 
       </div>
 
+      {profile.role !== "ob" ? (
+        <Link href="/history" className="flex min-h-11 items-center justify-between rounded-xl bg-[var(--cell)] px-4 text-[15px] font-semibold">
+          施設利用履歴 <span aria-hidden className="text-[var(--muted)]">›</span>
+        </Link>
+      ) : null}
+
       {/* ログアウトは設定ではなく操作なので、すべての後ろに置く */}
       <div className="pt-4">
         <button

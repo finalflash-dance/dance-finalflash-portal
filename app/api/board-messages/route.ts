@@ -6,6 +6,7 @@ import { canWrite } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { activeMemberIds, sendPush } from "@/lib/push";
 import { createClient } from "@/lib/supabase/server";
+import { isMissingRelation } from "@/lib/schema-errors";
 import { todayInTokyo } from "@/lib/time";
 
 /**
@@ -26,11 +27,14 @@ export const runtime = "nodejs";
 
 const schema = z.object({
   scope: z.enum(["room", "club_key"]),
+  roomId: z.number().int().min(1).max(32767).optional(),
   body: z
     .string()
     .trim()
     .min(1, "内容を入力してください")
     .max(300, "300文字以内にしてください"),
+}).refine(({ scope, roomId }) => scope === "room" || roomId === undefined, {
+  message: "部屋は練習場所の連絡にだけ指定できます。",
 });
 
 export async function POST(request: Request) {
@@ -61,7 +65,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const { scope, body } = parsed.data;
+  const { scope, body, roomId } = parsed.data;
 
   const supabase = await createClient();
   const { error } = await supabase.from("board_messages").insert({
@@ -71,9 +75,16 @@ export async function POST(request: Request) {
     date: scope === "room" ? todayInTokyo() : null,
     user_id: profile.user_id,
     body,
+    ...(roomId === undefined ? {} : { room_id: roomId }),
   });
 
   if (error) {
+    if (roomId !== undefined && isMissingRelation(error)) {
+      return Response.json({ error: "現在は部屋タグを利用できません。" }, { status: 409 });
+    }
+    if (error.code === "23503" && roomId !== undefined) {
+      return Response.json({ error: "指定した部屋が見つかりません。" }, { status: 400 });
+    }
     return Response.json(
       { error: `書き込めませんでした: ${error.message}` },
       { status: 403 },

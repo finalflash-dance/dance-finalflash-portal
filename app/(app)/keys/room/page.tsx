@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 
-import { KeysHistory } from "@/components/KeysHistory";
 import { RoomStatusBoard, type RoomStatusRow } from "@/components/RoomStatusBoard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { toBoardMessages } from "@/lib/board-messages";
+import { readBoardMessages } from "@/lib/board-messages";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { carriedOpenRows, usedRoomIds } from "@/lib/room-board";
@@ -38,15 +37,10 @@ export default async function RoomKeysPage() {
       .select("room_id, is_unlocked, updated_at, profiles(username)")
       .eq("date", addDays(today, -1))
       .eq("is_unlocked", true),
-    supabase
-      .from("board_messages")
-      .select("id, scope, date, body, user_id, created_at, profiles(username)")
-      .eq("scope", "room")
-      .eq("date", today)
-      .order("created_at", { ascending: true }),
+    readBoardMessages(supabase, "room", today),
   ]);
 
-  // 出すのは、今日使う部屋・今日報告のあった部屋・前日から開いたままの部屋 (v1.50.4)
+  // 予定の部屋と、今日・前日の報告はボード側で合わせる。
   const slots = (roomsResult.data ?? []) as { room_id: number; status: string; claims: unknown[] }[];
   const todayRows = (statusResult.data ?? []) as unknown as RoomStatusRow[];
   const carried = carriedOpenRows(
@@ -59,13 +53,13 @@ export default async function RoomKeysPage() {
       <h1 className="text-[28px] font-bold leading-tight">練習場所</h1>
       <RoomStatusBoard
         today={today}
-        roomIds={[...new Set([...usedRoomIds(slots), ...todayRows.map((row) => row.room_id), ...carried.map((row) => row.room_id)])]}
+        roomIds={usedRoomIds(slots)}
         initialRows={todayRows}
         carriedRows={carried}
-        initialMessages={toBoardMessages(messagesResult.data ?? [])}
+        initialMessages={messagesResult.messages}
+        initialRoomTags={messagesResult.roomTags}
         currentUserId={profile.user_id}
       />
-      <KeysHistory kind="room" />
     </main>
   );
 }

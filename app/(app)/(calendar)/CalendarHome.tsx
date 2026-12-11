@@ -353,7 +353,14 @@ export function CalendarHome({
         onClaim={(slot, range) => setClaiming({ date: today, slot, range })}
       />
     ),
-    keys: keysSummary ? <KeysEntry summary={keysSummary} href={keysHref} /> : null,
+    keys: keysSummary ? (
+      <div className="space-y-2">
+        <KeysEntry summary={keysSummary} href={keysHref} />
+        <Link href="/history" className="flex min-h-11 items-center justify-between rounded-xl bg-[var(--cell)] px-3 text-[15px] font-semibold">
+          施設利用履歴 <span aria-hidden className="text-[var(--muted)]">›</span>
+        </Link>
+      </div>
+    ) : null,
     staff: staffHref ? <StaffEntry href={staffHref} /> : null,
     calendar: (
       <>
