@@ -1106,7 +1106,8 @@ function SlotEditor({
   return (
     <div
       data-no-swipe
-      className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+      // 画面の中央に浮かぶ窓 (v1.65 / UI v4)。下はほとんど透けない
+      className="backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
     >
       <button
         type="button"
@@ -1117,7 +1118,7 @@ function SlotEditor({
       <div
         role="dialog"
         aria-modal="true"
-        className="sheet-in safe-bottom relative z-10 max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-[var(--background)] p-4 sm:rounded-2xl"
+        className="dialog-pop dialog-float relative z-10 max-h-[84dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-[26px] p-5"
       >
         <div>
           <h3 className="text-[17px] font-semibold">

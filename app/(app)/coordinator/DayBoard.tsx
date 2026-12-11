@@ -1,5 +1,6 @@
 "use client";
 
+import { slotFaceStyle } from "@/lib/event-style";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -217,8 +218,9 @@ function Chip({
         disabled={!can}
         onClick={onClick}
         aria-label={`${label} ${genre?.code ?? "公式練"}${people ? ` ○${people.ok}人 △${people.maybe}人 / ${people.total}人` : ""}${cell.slot?.published ? "" : " 下書き"}`}
-        className={`${base} ${cell.slot?.published ? "" : "outline-dashed outline-1 -outline-offset-2 outline-white/60"}`}
-        style={{ backgroundColor: color.bg, color: color.fg }}
+        className={base}
+        // 薄いジャンル色の地に、強い色の外周と左の帯 (v1.65)。下書きは外周が点線
+        style={slotFaceStyle(color.bg, cell.slot?.published ?? false)}
       >
         <span className="truncate">{genre?.code ?? "公式練"}</span>
         {people ? (
@@ -288,13 +290,14 @@ function SlotSheet({
   const tool = "h-11 flex-1 rounded-xl bg-[var(--fill)] text-[15px] font-semibold active:opacity-70";
 
   return (
-    <div data-no-swipe className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center">
+    // 画面の中央に浮かぶ窓 (v1.65 / UI v4)。下はほとんど透けない
+    <div data-no-swipe className="backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
       <button type="button" aria-label="閉じる" className="absolute inset-0 h-full w-full cursor-default" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="slot-sheet-title"
-        className="sheet-in safe-bottom relative z-10 flex max-h-[88dvh] w-full max-w-md flex-col rounded-t-[22px] bg-[var(--background)] sm:rounded-[22px]"
+        className="dialog-pop dialog-float relative z-10 flex max-h-[84dvh] w-full max-w-md flex-col rounded-[26px]"
       >
         <header className="flex items-start gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0 flex-1">
