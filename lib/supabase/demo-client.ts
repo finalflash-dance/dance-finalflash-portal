@@ -66,6 +66,13 @@ export function createDemoClient() {
     auth: {
       getUser: async () => ({ data: { user: null }, error: null }),
       updateUser: async () => ({ data: { user: null }, error: null }),
+      signInWithPasskey: async () => ({ data: null, error: { code: "passkey_disabled" } }),
+      registerPasskey: async () => ({ data: null, error: { code: "passkey_disabled" } }),
+      passkey: {
+        list: async () => ({ data: [], error: null }),
+        update: async () => ({ data: null, error: { code: "passkey_disabled" } }),
+        delete: async () => ({ data: null, error: { code: "passkey_disabled" } }),
+      },
       signInWithPassword: async () => ({ data: {}, error: null }),
     },
   } as unknown;

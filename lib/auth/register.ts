@@ -8,14 +8,7 @@ import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { GENRES } from "@/lib/constants";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
-/**
- * 登録の共通部分 (SPEC.md §3.2 / §3.7)。
- *
- * ユーザーIDとパスワードでの登録 (`/api/auth/signup`) と、Google でログインした
- * あとの登録 (`/api/auth/complete-profile`) で、**合言葉の照合・ユーザーIDの
- * 組み立て・プロフィールの作り方を1か所にまとめる** (条件を2か所に持たない)。
- */
-
+/** 新規登録で使う入力検証とプロフィール作成 (SPEC.md §3.2)。 */
 type Admin = ReturnType<typeof createAdminClient>;
 
 const GENRE_IDS: number[] = GENRES.map((g) => g.id);

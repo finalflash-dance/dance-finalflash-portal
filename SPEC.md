@@ -3,6 +3,7 @@
 ## 改訂履歴
 | 版 | 主な変更内容 |
 |---|---|
+| v1.61 | **パスキーログインへ段階移行**(§3.2・§3.3・§3.7・§8.1)。Google ログインを撤去し、新規登録直後にこの端末のパスキーを登録。設定のパスキー管理と、3役の未登録者確認を追加。併用期間はマイパスワードも使える。 |
 | v1.0 | 初版。3層データ設計(予約枠→コマ→申請/ナンバー)、権限3段階、購読URL方式を策定 |
 | v1.1 | 代表Figma案を合流: 3タブ構成(§6.0) / 全タブ「ミニカレンダー→日別ビュー」導線 / 空き申請をコマ単位→**自由時間帯(15分刻み)**に変更(claims再設計・排他制約) / タブ③に「今日の予定」「お知らせ」追加(notifications新設) / ナンバー絞り込みチップ / 設定画面分離 |
 | v1.2 | 呼称「ジャン練」→**「公式練」**に全面変更 / **出欠機能を追加**(attendances新設・出欠管理窓・お知らせ連動。§6.4.2) |
@@ -209,7 +210,6 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 - 開けないとき(圏外など)は同梱の `native/www/offline.html` を出し、「再読み込み」で開き直す。
 - アプリかどうかは `lib/native.ts` の `isNativeApp()` で見分ける(Capacitor が `window.Capacitor` を差し込む)。User-Agent の末尾にも ` ffCalendarApp` が付く。
 - **アプリで変わること**
-  - Google でのログイン(v1.40): Google は WKWebView の中でのログインを拒むので、**iOS の OAuth 専用の画面(`ASWebAuthenticationSession`)**で開く(`FFNative.authenticate`)。戻り先は `ffcalendar://auth/callback` で、Supabase から直接アプリへ戻る。この画面は戻り先に来た時点で自動で閉じ、アプリの WebView が `/auth/callback?code=…` を開いてセッションを作る(PKCE の鍵は WebView の cookie にあるので、コードだけ盗られても使えない)。Supabase の Redirect URLs に `ffcalendar://auth/callback` を入れる。v1.37〜v1.39 はアプリ内の Safari と `/auth/app-callback` を使ったが、サーバーからアプリへの転送をブラウザが止め、ブラウザの中でサイトが開いてしまった(`/auth/app-callback` は古いアプリのために残す)。
   - 通知: WKWebView には Web Push が無いので、アプリは端末の中で予約する通知を使う(§2.3.1 / v1.38)。
   - 左端からのスワイプで前の画面に戻れる。webcal: やサイト外のリンクは Safari やカレンダーのアプリで開く。
 - **配布(TestFlight / App Store)は Apple Developer Program(年額)が要る**(§0 の「外部の有料サービスを使わない」に関わる)。`docs/major-update.md` の懸念事項。それまでは、Xcode から自分の iPhone へ入れて試す(無料のアカウントだと7日で入れ直し)。
@@ -264,9 +264,10 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 - メールアドレスは使わない。Supabase Auth用にダミーメールを合成する:
   `u_{sha256(username)先頭16桁}@noemail.example.com`(メール確認は無効化: Authentication → Email → "Confirm email" OFF)。
 - 合言葉は `app_settings` にbcryptハッシュで保存し、サーバー側で照合する。
+- 登録後はサーバーでセッションを発行し、同じ画面で「この端末にパスキーを登録」を実行する。
 
 ### 3.3 ログイン
-- username + マイパスワード。サーバーで username→ダミーメールを再合成し `signInWithPassword`。セッション管理は `@supabase/ssr` の標準パターン(cookie)。
+- 併用期間は username + マイパスワードも利用できる。サーバーで username→ダミーメールを再合成し `signInWithPassword`。セッション管理は `@supabase/ssr` の標準パターン(cookie)。
 
 ### 3.4 ロール昇格
 - ログイン済みユーザーが `/api/role/elevate` に「折衝パスワード」or「管理者パスワード」を送る → bcrypt照合 → service roleで `profiles.role` を更新。
@@ -305,23 +306,14 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 | 折衝・管理者への昇格 | **不可**(合言葉を入力しても拒否) |
 | お知らせ | ナンバー関連のみ受信(`schedule_updated` は配信対象外。出欠の通知は v1.11 で廃止) |
 
-### 3.7 Google でログイン(v1.34)
-- ログイン画面の一番上に**「Google でログイン」**。その下に今までのユーザーIDとパスワードのログインを残す(先に登録した人・管理者の予備)。
-- Supabase Auth の Google を使う(`signInWithOAuth`)。戻り先は `/auth/callback`。ここでセッションを作り、**プロフィールがあればホーム、無ければ `/welcome`** へ送る。
-- `/welcome`: 期・1ジャン・名前・2/3ジャン・**サークル生合言葉**を入れて登録を終える(`POST /api/auth/complete-profile`)。パスワードは要らない。合言葉の照合・ユーザーIDの組み立て・重複の扱いは §3.2 と同じ。
-- **プロフィールの無い人はアプリの画面に入れない**。ログイン後の画面(`(app)` のレイアウト)でプロフィールが無ければ `/welcome` へ送る。
-- Google で登録するには Supabase の「Allow new users to sign up」を**オン**にする必要がある(オフのままだと初めての人が Google でログインできない)。そのため、**プロフィールの無い人(合言葉を通していない人)には何も見せない**ようにする: `profiles`・`user_subgenres`・`user_subgenre_periods` の閲覧条件を「プロフィールがある人」(`app_role() is not null`)に締める(migration 0025)。他のテーブルは、もともと役割・本人・所属で絞ってある。
-- メールアドレスは Supabase Auth が持つ。画面には出さない。
-- 設定(ダッシュボード側。手作業): Google Cloud で OAuth クライアント(ウェブ)を作り、承認済みのリダイレクト URI に `https://{プロジェクト}.supabase.co/auth/v1/callback` を入れる。Supabase の Authentication → Providers → Google にクライアント ID と シークレットを入れる。Authentication → URL Configuration の Site URL と Redirect URLs にアプリの URL(`https://…/auth/callback`)を入れる。
-- **iOS アプリから**(v1.37 / §2.3): アプリ内の Safari で Google を開き、戻り先を `/auth/app-callback` にする。ここはコードを `ffcalendar://auth/callback` へ渡すだけで、セッションはアプリの WebView が `/auth/callback` で作る。Redirect URLs に `https://…/auth/app-callback` も入れる。
-
-- **ID トークンで渡す形(v1.41)**: Supabase 経由(`signInWithOAuth`)だと、Google の画面に戻り先の `xxxx.supabase.co` が出る(変えるには Supabase の有料の独自ドメインが要る)。そこで **Google とのやりとりは自分たちで行い、Google が返す ID トークンを `supabase.auth.signInWithIdToken({ provider: "google", token, nonce })` に渡す**。Google の画面に出るのは、このサイトのドメインと同意画面のアプリ名(ff Calendar)になる。
-  - **Web**: Google 公式のボタン(Google Identity Services。`NEXT_PUBLIC_GOOGLE_CLIENT_ID` = ウェブ用の OAuth クライアント)。Google Cloud のクライアントの「承認済みの JavaScript 生成元」にサイトの URL を入れる。
-  - **iOS アプリ**: iOS 用の OAuth クライアント(`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`。バンドル ID `com.finalflash.ffcalendar`。秘密の鍵は無い)で、OAuth 専用の画面から Google に直接聞く(PKCE)。コードと ID トークンの引き換えはアプリ(ネイティブ)が行う(`FFNative.googleSignIn`)。
-  - **nonce**: 毎回乱数を作り、Google には SHA-256 した値、Supabase には元の値を渡す(使い回しを防ぐ)。
-  - Supabase の Google の設定の「Client IDs」に、ウェブ用と iOS 用の両方のクライアント ID を並べる(ID トークンの宛先の確認に使う)。
-  - ログインのあとは、プロフィールがあればホーム、無ければ `/welcome`(今までと同じ。`(app)` のレイアウトが振り分ける)。
-  - 環境変数が無いときは今までの形(Supabase 経由)で動く。
+### 3.7 パスキー(v1.61)
+- Web / PWA で Supabase Auth のパスキーを使う。RP ID は `dance-finalflash-portal.vercel.app`。有効期限は設けない。iOS ネイティブアプリへの対応は対象外。
+- ログインの主ボタンは「パスキーでログイン」。ユーザーID入力なしで認証し、併用期間のパスワード欄は折りたたむ。
+- `/login` と `/signup` はアプリ内ブラウザに Safari または Chrome で開く案内を出す。パスキー未有効の検証環境は日本語でエラーを表示する。
+- `/signup` はセッション確立後も登録ステップを開ける。ログイン済みの人には新規アカウント作成フォームを出さず、パスキー登録を表示する。
+- `/settings` で登録・一覧・名称変更・削除ができる。最後の1件を削除する場合は確認する。パスキー未登録の現役部員には登録の案内を表示する。
+- `/admin` の名簿では登録件数が確認でき、未登録者を絞れる。取得の並列度を制限し、取得不能な件数は未登録と区別する。
+- Google Provider と一般サインアップを Supabase Dashboard で無効にする。既存アカウントは同じプロフィールで使い続ける。
 
 ---
 
@@ -2000,7 +1992,7 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 
 | パス | 権限 | 内容 |
 |---|---|---|
-| `/login` | 公開 | username+パスワード |
+| `/login` | 公開 | パスキー・併用期間のパスワード |
 | `/signup` | 公開 | §3.2 の登録フォーム |
 | `/` | member + ob | **ホーム(§6.7.7)。マイと全体を統合**(v1.30。v1.43 でタブ名を「ホーム」に)。既定で最初に開く画面 |
 | `/overview` | member + ob | 旧全体カレンダー。`/` へ**転送**(v1.30。§6.7.7 で統合) |
@@ -2034,7 +2026,8 @@ req : { generation:number, mainGenreId:number, displayName:string,
       3) auth.admin.createUser({ email:ダミー, password, email_confirm:true })
       4) profiles insert (service role)
       5) calendar_tokens insert (token = 32byte random base64url)
-res : { username }
+      6) generateLink(magiclink) → SSR verifyOtp で Cookie を発行
+res : { username, sessionReady }
 ```
 レート制限: 同一IP 5回/分(簡易でよい。Upstash等は使わずメモリ+Vercelの制約で妥協可)。
 

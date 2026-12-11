@@ -63,9 +63,7 @@ export default async function AppLayout({
     // DB が 0020〜0029 まで済んでいるか (v1.49)。済んでいなければ新しい表を使う機能を隠す
     hasSchemaV2(),
   ]);
-  // Google でログインしたが、まだ登録 (期・ジャンル・合言葉) を終えていない人 (§3.7 / v1.34)。
-  // アプリの画面には入れず、登録の続きへ送る
-  if (hasSupabaseEnv() && !profile) redirect("/welcome");
+  if (hasSupabaseEnv() && !profile) redirect("/login?error=profile");
 
   // Supabase 未設定 (セットアップ前) は member 相当で表示する
   const role: Role = profile?.role ?? "member";

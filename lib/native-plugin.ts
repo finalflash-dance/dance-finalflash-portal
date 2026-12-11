@@ -42,19 +42,6 @@ export interface FFNativePlugin {
   }): Promise<void>;
   setDigest(options: { digest: unknown }): Promise<void>;
   clearDigest(): Promise<void>;
-  /** OAuth の画面を開き、戻り先 (callbackScheme://…) の URL を返す。閉じられたら cancelled */
-  authenticate(options: {
-    url: string;
-    callbackScheme: string;
-  }): Promise<{ url?: string; cancelled?: boolean }>;
-  /**
-   * iOS 用の OAuth クライアントで Google にログインし、ID トークンを返す (v1.41)。
-   * nonce は SHA-256 した値を渡す。閉じられたら cancelled
-   */
-  googleSignIn(options: {
-    clientId: string;
-    nonce: string;
-  }): Promise<{ idToken?: string; cancelled?: boolean }>;
   addListener(
     event: "tabSelect" | "headerTap",
     listener: (data: { id: string }) => void,

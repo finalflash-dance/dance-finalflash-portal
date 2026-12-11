@@ -12,7 +12,7 @@
  * 3. 部員・予約枠とコマ・申請・出欠・ナンバー・スタ練・イベント・締切・告知などを入れる
  * 4. 合言葉3種と管理者のログインを乱数で作り、demo-credentials.local.md に書く (git に入れない)
  *
- * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (Google でログインして
+ * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (新規登録して
  * 登録を終えた人) を 3役(管理者) にする。
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -587,7 +587,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
       returning username`;
     promoted = rows.length
       ? `\n${promoteEmail} の人 (${rows[0].username}) を 3役(管理者) にしました。`
-      : `\n${promoteEmail} の人はまだ登録していません。Google でログインして登録を終えてから、もう一度流すか、設定の「権限」で管理者の合言葉を入れてください。`;
+      : `\n${promoteEmail} の人はまだ登録していません。対象アカウントを登録してから、もう一度流すか、設定の「権限」で管理者の合言葉を入れてください。`;
   }
 
   console.log(

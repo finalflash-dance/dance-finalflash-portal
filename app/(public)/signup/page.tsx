@@ -1,3 +1,5 @@
+import { PasskeyEnrollment } from "@/components/PasskeyEnrollment";
+import { getCurrentProfile } from "@/lib/auth/session";
 import { generationChoices } from "@/lib/auth/generations";
 
 import { SignupForm } from "./SignupForm";
@@ -12,16 +14,17 @@ import { SignupForm } from "./SignupForm";
 export const dynamic = "force-dynamic";
 
 export default async function SignupPage() {
-  const choices = await generationChoices();
+  const profile = await getCurrentProfile();
+  const choices = profile ? [] : await generationChoices();
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-[28px] font-bold leading-tight">新規登録</h1>
-        <p className="mt-1 text-[15px] text-[var(--muted)]">
-          サークル生合言葉が必要です
-        </p>
+        {!profile ? (
+          <p className="mt-1 text-[15px] text-[var(--muted)]">サークル生合言葉が必要です。</p>
+        ) : null}
       </header>
-      <SignupForm generationChoices={choices} />
+      {profile ? <PasskeyEnrollment /> : <SignupForm generationChoices={choices} />}
     </div>
   );
 }

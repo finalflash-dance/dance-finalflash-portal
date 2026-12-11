@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PasskeyBrowserNotice } from "@/components/PasskeyAction";
+import { PasskeyEnrollment } from "@/components/PasskeyEnrollment";
 import { ErrorMessage, Field, buttonClass, inputClass } from "@/components/ui";
 import { GENRES, MIN_PASSWORD_LENGTH } from "@/lib/constants";
 import { buildUsername } from "@/lib/auth/username";
@@ -23,16 +25,10 @@ import { buildUsername } from "@/lib/auth/username";
  * これまでどおり (§6.4.1)。
  */
 export function SignupForm({
-  google = false,
   generationChoices = [],
 }: {
   /** 期の候補 (現役の期と、その次の期。新しい順。v1.36) */
   generationChoices?: number[];
-  /**
-   * Google でログインしたあとの登録 (§3.7 / v1.34)。パスワードの欄を出さず、
-   * /api/auth/complete-profile に送ってそのままホームへ入る
-   */
-  google?: boolean;
 }) {
   const router = useRouter();
   const [generation, setGeneration] = useState("");
@@ -45,6 +41,7 @@ export function SignupForm({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [registered, setRegistered] = useState(false);
 
   const genreCode = GENRES.find((g) => String(g.id) === mainGenreId)?.code;
   const preview =
@@ -54,7 +51,6 @@ export function SignupForm({
 
   /** 両方入力されていて食い違うときだけ知らせる (打っている途中で赤くしない) */
   const mismatch =
-    !google &&
     password.length > 0 &&
     passwordConfirm.length > 0 &&
     password !== passwordConfirm;
@@ -79,7 +75,7 @@ export function SignupForm({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!google && password !== passwordConfirm) {
+    if (password !== passwordConfirm) {
       setError("パスワードが一致しません。");
       return;
     }
@@ -87,7 +83,7 @@ export function SignupForm({
     setError(null);
 
     try {
-      const res = await fetch(google ? "/api/auth/complete-profile" : "/api/auth/signup", {
+      const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -108,14 +104,14 @@ export function SignupForm({
         return;
       }
 
-      if (google) {
-        // Google のログインでセッションはもうある。そのままホームへ
-        router.refresh();
-        router.replace("/");
-        return;
+      setPassword("");
+      setPasswordConfirm("");
+      setPassphrase("");
+      if (body.sessionReady) {
+        setRegistered(true);
+      } else {
+        router.replace(`/login?username=${encodeURIComponent(body.username)}`);
       }
-      // 登録できたら ID を引き継いでログイン画面へ
-      router.push(`/login?username=${encodeURIComponent(body.username)}`);
     } catch {
       setError("通信に失敗しました。電波状況を確認してください。");
     } finally {
@@ -123,8 +119,11 @@ export function SignupForm({
     }
   }
 
+  if (registered) return <PasskeyEnrollment />;
+
   return (
     <form onSubmit={onSubmit} className="space-y-4">
+      <PasskeyBrowserNotice />
       <Field label="期" hint="入会した年度の代。ユーザーIDの先頭の数字になります。">
         {/*
           今いる期を押せるように並べる (v1.36)。自分が何期か分からない1年生が
@@ -230,42 +229,37 @@ export function SignupForm({
         </select>
       </Field>
 
-      {/* Google で登録するときはパスワードを持たない (§3.7) */}
-      {google ? null : (
-        <>
-          <Field
-            label="マイパスワード"
-            hint={`${MIN_PASSWORD_LENGTH}文字以上。メールを使わないので、忘れたときは管理者に再設定を頼みます。`}
-          >
-            <input
-              className={inputClass}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={MIN_PASSWORD_LENGTH}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
+      <Field
+        label="マイパスワード"
+        hint={`${MIN_PASSWORD_LENGTH}文字以上。メールを使わないので、忘れたときは管理者に再設定を頼みます。`}
+      >
+        <input
+          className={inputClass}
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={MIN_PASSWORD_LENGTH}
+          autoComplete="new-password"
+          required
+        />
+      </Field>
 
-          <Field label="マイパスワード(確認)">
-            <input
-              className={inputClass}
-              type="password"
-              value={passwordConfirm}
-              onChange={(e) => setPasswordConfirm(e.target.value)}
-              autoComplete="new-password"
-              aria-invalid={mismatch}
-              required
-            />
-            {mismatch ? (
-              <p role="alert" className="mt-1 text-[13px] text-[var(--danger-fg)]">
-                パスワードが一致しません
-              </p>
-            ) : null}
-          </Field>
-        </>
-      )}
+      <Field label="マイパスワード(確認)">
+        <input
+          className={inputClass}
+          type="password"
+          value={passwordConfirm}
+          onChange={(e) => setPasswordConfirm(e.target.value)}
+          autoComplete="new-password"
+          aria-invalid={mismatch}
+          required
+        />
+        {mismatch ? (
+          <p role="alert" className="mt-1 text-[13px] text-[var(--danger-fg)]">
+            パスワードが一致しません
+          </p>
+        ) : null}
+      </Field>
 
       <Field label="サークル生合言葉">
         <input
@@ -289,13 +283,9 @@ export function SignupForm({
         {pending ? "登録中…" : "登録する"}
       </button>
 
-      {google ? null : (
-        <p className="text-center text-[15px]">
-          <Link href="/login" className="underline">
-            登録済みの人はこちら(ログイン)
-          </Link>
-        </p>
-      )}
+      <p className="text-center text-[15px]">
+        <Link href="/login" className="underline">ログイン</Link>
+      </p>
     </form>
   );
 }
