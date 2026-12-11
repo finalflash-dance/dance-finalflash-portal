@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isNativeApp } from "@/lib/native";
 import { FFNative } from "@/lib/native-plugin";
@@ -75,6 +75,14 @@ function TabNav({
   tabs: ReturnType<typeof visibleTabs>;
   currentIndex: number;
 }) {
+  // ひとつ前に選んでいたタブ。レンズはそこから今のタブへ滑る
+  const [shown, setShown] = useState(currentIndex);
+  const [from, setFrom] = useState(currentIndex);
+  if (shown !== currentIndex) {
+    setFrom(shown);
+    setShown(currentIndex);
+  }
+
   return (
     <nav
       className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-40 flex justify-center px-4"
@@ -89,9 +97,25 @@ function TabNav({
        * その中間に置いてある。`w-full` は画面が 300px より狭いときの保険。
        */}
       <ul
-        className="glass flex w-full max-w-[260px] gap-1 rounded-full p-1"
+        className="glass relative flex w-full max-w-[260px] rounded-full p-1"
         data-tour="tabbar"
       >
+        {/*
+         * **レンズ** (v1.65)。選んでいるタブの下の色の丸が、タブを替えると
+         * 次のタブへ滑って動く (iOS 26 のタブバーと同じ手触り)。動いている間だけ
+         * 少し横に伸びる (globals.css の tab-lens)。バーは画面を移っても同じものが
+         * 残るので、位置を変えるだけで滑る
+         */}
+        <span
+          key={`${from}-${currentIndex}`}
+          aria-hidden
+          className="tab-lens pointer-events-none absolute bottom-1 left-1 top-1 rounded-full bg-[var(--primary)]"
+          style={{
+            width: `calc((100% - 8px) / ${tabs.length})`,
+            ["--lens-from" as string]: `${from * 100}%`,
+            ["--lens-x" as string]: `${currentIndex * 100}%`,
+          }}
+        />
         {tabs.map((tab, index) => {
           const active = index === currentIndex;
           return (
@@ -110,10 +134,8 @@ function TabNav({
                 onClick={() => rememberNavDirection(currentIndex, index)}
                 aria-current={active ? "page" : undefined}
                 // 高さ44pxは指で押せる最小 (SPEC §12: スマホ最優先)
-                className={`flex h-11 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors ${
-                  active
-                    ? "bg-[var(--primary)] text-[var(--primary-fg)]"
-                    : "text-[var(--muted)]"
+                className={`relative flex h-11 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors duration-300 ${
+                  active ? "text-[var(--primary-fg)]" : "text-[var(--muted)]"
                 }`}
               >
                 <TabIcon name={tab.icon} />

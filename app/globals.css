@@ -258,6 +258,27 @@
     0 0 0 0.5px var(--glass-border),
     0 2px 6px rgba(0, 0, 0, 0.12);
 }
+/* タブバーのレンズ (v1.65)。前のタブから今のタブへ滑り、途中で少し横に伸びる */
+.tab-lens {
+  transform: translateX(var(--lens-x));
+  animation: tab-lens-move 0.46s var(--ease-smooth);
+}
+@keyframes tab-lens-move {
+  from {
+    transform: translateX(var(--lens-from));
+  }
+  45% {
+    transform: translateX(calc((var(--lens-from) + var(--lens-x)) / 2)) scale(1.14, 0.92);
+  }
+  to {
+    transform: translateX(var(--lens-x));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-lens {
+    animation: none;
+  }
+}
 /* 押したときにガラスが少し縮んで明るくなる (iOS 26 のボタンと同じ手触り) */
 .glass-press {
   transition:
