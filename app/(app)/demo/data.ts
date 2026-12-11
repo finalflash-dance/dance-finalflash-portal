@@ -229,12 +229,15 @@ export function demoCalendar(isOb: boolean) {
             { room_id: 6, is_unlocked: true, updated_at: new Date(Date.now() - 15 * 60_000).toISOString(), profiles: { username: "22BREAKたろう" } },
           ],
           roomMessages: [
-            { id: "m1", body: "控室136は開けていないけど、鍵はリハ室にいる人が持ってます", userId: "u2", username: "23LOCKはなこ", createdAt: new Date().toISOString() },
+            { id: "m1", roomId: 6, body: "控室136は開けていないけど、鍵はリハ室にいる人が持ってます", userId: "u2", username: "23LOCKはなこ", createdAt: new Date().toISOString() },
           ],
           keyHolderRows: [
             { id: "k1", userId: "u3", username: "21HIPHOPじろう", takenAt: new Date(Date.now() - 3 * 3600_000).toISOString() },
+            { id: "k0", userId: "u2", username: "23LOCKはなこ", takenAt: new Date(Date.now() - 27 * 3600_000).toISOString() },
           ],
-          keyMessages: [],
+          keyMessages: [
+            { id: "km1", body: "練習場所へ持っていきます", userId: "u3", username: "21HIPHOPじろう", createdAt: new Date(Date.now() - 15 * 60_000).toISOString() },
+          ],
         },
   };
 }
