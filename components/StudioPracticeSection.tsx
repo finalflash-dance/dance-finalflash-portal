@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -26,22 +27,12 @@ import {
 } from "@/lib/time";
 
 /**
- * スタ練の設定 (SPEC.md §6.3.1 / v1.23)
+ * スタ練の設定 (SPEC.md §6.3.1 / v1.23 / v1.58)
  *
- * 公式練とは別に、ジャンルの有志がスタジオを取って行う練習。
+ * 公式練とは別に、ジャンルの有志がスタジオを取って行う練習と、
+ * 学内の空き枠から申請されたジャンル練を統合表示する。
  *
- * **ナンバーと違ってメンバーを選ばない。** 登録すると、そのジャンルを
- * 取っている人全員のマイカレンダーに自動で出る。誰が来るかを事前に
- * 決める性質のものではなく、名簿を作らせると「入れ忘れた人に伝わらない」
- * が起きる。
- *
- * **設定できるのは自分のジャンル (1/2/3ジャン) だけ** (v1.33。以前は1ジャンだけ)。
- * 他ジャンルの予定を勝手に立てられると、そのジャンルの人には出所の分からない
- * 予定が届く。RLS (`ins_gpractice`) が同じ条件を持っているので、画面の制限は
- * 補助でしかない。ジャンルごとにこの欄を1つずつ並べる。
- *
- * 直せるのは登録した本人だけ。同じジャンルの他の人にも触らせない
- * (空き申請の取消と同じ考え方。§6.1)。
+ * 直せる・取り消せるのは登録/申請した本人だけ。
  */
 
 export interface StudioPractice {
@@ -55,6 +46,8 @@ export interface StudioPractice {
   targetGenerations: number[] | null;
   createdBy: string;
   createdByName: string;
+  /** 外部スタジオのスタ練か学内空き申請か */
+  source?: "studio" | "claim";
 }
 
 export function StudioPracticeSection({
@@ -202,6 +195,33 @@ export function StudioPracticeSection({
     router.refresh();
   }
 
+  async function removeClaim(practice: StudioPractice) {
+    if (
+      !await confirmAction(
+        `${formatDateLabel(practice.date)} ${formatSpanRange(
+          practice.startTime,
+          practice.endTime,
+        )} の申請を取り消しますか?`,
+      )
+    ) {
+      return;
+    }
+    setPending(true);
+    setError(null);
+    const supabase = createClient();
+    const { error: deleteError } = await supabase
+      .from("claims")
+      .delete()
+      .eq("id", practice.id);
+    setPending(false);
+    if (deleteError) {
+      setError(dbErrorMessage("取消できませんでした", deleteError));
+      return;
+    }
+    showToast("申請を取り消しました");
+    router.refresh();
+  }
+
   return (
     <section className="space-y-2" data-tour={tour ? "studio" : undefined}>
       <h2 className="text-[15px] font-bold">{genreCode}スタ練</h2>
@@ -210,62 +230,76 @@ export function StudioPracticeSection({
 
       {practices.length > 0 ? (
         <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">
-          {practices.map((practice) => (
-            <li key={practice.id} className="flex items-center gap-2 px-3 py-2">
-              {/*
-                行を押すと出欠管理窓が開く (v1.24)。公式練・ナンバー練と同じ窓。
-                **登録した本人でなくても押せる** — 出欠は参加する側が答えるもので、
-                日程を立てた人かどうかとは別の話 (§6.4.2)
-              */}
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setAttending(practice);
-                }}
-                className="min-w-0 flex-1 text-left"
-              >
-                <p className="text-[16px] leading-[22px]">
-                  <span className="font-semibold">
-                    {formatDateLabel(practice.date)}
-                  </span>{" "}
-                  <span className="tabular-nums">
-                    {formatSpanRange(practice.startTime, practice.endTime)}
-                  </span>
-                </p>
-                <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
-                  {[practice.place, practice.note].filter(Boolean).join("・")}
-                  {`(${practice.createdByName})`}
-                </p>
-                {practice.targetGenerations ? (
-                  <p className="text-[14px] leading-[20px] text-[var(--muted)]">
-                    対象: {practice.targetGenerations.join("・")}期
+          {practices.map((practice) => {
+            const isClaim = practice.source === "claim";
+            return (
+              <li key={practice.id} className="flex items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setAttending(practice);
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="flex flex-wrap items-center gap-x-1.5 text-[16px] leading-[22px]">
+                    <span className="font-semibold">
+                      {formatDateLabel(practice.date)}
+                    </span>
+                    <span className="tabular-nums">
+                      {formatSpanRange(practice.startTime, practice.endTime)}
+                    </span>
+                    {isClaim ? (
+                      <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--tint)]">
+                        空き申請
+                      </span>
+                    ) : null}
                   </p>
+                  <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
+                    {[practice.place, practice.note].filter(Boolean).join("・")}
+                    {`(${practice.createdByName})`}
+                  </p>
+                  {practice.targetGenerations ? (
+                    <p className="text-[14px] leading-[20px] text-[var(--muted)]">
+                      対象: {practice.targetGenerations.join("・")}期
+                    </p>
+                  ) : null}
+                </button>
+                {/* 直せる・消せるのは登録/申請した本人だけ。RLS も同じ条件 */}
+                {practice.createdBy === currentUserId ? (
+                  isClaim ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => removeClaim(practice)}
+                      className={`${smallDestructiveButtonClass} shrink-0`}
+                    >
+                      申請取消
+                    </button>
+                  ) : (
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => startEdit(practice)}
+                        className={smallButtonClass}
+                      >
+                        編集
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => remove(practice)}
+                        className={smallDestructiveButtonClass}
+                      >
+                        削除
+                      </button>
+                    </div>
+                  )
                 ) : null}
-              </button>
-              {/* 直せる・消せるのは登録した本人だけ。RLS も同じ条件 */}
-              {practice.createdBy === currentUserId ? (
-                <div className="flex shrink-0 gap-1">
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => startEdit(practice)}
-                    className={smallButtonClass}
-                  >
-                    編集
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => remove(practice)}
-                    className={smallDestructiveButtonClass}
-                  >
-                    削除
-                  </button>
-                </div>
-              ) : null}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 
@@ -404,14 +438,34 @@ export function StudioPracticeSection({
         </button>
       )}
 
+      <Link
+        href="/"
+        className="flex items-center justify-between rounded-xl bg-[var(--cell)] px-3.5 py-2.5 text-[14px] font-semibold text-[var(--tint)] active:opacity-70"
+      >
+        <span>学内の空き枠から申請する</span>
+        <span aria-hidden>›</span>
+      </Link>
+
       {attending ? (
         <AttendanceSheet
-          target={{
-            kind: "studioPractice",
-            id: attending.id,
-            genreId,
-          }}
-          title={`${genreCode}スタ練`}
+          target={
+            attending.source === "claim"
+              ? {
+                  kind: "claim",
+                  id: attending.id,
+                  usageType: "genre",
+                  genreId,
+                  ownerId: attending.createdBy,
+                }
+              : {
+                  kind: "studioPractice",
+                  id: attending.id,
+                  genreId,
+                }
+          }
+          title={
+            attending.source === "claim" ? `${genreCode}練(空き申請)` : `${genreCode}スタ練`
+          }
           date={attending.date}
           startTime={attending.startTime}
           endTime={attending.endTime}

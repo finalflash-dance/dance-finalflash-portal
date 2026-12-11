@@ -298,14 +298,15 @@ function mergeSameTimeGenreEvents(entries: GenreEvent[]): MyEvent[] {
 }
 
 /**
- * SPEC §6.4-2: 自分の空き申請。
+ * SPEC §6.4-2: 空き申請 (v1.58: 対象ジャンル・参加ナンバーへの展開)。
  *
  * **時刻は slots ではなく claims 自身の start/end を使う**。
- * 空きコマ全体ではなく、自分が申請した時間帯だけが予定になるため。
+ * 空きコマ全体ではなく、申請した時間帯だけが予定になるため。
  *
  * 公開が取り消されたコマの申請を出さないよう `slots.published` で絞る。
  * service role 経由 (購読ics) では RLS が効かないので、
- * user_id の条件をクエリに明示することが他人の申請混入を防ぐ唯一の砦になる。
+ * 対象者判定 (ジャンル履歴 / 参加ナンバー / 申請者本人) とマスク処理を
+ * 必ずこの関数内で明示的に行う。
  */
 async function getClaimEvents(
   supabase: SupabaseClient,
@@ -313,41 +314,171 @@ async function getClaimEvents(
   from: DateString,
   to: DateString,
 ): Promise<MyEvent[]> {
-  const { data, error } = await supabase
-    .from("claims")
-    .select(
-      "id, start_time, end_time, purpose, slots!inner(date, published, rooms(name))",
-    )
-    .eq("user_id", profile.user_id)
-    .eq("slots.published", true)
-    .gte("slots.date", from)
-    .lte("slots.date", to);
+  const [genres, membershipsResult, v2Result] = await Promise.all([
+    getMyGenreHistory(supabase, profile),
+    supabase.from("number_members").select("number_id").eq("user_id", profile.user_id),
+    selectAll((rowFrom, rowTo) =>
+      supabase
+        .from("claims")
+        .select(
+          "id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), slots!inner(date, published, rooms(name))",
+        )
+        .eq("slots.published", true)
+        .gte("slots.date", from)
+        .lte("slots.date", to)
+        .order("id")
+        .range(rowFrom, rowTo),
+    ),
+  ]);
 
-  if (error) throw new Error(`claims の取得に失敗しました: ${error.message}`);
+  if (membershipsResult.error) {
+    throw new Error(`number_members の取得に失敗しました: ${membershipsResult.error.message}`);
+  }
+  const myNumberIds = new Set(
+    (membershipsResult.data ?? []).map((row) => (row as { number_id: string }).number_id),
+  );
 
-  const rows = (data ?? []) as unknown as {
+  // 0034 未適用の DB では自分の申請だけを取得して legacy 扱いへフォールバックする
+  if (isMissingRelation(v2Result.error)) {
+    const legacyResult = await supabase
+      .from("claims")
+      .select("id, user_id, start_time, end_time, purpose, slots!inner(date, published, rooms(name))")
+      .eq("user_id", profile.user_id)
+      .eq("slots.published", true)
+      .gte("slots.date", from)
+      .lte("slots.date", to);
+
+    if (legacyResult.error) {
+      throw new Error(`claims の取得に失敗しました: ${legacyResult.error.message}`);
+    }
+
+    const legacyRows = (legacyResult.data ?? []) as unknown as {
+      id: string;
+      user_id: string;
+      start_time: string;
+      end_time: string;
+      purpose: string | null;
+      slots: { date: DateString; rooms: { name: string } | null } | null;
+    }[];
+
+    return legacyRows
+      .filter((row) => row.slots !== null)
+      .map((row) => {
+        const note = row.purpose?.trim() || null;
+        return {
+          kind: "claim" as const,
+          sourceId: row.id,
+          sourceIds: [row.id],
+          date: row.slots!.date,
+          startTime: normalizeTime(row.start_time),
+          endTime: normalizeTime(row.end_time),
+          title: note ? `空き申請(${note})` : "空き申請",
+          location: row.slots!.rooms?.name ?? "",
+          numberId: null,
+          genreCode: null,
+          claimUsageType: "legacy" as const,
+          claimOwnerId: row.user_id,
+          note,
+        };
+      });
+  }
+
+  if (v2Result.error) {
+    throw new Error(`claims の取得に失敗しました: ${v2Result.error.message}`);
+  }
+
+  const rows = v2Result.data as unknown as {
     id: string;
+    user_id: string;
     start_time: string;
     end_time: string;
     purpose: string | null;
+    usage_type: "genre" | "number" | "legacy" | null;
+    genre_id: number | null;
+    number_id: string | null;
+    numbers: { name: string } | null;
     slots: { date: DateString; rooms: { name: string } | null } | null;
   }[];
 
-  return rows
-    .filter((row) => row.slots !== null)
-    .map((row) => ({
-      kind: "claim" as const,
+  const events: MyEvent[] = [];
+  for (const row of rows) {
+    if (!row.slots) continue;
+    const date = row.slots.date;
+    const startTime = normalizeTime(row.start_time);
+    const endTime = normalizeTime(row.end_time);
+    const location = row.slots.rooms?.name ?? "";
+    const usageType = row.usage_type ?? "legacy";
+    const isMine = row.user_id === profile.user_id;
+
+    if (usageType === "genre") {
+      const targetGenre = row.genre_id != null && genres.activeOn(row.genre_id, date);
+      if (!targetGenre && !isMine) continue;
+      const code = row.genre_id != null ? (GENRE_BY_ID.get(row.genre_id)?.code ?? null) : null;
+      events.push({
+        kind: "claim",
+        sourceId: row.id,
+        sourceIds: [row.id],
+        date,
+        startTime,
+        endTime,
+        title: `${code ?? "ジャンル"}練(空き申請)`,
+        location,
+        numberId: null,
+        genreCode: code,
+        claimUsageType: "genre",
+        claimOwnerId: row.user_id,
+        genreId: row.genre_id,
+        note: row.purpose?.trim() || null,
+      });
+      continue;
+    }
+
+    if (usageType === "number") {
+      const isMember = row.number_id !== null && myNumberIds.has(row.number_id);
+      if (!isMember && !isMine) continue;
+      const canSeeName = isMember || profile.role === "admin";
+      const numberName = row.numbers?.name?.trim() || null;
+      events.push({
+        kind: "claim",
+        sourceId: row.id,
+        sourceIds: [row.id],
+        date,
+        startTime,
+        endTime,
+        title: canSeeName
+          ? `${numberName ?? "ナンバー練"}(空き申請)`
+          : "ナンバー練(空き申請)",
+        location,
+        numberId: isMember ? row.number_id : null,
+        genreCode: null,
+        claimUsageType: "number",
+        claimOwnerId: row.user_id,
+        note: canSeeName ? row.purpose?.trim() || null : null,
+      });
+      continue;
+    }
+
+    // legacy: 申請者本人のみに表示
+    if (!isMine) continue;
+    const note = row.purpose?.trim() || null;
+    events.push({
+      kind: "claim",
       sourceId: row.id,
       sourceIds: [row.id],
-      date: row.slots!.date,
-      startTime: normalizeTime(row.start_time),
-      endTime: normalizeTime(row.end_time),
-      // SPEC §10 の SUMMARY 形式
-      title: `空き使用(${row.purpose?.trim() || "個人練"})`,
-      location: row.slots!.rooms?.name ?? "",
+      date,
+      startTime,
+      endTime,
+      title: note ? `空き申請(${note})` : "空き申請",
+      location,
       numberId: null,
       genreCode: null,
-    }));
+      claimUsageType: "legacy",
+      claimOwnerId: row.user_id,
+      note,
+    });
+  }
+
+  return events;
 }
 
 /**

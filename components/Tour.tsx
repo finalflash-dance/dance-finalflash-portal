@@ -45,8 +45,8 @@ const HOME_STEPS: Step[] = [
   },
   {
     target: "free-rooms",
-    title: "今日自主練できる部屋",
-    body: "今日空いている部屋と時間です。押すとそのまま使用の申請ができます。",
+    title: "今日空いている部屋",
+    body: "今日空いている部屋と時間です。ジャンル練やナンバー練を申請できます。",
   },
   {
     target: "room-board",

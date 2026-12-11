@@ -7,22 +7,24 @@ import { ErrorMessage } from "@/components/ui";
 import { ATTENDANCE_LABELS } from "@/lib/attendance";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useSchemaV2 } from "@/lib/schema-context";
+import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateLabel, todayInTokyo } from "@/lib/time";
 import type { AttendanceStatus } from "@/lib/types";
 
 /**
- * ナンバーの出欠表 (SPEC.md §6.3 / v1.35)。
+ * ナンバーの出欠表 (SPEC.md §6.3 / v1.35 / v1.58)。
  *
  * 縦にメンバー・横に日程を並べ、交わるところに出欠を出す。コレオ・主催が
  * 「誰がいつ来られないか」を、日程を1つずつ開かずに1枚で見るため。
- * 行が無い人は**未回答** (v1.36) なので、マスは空けておく。「出」は出席と答えた人。
- * 見えるのはそのナンバーのメンバーだけ (RLS `sel_att`)。
+ * 通常のナンバー練 (`number_event_id`) に加えて空き申請 (`claim_id`) も統合する。
+ * 見えるのはそのナンバーのメンバーと 3役(admin) だけ (RLS `sel_att`)。
  */
 
 interface Row {
   user_id: string;
-  number_event_id: string;
+  number_event_id: string | null;
+  claim_id?: string | null;
   status: AttendanceStatus;
   time_value: string | null;
   reason?: string | null;
@@ -34,7 +36,7 @@ export function AttendanceTable({
   events,
   members,
 }: {
-  events: { id: string; date: string; startTime: string }[];
+  events: { id: string; date: string; startTime: string; source?: "event" | "claim" }[];
   members: { userId: string; username: string }[];
 }) {
   const today = todayInTokyo();
@@ -60,32 +62,53 @@ export function AttendanceTable({
       return;
     }
     let cancelled = false;
-    createClient()
-      .from("attendances")
-      // 理由の列は 0024 から (v1.49)
-      .select(schemaV2 ? "user_id, number_event_id, status, time_value, reason" : "user_id, number_event_id, status, time_value")
-      .in(
-        "number_event_id",
-        events.map((e) => e.id),
-      )
-      .then(({ data, error: fetchError }) => {
-        if (cancelled) return;
-        if (fetchError) {
-          setError(dbErrorMessage("出欠を取得できませんでした", fetchError));
-          setRows([]);
-          return;
-        }
-        setRows((data ?? []) as unknown as Row[]);
-      });
+    const supabase = createClient();
+    const regularIds = events.filter((e) => e.source !== "claim").map((e) => e.id);
+    const claimIds = events.filter((e) => e.source === "claim").map((e) => e.id);
+    const baseCols = schemaV2 ? "user_id, status, time_value, reason" : "user_id, status, time_value";
+
+    Promise.all([
+      regularIds.length > 0
+        ? supabase
+            .from("attendances")
+            .select(`${baseCols}, number_event_id`)
+            .in("number_event_id", regularIds)
+        : Promise.resolve({ data: [], error: null }),
+      claimIds.length > 0
+        ? supabase
+            .from("attendances")
+            .select(`${baseCols}, claim_id`)
+            .in("claim_id", claimIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]).then(([regularRes, claimRes]) => {
+      if (cancelled) return;
+      if (regularRes.error) {
+        setError(dbErrorMessage("出欠を取得できませんでした", regularRes.error));
+        setRows([]);
+        return;
+      }
+      if (claimRes.error && !isMissingRelation(claimRes.error)) {
+        setError(dbErrorMessage("出欠を取得できませんでした", claimRes.error));
+        setRows([]);
+        return;
+      }
+      const regularRows = (regularRes.data ?? []) as unknown as Row[];
+      const claimRows = claimRes.error ? [] : ((claimRes.data ?? []) as unknown as Row[]);
+      setRows([...regularRows, ...claimRows]);
+    });
     return () => {
       cancelled = true;
     };
   }, [events, schemaV2]);
 
-  const byCell = useMemo(
-    () => new Map((rows ?? []).map((r) => [`${r.user_id}|${r.number_event_id}`, r])),
-    [rows],
-  );
+  const byCell = useMemo(() => {
+    const map = new Map<string, Row>();
+    for (const r of rows ?? []) {
+      const eventId = r.number_event_id ?? r.claim_id;
+      if (eventId) map.set(`${r.user_id}|${eventId}`, r);
+    }
+    return map;
+  }, [rows]);
   const pickedRow = picked ? byCell.get(`${picked.userId}|${picked.eventId}`) ?? null : null;
   const pickedMember = picked ? members.find((m) => m.userId === picked.userId) : null;
   const pickedEvent = picked ? events.find((e) => e.id === picked.eventId) : null;
@@ -124,7 +147,10 @@ export function AttendanceTable({
                 {visible.map((e) => (
                   <th key={e.id} className="min-w-[64px] px-1 py-2 text-center font-normal tabular-nums">
                     <span className="block font-semibold">{formatDateLabel(e.date)}</span>
-                    <span className="block text-[11px] text-[var(--muted)]">{e.startTime}</span>
+                    <span className="block text-[11px] text-[var(--muted)]">
+                      {e.startTime}
+                      {e.source === "claim" ? " 申請" : ""}
+                    </span>
                   </th>
                 ))}
               </tr>

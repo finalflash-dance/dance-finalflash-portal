@@ -65,6 +65,9 @@ interface NumberEvent {
   endTime: string;
   place: string;
   note: string | null;
+  source?: "event" | "claim";
+  claimOwnerId?: string;
+  claimOwnerName?: string | null;
 }
 
 export function NumberDetailClient({
@@ -332,6 +335,7 @@ function EventsTab({
   onError: (message: string | null) => void;
 }) {
   const router = useRouter();
+  const canWrite = useCanWrite();
   const [editing, setEditing] = useState<NumberEvent | null>(null);
   const [creating, setCreating] = useState(false);
   /** 出欠管理窓を開いている予定 (v1.21)。日程の行から直接開ける */
@@ -362,6 +366,30 @@ function EventsTab({
     router.refresh();
   }
 
+  async function removeClaim(event: NumberEvent) {
+    if (
+      !await confirmAction(
+        `${formatDateLabel(event.date)} ${formatSpanRange(event.startTime, event.endTime)} の申請を取り消しますか?`,
+      )
+    ) {
+      return;
+    }
+    setPending(true);
+    onError(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("claims")
+      .delete()
+      .eq("id", event.id);
+    setPending(false);
+    if (error) {
+      onError(dbErrorMessage("取消できませんでした", error));
+      return;
+    }
+    showToast("申請を取り消しました");
+    router.refresh();
+  }
+
   return (
     <div className="space-y-3">
       {isOwner ? (
@@ -388,64 +416,83 @@ function EventsTab({
         </p>
       ) : (
         <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">
-          {events.map((event) => (
-            <li
-              key={event.id}
-              className={`flex items-center gap-2 px-3 py-2 ${
-                event.date < today ? "opacity-50" : ""
-              }`}
-            >
-              {/*
-                行そのものを押すと出欠管理窓が開く (v1.21)。
-                これまではカレンダー経由でしか開けず、日程が並んでいる
-                ここからは出欠を出せなかった。**主催でなくても押せる** —
-                出欠は全員が答えるもので、編集権限とは別の話
-              */}
-              <button
-                type="button"
-                onClick={() => {
-                  onError(null);
-                  setAttending(event);
-                }}
-                className="min-w-0 flex-1 text-left"
+          {events.map((event) => {
+            const isClaim = event.source === "claim";
+            return (
+              <li
+                key={event.id}
+                className={`flex items-center gap-2 px-3 py-2 ${
+                  event.date < today ? "opacity-50" : ""
+                }`}
               >
-                <p className="text-[16px] leading-[22px]">
-                  <span className="font-semibold">
-                    {formatDateLabel(event.date)}
-                  </span>{" "}
-                  <span className="tabular-nums">
-                    {formatSpanRange(event.startTime, event.endTime)}
-                  </span>
-                </p>
-                <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
-                  {[event.place, event.note].filter(Boolean).join("・")}
-                </p>
-              </button>
-              {isOwner ? (
-                <div className="flex shrink-0 gap-1">
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => {
-                      onError(null);
-                      setEditing(event);
-                    }}
-                    className={smallButtonClass}
-                  >
-                    編集
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => remove(event)}
-                    className={smallDestructiveButtonClass}
-                  >
-                    削除
-                  </button>
-                </div>
-              ) : null}
-            </li>
-          ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onError(null);
+                    setAttending(event);
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="flex flex-wrap items-center gap-x-1.5 text-[16px] leading-[22px]">
+                    <span className="font-semibold">
+                      {formatDateLabel(event.date)}
+                    </span>
+                    <span className="tabular-nums">
+                      {formatSpanRange(event.startTime, event.endTime)}
+                    </span>
+                    {isClaim ? (
+                      <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--tint)]">
+                        空き申請
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
+                    {[
+                      event.place,
+                      event.note,
+                      isClaim && event.claimOwnerName ? `申請: ${event.claimOwnerName}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join("・")}
+                  </p>
+                </button>
+                {isClaim ? (
+                  event.claimOwnerId === currentUserId && !readOnly && canWrite ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => removeClaim(event)}
+                      className={`${smallDestructiveButtonClass} shrink-0`}
+                    >
+                      申請取消
+                    </button>
+                  ) : null
+                ) : isOwner ? (
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => {
+                        onError(null);
+                        setEditing(event);
+                      }}
+                      className={smallButtonClass}
+                    >
+                      編集
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => remove(event)}
+                      className={smallDestructiveButtonClass}
+                    >
+                      削除
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -463,8 +510,18 @@ function EventsTab({
 
       {attending ? (
         <AttendanceSheet
-          target={{ kind: "numberEvent", id: attending.id }}
-          title={numberName}
+          target={
+            attending.source === "claim"
+              ? {
+                  kind: "claim",
+                  id: attending.id,
+                  usageType: "number",
+                  numberId,
+                  ownerId: attending.claimOwnerId,
+                }
+              : { kind: "numberEvent", id: attending.id }
+          }
+          title={attending.source === "claim" ? `${numberName}(空き申請)` : numberName}
           date={attending.date}
           startTime={attending.startTime}
           endTime={attending.endTime}

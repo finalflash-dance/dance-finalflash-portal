@@ -24,10 +24,17 @@ import {
   groupClass,
   primaryButtonClass,
 } from "@/components/ui";
-import { freeRanges, type TimeRange } from "@/lib/claims";
+import {
+  claimDisplayLabel,
+  claimVisibleNote,
+  freeRanges,
+  type ClaimGenreOption,
+  type TimeRange,
+} from "@/lib/claims";
 import {
   GENRES,
   GENRE_COLORS,
+  SLOT_CLAIMED_COLOR,
   SLOT_OPEN_COLOR,
   type GenreCode,
 } from "@/lib/constants";
@@ -40,6 +47,7 @@ import {
   type HomeLayout,
   type HomeSection,
 } from "@/lib/home-layout";
+import { numberColor } from "@/lib/numbers";
 import { useRoomById } from "@/lib/rooms";
 import { roundTitle, type ScheduleRound } from "@/lib/scheduling/round";
 import {
@@ -62,7 +70,7 @@ import type { DateString, MyEvent } from "@/lib/types";
  * ホーム (SPEC.md §6.7.13 / v1.31)
  *
  * 既定の並び (v1.31.8): 1週間の帯 (押すと月表示) + 選んだ日の予定 →
- *             近い締切 → 今日自主練できる部屋 → 鍵まわりの入口
+ *             近い締切 → 今日空いている部屋 → 鍵まわりの入口
  * 並びと表示/非表示は設定の「ホームの並び」で変えられる (v1.31.6)。
  * 今日の予定は、開いた直後に今日を選んでいる「選んだ日の予定」で見る
  * (以前は上に「今日」の欄があり、同じ予定を2回出していた)。
@@ -97,14 +105,15 @@ export interface KeysSummary {
 }
 
 /**
- * 絞り込み (§6.7.13)。**既定は自分の予定だけ**で、他ジャンルの公式練と空きを足していく。
+ * 絞り込み (§6.7.13 / v1.58)。**既定は自分の予定だけ**で、他ジャンルの公式練・ほかの空き申請・空きを足していく。
  * 自分の予定とイベント・締切は常に出る。
  */
 interface Filter {
   genres: string[];
   free: boolean;
+  claims?: boolean;
 }
-const DEFAULT_FILTER: Filter = { genres: [], free: false };
+const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false };
 
 type DayView = "list" | "time" | "rooms";
 
@@ -115,6 +124,8 @@ export function CalendarHome({
   today,
   events,
   blocksByDate,
+  numbers,
+  myGenres,
   genreCodes,
   isOb,
   currentUserId,
@@ -133,8 +144,10 @@ export function CalendarHome({
   events: MyEvent[];
   /** 範囲 (と今日) の公開済みコマ。OB は空 */
   blocksByDate: Record<DateString, DayBlock[]>;
-  /** 所属ナンバー (今は使っていないが、ページ側の取得と揃えておく) */
+  /** 所属ナンバー (絞り込み・申請シートの選択肢) */
   numbers?: { id: string; name: string }[];
+  /** 自分の1〜3ジャン (申請シートの選択肢) */
+  myGenres?: ClaimGenreOption[];
   /** 自分の1〜3ジャン */
   genreCodes: string[];
   isOb: boolean;
@@ -156,7 +169,7 @@ export function CalendarHome({
   useEffect(() => {
     if (stale || keysHref !== "/keys") return; // デモの見本 (/demo) は残さない
     saveHomeSnapshot({
-      rangeStart, rangeEnd, initialDate, today, events, blocksByDate, genreCodes,
+      rangeStart, rangeEnd, initialDate, today, events, blocksByDate, numbers, myGenres, genreCodes,
       isOb, currentUserId, upcomingDeadlines, keysSummary, staffHref, scheduleRound,
     });
     // 同じ描画の内容なので、どれかが変わったときだけ残し直せばよい
@@ -199,7 +212,11 @@ export function CalendarHome({
     try {
       const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) ?? "null");
       if (saved && Array.isArray(saved.genres)) {
-        setFilter({ genres: saved.genres, free: Boolean(saved.free) });
+        setFilter({
+          genres: saved.genres,
+          free: Boolean(saved.free),
+          claims: Boolean(saved.claims),
+        });
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
       if (view === "time" || (view === "rooms" && !isOb)) setDayView(view);
@@ -440,6 +457,8 @@ export function CalendarHome({
                 date={selectedDate}
                 blocks={dayBlocks}
                 currentUserId={currentUserId}
+                myGenres={myGenres}
+                myNumbers={numbers}
                 // 公式練を押すと、一覧・時間と同じ出欠の窓を開く (v1.51.2)。
                 // 同じジャンル・同じ時間の部屋はまとめて1つの練習として開く
                 onOpenGenre={(slot) => {
@@ -464,6 +483,31 @@ export function CalendarHome({
                       .join("・"),
                     numberId: null,
                     genreCode: slot.genreCode,
+                  });
+                }}
+                onOpenClaim={(slot, claim) => {
+                  const note = claimVisibleNote(claim);
+                  const location = roomById.get(slot.roomId)?.name ?? "";
+                  const label = claimDisplayLabel(claim);
+                  const title =
+                    claim.usageType === "genre" || claim.usageType === "number"
+                      ? `${label}(空き申請)`
+                      : label;
+                  setSelected({
+                    kind: "claim",
+                    sourceId: claim.id,
+                    sourceIds: [claim.id],
+                    date: selectedDate,
+                    startTime: claim.startTime,
+                    endTime: claim.endTime,
+                    title,
+                    location,
+                    numberId: claim.numberMasked ? null : (claim.numberId ?? null),
+                    genreCode: claim.genreCode ?? null,
+                    genreId: claim.genreId ?? null,
+                    claimUsageType: claim.usageType,
+                    claimOwnerId: claim.userId,
+                    note,
                   });
                 }}
               />
@@ -524,6 +568,8 @@ export function CalendarHome({
             (block) => block.roomId === claiming.slot.roomId,
           )}
           currentUserId={currentUserId}
+          myGenres={myGenres}
+          myNumbers={numbers}
           onClose={() => setClaiming(null)}
         />
       ) : null}
@@ -550,7 +596,7 @@ function isWholeDayEntry(entry: { event: MyEvent; startTime: string; endTime: st
   );
 }
 
-/** 空き申請は出欠の対象外なので情報表示だけにする (§6.4.2) */
+/** 空き申請のジャンル練/ナンバー練も出欠管理窓へ繋ぐ (§6.4.2 / v1.58) */
 function attendanceTarget(event: MyEvent): AttendanceTarget {
   if (event.kind === "genre") {
     return { kind: "slot", id: event.sourceId, ids: event.sourceIds };
@@ -563,6 +609,35 @@ function attendanceTarget(event: MyEvent): AttendanceTarget {
     if (genreId !== undefined) {
       return { kind: "studioPractice", id: event.sourceId, genreId };
     }
+  }
+  if (event.kind === "claim") {
+    if (event.claimUsageType === "genre") {
+      const genreId =
+        event.genreId ?? GENRES.find((g) => g.code === event.genreCode)?.id ?? null;
+      if (genreId !== null) {
+        return {
+          kind: "claim",
+          id: event.sourceId,
+          usageType: "genre",
+          genreId,
+          ownerId: event.claimOwnerId ?? null,
+        };
+      }
+    }
+    if (event.claimUsageType === "number" && event.numberId) {
+      return {
+        kind: "claim",
+        id: event.sourceId,
+        usageType: "number",
+        numberId: event.numberId,
+        ownerId: event.claimOwnerId ?? null,
+      };
+    }
+    return {
+      kind: "info",
+      claimId: event.sourceId,
+      ownerId: event.claimOwnerId ?? null,
+    };
   }
   return { kind: "info" };
 }
@@ -717,7 +792,7 @@ function daysBetween(from: DateString, to: DateString): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-// ---------- 今日自主練できる部屋 (§6.7.13) ----------
+// ---------- 今日空いている部屋 (§6.7.13 / v1.58) ----------
 
 function FreeRoomsToday({
   blocks,
@@ -762,7 +837,7 @@ function FreeRoomsToday({
 
   return (
     <section data-tour="free-rooms">
-      <GroupHeader>今日自主練できる部屋</GroupHeader>
+      <GroupHeader>今日空いている部屋</GroupHeader>
       {/*
        * 横に並ぶチップ (v1.31.5)。縦の行だと部屋が増えるほど下のカレンダーが
        * 遠のく。入りきらない分は折り返す。押すと申請シート
@@ -1164,7 +1239,7 @@ function FilterButton({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const added = filter.genres.length + (filter.free ? 1 : 0);
+  const added = filter.genres.length + (filter.free ? 1 : 0) + (filter.claims ? 1 : 0);
 
   function toggleGenre(code: string, on: boolean) {
     onChange({
@@ -1214,7 +1289,7 @@ function FilterButton({
               </button>
               <button
                 type="button"
-                onClick={() => onChange({ genres: [...otherGenres], free: true })}
+                onClick={() => onChange({ genres: [...otherGenres], free: true, claims: true })}
                 className={primaryButtonClass}
               >
                 全部表示
@@ -1245,12 +1320,23 @@ function FilterButton({
               <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                 <span className="flex items-center gap-2 text-[17px]">
                   <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#34c759]" />
-                  空き(自主練できる時間)
+                  空き(申請できる時間)
                 </span>
                 <Switch
                   label="空きを表示"
                   checked={filter.free}
                   onChange={(free) => onChange({ ...filter, free })}
+                />
+              </li>
+              <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                <span className="flex items-center gap-2 text-[17px]">
+                  <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: SLOT_CLAIMED_COLOR.bg }} />
+                  ほかの空き申請
+                </span>
+                <Switch
+                  label="ほかの空き申請を表示"
+                  checked={Boolean(filter.claims)}
+                  onChange={(claims) => onChange({ ...filter, claims })}
                 />
               </li>
             </ul>
@@ -1416,6 +1502,62 @@ function DayContent({
     };
   });
 
+  // ---- 絞り込みで足したほかの空き申請 (v1.58) ----
+  const myClaimIds = new Set(
+    mine.filter((entry) => entry.event.kind === "claim").map((entry) => entry.event.sourceId),
+  );
+  const otherClaimRows: Row[] = [];
+  if (filter.claims) {
+    for (const block of blocks) {
+      if (block.status !== "open") continue;
+      const roomName = roomById.get(block.roomId)?.name ?? "";
+      for (const claim of block.claims) {
+        if (myClaimIds.has(claim.id)) continue;
+        const label = claimDisplayLabel(claim);
+        const title =
+          claim.usageType === "genre" || claim.usageType === "number"
+            ? `${label}(空き申請)`
+            : label;
+        const color =
+          claim.usageType === "genre" && claim.genreCode
+            ? (GENRE_COLORS[claim.genreCode as GenreCode] ?? SLOT_CLAIMED_COLOR)
+            : claim.usageType === "number" && !claim.numberMasked && claim.numberId
+              ? numberColor(claim.numberId)
+              : SLOT_CLAIMED_COLOR;
+        const note = claimVisibleNote(claim);
+        otherClaimRows.push({
+          key: `other-claim-${claim.id}`,
+          startTime: claim.startTime,
+          endTime: claim.endTime,
+          wholeDay: false,
+          title,
+          shortTitle: label,
+          subtitle: [roomName, claim.username].filter(Boolean).join(" · "),
+          color,
+          pale: false,
+          side: true,
+          onClick: () =>
+            onSelect({
+              kind: "claim",
+              sourceId: claim.id,
+              sourceIds: [claim.id],
+              date,
+              startTime: claim.startTime,
+              endTime: claim.endTime,
+              title,
+              location: roomName,
+              numberId: claim.numberMasked ? null : (claim.numberId ?? null),
+              genreCode: claim.genreCode ?? null,
+              genreId: claim.genreId ?? null,
+              claimUsageType: claim.usageType,
+              claimOwnerId: claim.userId,
+              note,
+            }),
+        });
+      }
+    }
+  }
+
   // ---- 空き (押すと申請) ----
   // 同じ時間の空きは部屋をまとめて1件にする (v1.50.4。部屋ごとに列が割れて潰れていた)。
   // 1部屋なら押すと申請、複数なら部屋の表示へ移って部屋を選ぶ
@@ -1445,7 +1587,7 @@ function DayContent({
     onClick: () => (rooms.length > 1 ? onShowRooms() : onClaim(block, range)),
   }));
 
-  const others = [...otherRows, ...freeRows].sort((a, b) =>
+  const others = [...otherRows, ...otherClaimRows, ...freeRows].sort((a, b) =>
     a.startTime.localeCompare(b.startTime),
   );
 

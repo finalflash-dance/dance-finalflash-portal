@@ -250,10 +250,19 @@ export interface MyEvent {
    */
   numberId: string | null;
   /**
-   * kind='genre' のときのジャンルコード。ラベルカレンダーのマスに出す短い
-   * 表示 (§6.4-4) と色の割り当てに使う。それ以外は null。
+   * kind='genre' / 'studio' / 'claim'(ジャンル練) のときのジャンルコード。
+   * ラベルカレンダーのマスに出す短い表示 (§6.4-4) と色の割り当てに使う。それ以外は null。
    */
   genreCode: string | null;
+  /**
+   * kind='claim' のときの用途 (v1.58)。ジャンル練なら対象ジャンルの色と出欠、
+   * ナンバー練なら参加メンバーのナンバー色と出欠へ繋ぐ。
+   */
+  claimUsageType?: ClaimUsageType;
+  /** kind='claim' のときの申請者 user_id (本人の取り消しボタン表示に使う) */
+  claimOwnerId?: string;
+  /** kind='claim' (usageType='genre') のときのジャンル ID */
+  genreId?: number | null;
   /**
    * 終日の予定 (v1.30)。時刻の無いサークルイベントと締切。
    * startTime/endTime は 00:00/24:00 が入っているが、表示と ics では使わない。

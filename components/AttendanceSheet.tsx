@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -14,6 +15,7 @@ import {
   type Participant,
 } from "@/lib/attendance";
 import { SlotNoteSection } from "@/components/SlotNoteSection";
+import { confirmAction } from "@/lib/confirm";
 import { OFF_ROSTER_ROLES } from "@/lib/constants";
 import { formatSpanRange } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -24,24 +26,23 @@ import { createClient } from "@/lib/supabase/client";
 import {
   finalizeTimeInput,
   formatDateLabel,
+  formatTimeRange,
   normalizeTimeInput,
 } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { AttendanceStatus, DateString } from "@/lib/types";
 
 /**
- * 出欠管理窓 (SPEC.md §6.4.2)
+ * 出欠管理窓 (SPEC.md §6.4.2 / v1.58)
  *
- * タブ②の日別ビューとタブ③の日別タイムラインの**両方**から開く同じ窓。
- * 対象は公式練とナンバー練だけで、空き申請は通常の詳細表示のみ。
+ * タブ②・タブ③(一覧/時間/部屋)の**どこからでも**開く同じ窓。
+ * 対象は公式練・スタ練・ナンバー練・空き申請(ジャンル練/ナンバー練)。
+ * 旧データやマスクされた申請は詳細表示(自分の申請のみ取消可)。
  *
- * 上部: 参加者と出欠状況の一覧 (行が無い人は「出席」)
- * 下部: 自分の出欠登録 (欠席 / 遅刻+時刻 / 早退+時刻)
+ * 上部: 参加者と出欠状況の一覧
+ * 下部: 自分の出欠登録 (出席 / 欠席 / 遅刻+時刻 / 早退+時刻)
  *
- * **お知らせは出さない (v1.11 で廃止)。** 公式練は参加者が数十人おり、
- * 1人が遅刻を登録するだけで同数のお知らせが生まれていた。出欠の状況は
- * この窓を開けば分かるので、量に見合わないと判断した。
- * DB 側のトリガも 0005 で削除している。
+ * **お知らせは出さない (v1.11 で廃止)。**
  */
 
 export type AttendanceTarget =
@@ -59,8 +60,17 @@ export type AttendanceTarget =
   | { kind: "numberEvent"; id: string }
   /** スタ練 (§6.3.1 / v1.24)。対象はそのジャンルを持つ現役全員 */
   | { kind: "studioPractice"; id: string; genreId: number }
-  /** 空き申請など、出欠の対象にならないもの (SPEC §6.4.2) */
-  | { kind: "info" };
+  /** 空き申請のジャンル練 / ナンバー練 (SPEC §6.1 / §6.4.2 / v1.58) */
+  | {
+      kind: "claim";
+      id: string;
+      usageType: "genre" | "number";
+      genreId?: number | null;
+      numberId?: string | null;
+      ownerId?: string | null;
+    }
+  /** 旧データの空き申請など、出欠の対象にならないもの (SPEC §6.4.2) */
+  | { kind: "info"; claimId?: string; ownerId?: string | null };
 
 export function AttendanceSheet({
   target,
@@ -84,6 +94,7 @@ export function AttendanceSheet({
   currentUserId: string;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [participants, setParticipants] = useState<Participant[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -110,12 +121,20 @@ export function AttendanceSheet({
     }
     const supabase = createClient();
 
-    const people =
+    const people: People =
       target.kind === "slot"
         ? await loadSlotParticipants(supabase, target.id, date)
         : target.kind === "studioPractice"
           ? await loadStudioParticipants(supabase, target.id, target.genreId, date)
-          : await loadNumberParticipants(supabase, target.id);
+          : target.kind === "claim"
+            ? target.usageType === "genre"
+              ? target.genreId != null
+                ? await loadGenreParticipants(supabase, target.genreId, null, date)
+                : { people: [] }
+              : target.numberId
+                ? await loadNumberMembersById(supabase, target.numberId)
+                : { people: [] }
+            : await loadNumberParticipants(supabase, target.id);
 
     if (people.error) {
       setError(people.error);
@@ -131,9 +150,15 @@ export function AttendanceSheet({
         ? await query.in("slot_id", target.ids)
         : target.kind === "studioPractice"
           ? await query.eq("genre_practice_id", target.id)
-          : await query.eq("number_event_id", target.id);
+          : target.kind === "claim"
+            ? await query.eq("claim_id", target.id)
+            : await query.eq("number_event_id", target.id);
 
     if (attendanceError) {
+      if (target.kind === "claim" && isMissingRelation(attendanceError)) {
+        setParticipants(buildParticipants(people.people, []));
+        return;
+      }
       setError(dbErrorMessage("出欠を取得できませんでした", attendanceError));
       setParticipants([]);
       return;
@@ -173,6 +198,13 @@ export function AttendanceSheet({
   // ナンバーには所属が残ることがある。見えていても答えさせない
   const isParticipant = me !== null && canWrite;
 
+  const cancellableClaimId =
+    target.kind === "claim" && target.ownerId === currentUserId
+      ? target.id
+      : target.kind === "info" && target.claimId && target.ownerId === currentUserId
+        ? target.claimId
+        : null;
+
   /** 状態のボタンを押したら、その場で時刻 (遅刻・早退) と理由の欄を開く */
   function startDraft(status: AttendanceStatus) {
     const current = me?.attendance?.status === status ? me.attendance : null;
@@ -196,7 +228,9 @@ export function AttendanceSheet({
         ? "slot_id"
         : target.kind === "studioPractice"
           ? "genre_practice_id"
-          : "number_event_id";
+          : target.kind === "claim"
+            ? "claim_id"
+            : "number_event_id";
     const { error: writeError } = await supabase.from("attendances").upsert(
       {
         user_id: currentUserId,
@@ -210,6 +244,10 @@ export function AttendanceSheet({
     setPending(false);
 
     if (writeError) {
+      if (target.kind === "claim" && isMissingRelation(writeError)) {
+        setError("出欠の保存にはデータベース更新(0034)の適用が必要です。");
+        return;
+      }
       setError(describeError(writeError));
       return;
     }
@@ -247,7 +285,9 @@ export function AttendanceSheet({
         ? await remove.in("slot_id", target.ids)
         : target.kind === "studioPractice"
           ? await remove.eq("genre_practice_id", target.id)
-          : await remove.eq("number_event_id", target.id);
+          : target.kind === "claim"
+            ? await remove.eq("claim_id", target.id)
+            : await remove.eq("number_event_id", target.id);
     setPending(false);
 
     if (deleteError) {
@@ -256,6 +296,32 @@ export function AttendanceSheet({
     }
     setDraftStatus(null);
     load();
+  }
+
+  async function cancelClaim() {
+    if (!cancellableClaimId) return;
+    if (
+      !await confirmAction(
+        `${formatTimeRange(startTime, endTime)} の申請を取り消しますか?`,
+      )
+    ) {
+      return;
+    }
+    setPending(true);
+    setError(null);
+    const supabase = createClient();
+    const { error: deleteError } = await supabase
+      .from("claims")
+      .delete()
+      .eq("id", cancellableClaimId);
+    setPending(false);
+    if (deleteError) {
+      setError(dbErrorMessage("取消に失敗しました", deleteError));
+      return;
+    }
+    showToast("申請を取り消しました");
+    onClose();
+    router.refresh();
   }
 
   // 人数の帯 (v1.45)。状態ごとの人数と、押したら絞り込む
@@ -575,6 +641,19 @@ export function AttendanceSheet({
               </section>
             </>
           )}
+
+          {cancellableClaimId && canWrite ? (
+            <section className="pt-1">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={cancelClaim}
+                className="w-full rounded-xl border border-[var(--danger-fg)] py-3 text-[15px] font-semibold text-[var(--danger-fg)] disabled:opacity-40"
+              >
+                {pending ? "取消中…" : "申請を取り消す"}
+              </button>
+            </section>
+          ) : null}
         </div>
       </div>
     </div>
@@ -793,10 +872,18 @@ async function loadNumberParticipants(
     return { people: [], error: "予定の情報を取得できませんでした。" };
   }
 
+  return loadNumberMembersById(supabase, (event as { number_id: string }).number_id);
+}
+
+async function loadNumberMembersById(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  numberId: string,
+): Promise<People> {
   const { data, error } = await supabase
     .from("number_members")
     .select("user_id, profiles(username)")
-    .eq("number_id", (event as { number_id: string }).number_id);
+    .eq("number_id", numberId);
 
   if (error) {
     return { people: [], error: dbErrorMessage("メンバーを取得できませんでした", error) };

@@ -25,13 +25,23 @@ export function eventColor(event: MyEvent): { bg: string; fg: string } {
   if (event.kind === "number" && event.numberId) {
     return numberColor(event.numberId);
   }
+  if (event.kind === "claim") {
+    if (event.claimUsageType === "number" && event.numberId) {
+      return numberColor(event.numberId);
+    }
+    if (event.claimUsageType === "genre" && event.genreCode) {
+      const color = GENRE_COLORS[event.genreCode as GenreCode];
+      if (color) return color;
+    }
+    return SLOT_CLAIMED_COLOR;
+  }
   // スタ練は公式練と同じ色 (v1.23)。同じジャンルの練習を色で分けると、
   // 「BREAKの予定」を探すのに2色を覚えることになる
   if ((event.kind === "genre" || event.kind === "studio") && event.genreCode) {
     const color = GENRE_COLORS[event.genreCode as GenreCode];
     if (color) return color;
   }
-  // 空き申請と、ジャンルが引けなかった公式練
+  // ジャンルが引けなかった公式練
   return SLOT_CLAIMED_COLOR;
 }
 
@@ -44,9 +54,17 @@ export function eventColor(event: MyEvent): { bg: string; fg: string } {
  */
 export function eventShortLabel(event: MyEvent): string {
   if (event.kind === "genre") return event.genreCode ?? "公式練";
-  // マスは狭いので、スタ練であることは色ではなく短い印で示す
+  // マスは狭いので、スタ練・空き申請であることは短い印で示す
   if (event.kind === "studio") return `${event.genreCode ?? ""}ス`;
-  if (event.kind === "claim") return "空き";
+  if (event.kind === "claim") {
+    if (event.claimUsageType === "genre" && event.genreCode) {
+      return `${event.genreCode}空`;
+    }
+    if (event.claimUsageType === "number") {
+      return event.title.replace(/\(空き申請\)$/, "");
+    }
+    return "空き";
+  }
   // 締切は見出しの「締切: 」を印に置き換えて短くする
   if (event.kind === "deadline") return `〆${event.title.replace(/^締切: /, "")}`;
   return event.title;
@@ -62,8 +80,16 @@ export function eventFilterKey(event: MyEvent): string {
   if (event.kind === "number" && event.numberId) {
     return `number:${event.numberId}`;
   }
-  // **スタ練は公式練と同じキー** (v1.23)。BREAK を押したら
-  // 「BREAK公式練」と「BREAKスタ練」の両方が出る
+  if (event.kind === "claim") {
+    if (event.claimUsageType === "number" && event.numberId) {
+      return `number:${event.numberId}`;
+    }
+    if (event.claimUsageType === "genre" && event.genreCode) {
+      return `genre:${event.genreCode}`;
+    }
+    return "claim";
+  }
+  // **スタ練・ジャンル空き申請は公式練と同じキー** (v1.23 / v1.58)。
   if (event.kind === "genre" || event.kind === "studio") {
     return `genre:${event.genreCode ?? "?"}`;
   }
