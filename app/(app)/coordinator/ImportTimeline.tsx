@@ -4,6 +4,7 @@ import {
   RESERVATION_BLOCK_COLOR,
   shortRoomName,
 } from "@/lib/constants";
+import { WarningGlyph } from "@/components/Glyphs";
 import { useRoomById, useRooms, type Room } from "@/lib/rooms";
 import {
   DAY_END_TIME,
@@ -228,7 +229,7 @@ function Block({
         color: RESERVATION_BLOCK_COLOR.fg,
       }}
     >
-      {conflict ? "⚠ " : ""}
+      {conflict ? <WarningGlyph size={12} className="mr-0.5 inline-block align-[-1px]" /> : null}
       {label}
     </button>
   );

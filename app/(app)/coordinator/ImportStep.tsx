@@ -284,7 +284,7 @@ export function ImportStep({
           {overlapCount > 0 || duplicateCount > 0 ? (
             <p className="text-xs text-[var(--muted)]">
               {overlapCount > 0
-                ? "⚠ の枠は同じ部屋で時間が重なっています。読み取りミスがないか確かめてください。"
+                ? "注意の印の付いた枠は同じ部屋で時間が重なっています。読み取りミスがないか確かめてください。"
                 : ""}
               {duplicateCount > 0 ? " 同じ枠は確定のときに飛ばします。" : ""}
             </p>

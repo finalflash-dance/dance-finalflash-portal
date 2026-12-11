@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { BalanceGlyph, OverlapGlyph } from "@/components/Glyphs";
 import { Sheet } from "@/components/Sheet";
 
 /**
@@ -106,14 +107,14 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
           <h3 id="rules-penalty" className="text-[15px] font-semibold">減点(できるだけ避ける)</h3>
           <div className="grid gap-1.5 sm:grid-cols-2">
             <div className="flex items-center gap-2 rounded-xl bg-[var(--cell)] px-3 py-2 text-[13px]">
-              <span aria-hidden className="text-[18px]">⚡</span>
+              <OverlapGlyph size={20} className="shrink-0 text-[var(--muted)]" />
               <span>
                 <b>1ジャンと2・3ジャンの重なり</b>
                 <span className="block text-[var(--muted)]">両方取る人は優先度の高いほうへ</span>
               </span>
             </div>
             <div className="flex items-center gap-2 rounded-xl bg-[var(--cell)] px-3 py-2 text-[13px]">
-              <span aria-hidden className="text-[18px]">⚖︎</span>
+              <BalanceGlyph size={20} className="shrink-0 text-[var(--muted)]" />
               <span>
                 <b>欠席の偏り</b>
                 <span className="block text-[var(--muted)]">毎回出られない人を作らない</span>

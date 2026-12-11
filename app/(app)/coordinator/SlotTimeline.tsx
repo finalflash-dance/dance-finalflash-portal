@@ -1,5 +1,6 @@
 "use client";
 
+import { CloseGlyph } from "@/components/Glyphs";
 import { slotFaceStyle } from "@/lib/event-style";
 import {
   GENRE_BY_ID,
@@ -150,9 +151,9 @@ export function SlotTimeline({
                     aria-label={`${formatDateLabel(reservation.date)} ${roomById.get(reservation.roomId)?.name} の予約枠を取り消す`}
                     title="この予約枠を取り消す"
                     // 押せる大きさを 32px 角に (v1.32.7。以前は文字の大きさだけで押し損ねた)
-                    className="ml-auto mr-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded text-xs text-[var(--muted)]"
+                    className="ml-auto mr-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded text-[var(--muted)]"
                   >
-                    ✕
+                    <CloseGlyph size={14} />
                   </button>
                 </div>
 
