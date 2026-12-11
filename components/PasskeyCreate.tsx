@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { PasskeyBrowserNotice } from "@/components/PasskeyAction";
 import { pillButtonClass } from "@/components/ui";
 import { passkeyError } from "@/lib/auth/passkey-browser";
+import { registerPasskeyWithName } from "@/lib/auth/passkey-register";
 import { createClient } from "@/lib/supabase/client";
 
 /**
@@ -31,7 +32,7 @@ export function usePasskeyCreation() {
     setPhase("working");
     setError(null);
     try {
-      const result = await createClient().auth.registerPasskey();
+      const result = await registerPasskeyWithName(createClient());
       if (result.error || !result.data) {
         const { name } = (result.error ?? {}) as { name?: string };
         setError(name === "NotAllowedError" ? null : passkeyError(result.error, "パスキーを作れませんでした。"));
