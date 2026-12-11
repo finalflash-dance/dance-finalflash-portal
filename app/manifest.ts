@@ -31,8 +31,8 @@ export default function manifest(): MetadataRoute.Manifest {
      * THEME_INIT_SCRIPT が白へ書き換える (lib/theme.ts)。
      * ここが効くのは起動直後のスプラッシュだけで、既定のダークと揃う。
      */
-    background_color: "#ffffff",
-    theme_color: "#ffffff",
+    background_color: "#f2f2f7",
+    theme_color: "#f2f2f7",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },

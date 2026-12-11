@@ -11,7 +11,7 @@ import {
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { DayGrid, type DayBlock } from "@/components/DayGrid";
 import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
-import { LabelCalendar } from "@/components/LabelCalendar";
+import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { saveHomeSnapshot } from "@/lib/home-cache";
 import { Sheet } from "@/components/Sheet";
@@ -332,6 +332,10 @@ export function CalendarHome({
     return map;
   }, [eventsByDate, blocksByDate, filter.genres, mySlotIds]);
 
+  // 今日の日付の丸はその人の1ジャンの色 (v1.65)。genreCodes の先頭が1ジャン
+  const todayColor = genreCodes[0]
+    ? GENRE_COLORS[genreCodes[0] as GenreCode]
+    : undefined;
   const todayBlocks = blocksByDate[today] ?? [];
   const dayBlocks = blocksByDate[selectedDate] ?? [];
   const otherGenres = GENRES.map((g) => g.code as string).filter(
@@ -356,8 +360,11 @@ export function CalendarHome({
     keys: keysSummary ? (
       <div className="space-y-2">
         <KeysEntry summary={keysSummary} href={keysHref} />
-        <Link href="/history" className="flex min-h-11 items-center justify-between rounded-xl bg-[var(--cell)] px-3 text-[15px] font-semibold">
-          施設利用履歴 <span aria-hidden className="text-[var(--muted)]">›</span>
+        <Link
+          href="/history"
+          className="flex min-h-[50px] items-center justify-between rounded-2xl bg-[var(--cell)] px-4 text-[16px] font-semibold active:opacity-70"
+        >
+          練習場所の使用記録 <span aria-hidden className="text-[18px] text-[var(--muted)]">›</span>
         </Link>
       </div>
     ) : null,
@@ -412,6 +419,7 @@ export function CalendarHome({
                 today={today}
                 eventsByDate={calendarByDate}
                 onSelect={selectDate}
+                todayColor={todayColor}
               />
             </Collapse>
             <Collapse open={monthOpen}>
@@ -422,6 +430,7 @@ export function CalendarHome({
                 today={today}
                 eventsByDate={calendarByDate}
                 maxLabels={filter.genres.length > 0 ? 3 : 2}
+                todayColor={todayColor}
                 // 日を押しても月表示のまま (v1.31.10)。週に戻すのは日付のボタンで
                 onSelectDate={selectDate}
                 onChangeMonth={(diff) => {
@@ -809,6 +818,7 @@ function FreeRoomsToday({
   onClaim: (slot: DayBlock, range: TimeRange) => void;
 }) {
   const roomById = useRoomById();
+  const [showAll, setShowAll] = useState(false);
   // サーバーとブラウザで時刻がずれるので、描画後に読む (ハイドレーション対策)
   const [now, setNow] = useState<string | null>(null);
   useEffect(() => {
@@ -841,42 +851,75 @@ function FreeRoomsToday({
     .sort((a, b) => a.range.startTime.localeCompare(b.range.startTime));
 
   if (rows.length === 0) return null;
+  const shown = showAll ? rows : rows.slice(0, FREE_ROOMS_SHOWN);
+  const rest = rows.length - shown.length;
 
   return (
     <section data-tour="free-rooms">
-      <GroupHeader>今日空いている部屋</GroupHeader>
+      <div className="flex items-baseline justify-between">
+        <GroupHeader>今日空いている部屋</GroupHeader>
+        <span className="pr-4 text-[13px] tabular-nums text-[var(--muted)]">
+          {rows.length}件
+        </span>
+      </div>
       {/*
-       * 横に並ぶチップ (v1.31.5)。縦の行だと部屋が増えるほど下のカレンダーが
-       * 遠のく。入りきらない分は折り返す。押すと申請シート
+       * 2列のタイル (v1.65)。チップを横に流すと、部屋が多い日に名前と時刻の
+       * 位置が行ごとにずれて読みにくかった。押すと申請シート
        */}
-      <ul className="flex flex-wrap gap-2">
-        {rows.map(({ block, range, current }) => (
-          <li key={`${block.id}-${range.startTime}`}>
-            <button
-              type="button"
-              onClick={() => onClaim(block, range)}
-              aria-label={`${roomById.get(block.roomId)?.name ?? "?"} ${range.startTime}〜${range.endTime} を申請`}
-              className="flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--cell)] py-2 pl-2.5 pr-3 text-left active:opacity-60"
+      <ul className="grid grid-cols-2 gap-2">
+        {shown.map(({ block, range, current }, index) => {
+          const name = roomById.get(block.roomId)?.name ?? "?";
+          return (
+            <li
+              key={`${block.id}-${range.startTime}`}
+              className={index >= FREE_ROOMS_SHOWN ? "rise-in" : undefined}
             >
-              <span
-                aria-hidden
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  current ? "bg-[#34c759]" : "bg-[var(--muted)] opacity-50"
-                }`}
-              />
-              <span className="text-[14px] font-semibold">
-                {roomById.get(block.roomId)?.name ?? "?"}
-              </span>
-              <span className="text-[12px] tabular-nums text-[var(--muted)]">
-                {current ? `いま〜${range.endTime}` : `${range.startTime}〜${range.endTime}`}
-              </span>
-            </button>
-          </li>
-        ))}
+              <button
+                type="button"
+                onClick={() => onClaim(block, range)}
+                aria-label={`${name} ${range.startTime}〜${range.endTime} を申請`}
+                className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl bg-[var(--cell)] py-2.5 pl-3.5 pr-2.5 text-left transition-transform duration-200 active:scale-[0.97]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    {current ? (
+                      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[#34c759]" />
+                    ) : null}
+                    <span className="truncate text-[16px] font-semibold">{name}</span>
+                  </span>
+                  <span className="block text-[13px] tabular-nums text-[var(--muted)]">
+                    {current ? `いま〜${range.endTime}` : `${range.startTime}〜${range.endTime}`}
+                  </span>
+                </span>
+                <span
+                  aria-hidden
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[var(--tint)]"
+                >
+                  <svg viewBox="0 0 14 14" width="12" height="12">
+                    <path d="M7 1.5v11M1.5 7h11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {rest > 0 ? (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="mt-1 flex min-h-11 w-full items-center justify-between px-1 text-[15px] font-medium text-[var(--tint)]"
+        >
+          ほか{rest}件も見る
+          <span aria-hidden>›</span>
+        </button>
+      ) : null}
     </section>
   );
 }
+
+/** 今日空いている部屋を最初に出す数。2列 × 3段 */
+const FREE_ROOMS_SHOWN = 6;
 
 // ---------- 鍵まわりの入口 ----------
 
@@ -1054,6 +1097,7 @@ function WeekStrip({
   today,
   eventsByDate,
   onSelect,
+  todayColor,
 }: {
   rangeStart: DateString;
   rangeEnd: DateString;
@@ -1061,6 +1105,8 @@ function WeekStrip({
   today: DateString;
   eventsByDate: Map<DateString, MyEvent[]>;
   onSelect: (date: DateString) => void;
+  /** 今日の丸の色 (1ジャンの色。v1.65) */
+  todayColor?: { bg: string; fg: string };
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const weeks = useMemo(() => {
@@ -1141,7 +1187,7 @@ function WeekStrip({
   }, [weeks, selectedWeek, selectedDate, onSelect]);
 
   return (
-    <div className="rounded-xl bg-[var(--cell)] py-2">
+    <div className="rounded-2xl bg-[var(--cell)] py-2">
       <div className="grid grid-cols-7 px-1 pb-1">
         {WEEKDAY_LABELS.map((label, i) => (
           <span
@@ -1193,12 +1239,17 @@ function WeekStrip({
                     }${
                       isSelected
                         ? isToday
-                          ? "bg-[var(--accent)] font-semibold text-white"
+                          ? todayColor
+                            ? "font-semibold"
+                            : "bg-[var(--accent)] font-semibold text-white"
                           : "bg-[var(--primary)] font-semibold text-[var(--primary-fg)]"
                         : isToday
-                          ? "font-semibold text-[var(--accent)]"
+                          ? todayColor
+                            ? "font-semibold"
+                            : "font-semibold text-[var(--accent)]"
                           : ""
                     }`}
+                    style={todayStyle(todayColor, isToday, isSelected)}
                   >
                     {parseDate(date).day}
                   </span>

@@ -40,7 +40,7 @@ export const viewport: Viewport = {
    * 既定のライトの地の色を入れ、ダークを選んでいる端末では
    * THEME_INIT_SCRIPT が最初のペイント前に書き換える (lib/theme.ts / v1.39)。
    */
-  themeColor: "#ffffff",
+  themeColor: "#f2f2f7",
 };
 
 export default function RootLayout({

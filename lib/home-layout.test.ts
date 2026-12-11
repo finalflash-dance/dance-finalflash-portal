@@ -8,6 +8,11 @@ describe("normalizeHomeLayout", () => {
     assert.deepEqual(normalizeHomeLayout(null), DEFAULT_HOME_LAYOUT);
   });
 
+  it("既定では練習場所・部室の鍵が今日空いている部屋より上", () => {
+    const order = DEFAULT_HOME_LAYOUT.order;
+    assert.ok(order.indexOf("keys") < order.indexOf("freeRooms"));
+  });
+
   it("4つの欄しか保存されていない古い設定でも、staff を一番下に足す", () => {
     const result = normalizeHomeLayout({
       order: ["keys", "calendar", "deadlines", "freeRooms"],

@@ -6,6 +6,7 @@
  */
 
 import { NUMBER_COLORS } from "@/lib/constants";
+import { daysBetween } from "@/lib/time";
 
 /**
  * ナンバーの表示色。**id から決定的に決める**。
@@ -22,4 +23,15 @@ export function numberColor(numberId: string): { bg: string; fg: string } {
   }
   const index = Math.abs(hash) % NUMBER_COLORS.length;
   return { bg: NUMBER_COLORS[index], fg: "#FFFFFF" };
+}
+
+/**
+ * 本番の日までの言い方 (SPEC.md §6.3 / v1.65)。
+ * 当日は「今日」、過ぎたら「終了」、それ以外は「あと◯日」
+ */
+export function performanceCountdown(date: string, today: string): string {
+  const days = daysBetween(today, date);
+  if (days === 0) return "今日";
+  if (days < 0) return "終了";
+  return `あと${days}日`;
 }

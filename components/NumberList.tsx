@@ -6,10 +6,10 @@ import { useState } from "react";
 
 import { ErrorMessage, Segmented, buttonClass, inputClass } from "@/components/ui";
 import { dbErrorMessage } from "@/lib/error-message";
-import { numberColor } from "@/lib/numbers";
+import { numberColor, performanceCountdown } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
-import { formatDateLabel } from "@/lib/time";
+import { formatDateLabel, todayInTokyo } from "@/lib/time";
 
 /**
  * 所属ナンバーの一覧と新規作成 (SPEC.md §6.3 / v1.56)
@@ -30,6 +30,8 @@ export interface NumberSummary {
   ownerName?: string | null;
   memberCount: number;
   nextEvent?: { date: string; startTime: string } | null;
+  /** 本番の日 (v1.65 / 0038)。未定・未適用なら null */
+  performanceDate?: string | null;
 }
 
 export function NumberList({
@@ -50,6 +52,7 @@ export function NumberList({
   const [scope, setScope] = useState<"joined" | "all">("joined");
   const [query, setQuery] = useState("");
   const canWrite = useCanWrite();
+  const today = todayInTokyo();
 
   const joined = numbers.filter((n) => n.isMember ?? true);
   const q = query.trim().toLowerCase();
@@ -166,7 +169,17 @@ export function NumberList({
                             : ""}
                       </span>
                     </span>
-                    {number.nextEvent ? (
+                    {/* 本番が決まっていれば本番と残り日数、未定なら次回の練習 (v1.65) */}
+                    {number.performanceDate ? (
+                      <span className="shrink-0 text-right tabular-nums leading-tight">
+                        <span className="block text-[11px] text-[var(--muted)]">
+                          本番 {formatDateLabel(number.performanceDate)}
+                        </span>
+                        <span className="block text-[15px] font-semibold text-[var(--tint)]">
+                          {performanceCountdown(number.performanceDate, today)}
+                        </span>
+                      </span>
+                    ) : number.nextEvent ? (
                       <span className="shrink-0 rounded-full bg-[var(--fill)] px-2.5 py-1 text-[11px] font-semibold text-[var(--tint)] tabular-nums">
                         次回 {formatDateLabel(number.nextEvent.date)} {number.nextEvent.startTime}
                       </span>

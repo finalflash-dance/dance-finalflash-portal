@@ -32,7 +32,7 @@ export function Field({
 
 /** 入力欄 (1行・複数行・選択) */
 export const inputClass =
-  "mt-1 block w-full rounded-[10px] bg-[var(--background)] px-3 py-2.5 text-[16px] outline-none ring-1 ring-[var(--separator)] transition-shadow focus:ring-2 focus:ring-[var(--tint)] disabled:opacity-50";
+  "mt-1 block w-full rounded-[10px] bg-[var(--cell)] px-3 py-2.5 text-[16px] outline-none ring-1 ring-[var(--separator)] transition-shadow focus:ring-2 focus:ring-[var(--tint)] disabled:opacity-50";
 
 /** 表の中などの小さい入力欄 */
 export const compactInputClass =

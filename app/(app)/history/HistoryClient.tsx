@@ -7,12 +7,14 @@ import Papa from "papaparse";
 import { ErrorMessage, inputClass, mediumButtonClass } from "@/components/ui";
 import type { Room } from "@/lib/constants";
 import {
-  groupUsageDays, historyCsvRows, USAGE_LABELS,
-  type FacilityHistory, type HistoryFilters, type UsageEntry, type View,
+  groupUsageDays, historyCsvRows, usageDays, usageTotals, USAGE_LABELS,
+  type FacilityHistory, type HistoryFilters, type UsageEntry, type UsageSide, type View,
 } from "@/lib/facility-history";
+import { GENRE_COLORS, type GenreCode } from "@/lib/constants";
 import { addMonths, endOfMonth, formatDateLabel, startOfMonth } from "@/lib/time";
 
 const VIEWS: { key: View; label: string }[] = [
+  { key: "usage", label: "使用記録" },
   { key: "summary", label: "集計グラフ" },
   { key: "matrix", label: "日×部屋" },
   { key: "timeline", label: "明細タイムライン" },
@@ -74,7 +76,20 @@ export function HistoryClient({ today, filters, rooms, data, error, path = "/his
 
   return (
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-4">
-      <h1 className="text-[28px] font-bold leading-tight">施設利用履歴</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[28px] font-bold leading-tight">使用記録</h1>
+        <button
+          type="button"
+          onClick={exportCsv}
+          disabled={!data.entries.length}
+          className="glass glass-press flex h-10 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold disabled:opacity-40"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+          </svg>
+          書き出す
+        </button>
+      </div>
 
       <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--cell)] px-3 py-2">
         <Link href={monthHref(-1)} aria-label="前の月" className={mediumButtonClass}>‹</Link>
@@ -84,8 +99,23 @@ export function HistoryClient({ today, filters, rooms, data, error, path = "/his
         )}
       </div>
 
-      <form action={path} className="grid grid-cols-2 items-end gap-3 rounded-2xl bg-[var(--cell)] p-3 sm:grid-cols-3">
+      <nav aria-label="使用記録の表示" className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--fill)] p-1">
+        {VIEWS.map(({ key, label }) => (
+          <Link key={key} href={`${path}?${query({ ...filters, view: key })}`} aria-current={key === filters.view ? "page" : undefined}
+            className="grid min-h-11 place-items-center rounded-lg px-1 text-center text-[13px] font-semibold text-[var(--muted)] transition-colors aria-[current=page]:bg-[var(--cell)] aria-[current=page]:text-[var(--foreground)] aria-[current=page]:shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+          >{label}</Link>
+        ))}
+      </nav>
+
+      {/* 使用記録では細かい条件は畳んでおく (v1.65)。月と ジャンル / ナンバー で足りる */}
+      <details open={filters.view !== "usage" ? true : undefined} className="group rounded-2xl bg-[var(--cell)]">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
+          条件
+          <span aria-hidden className="text-[var(--muted)] transition-transform duration-300 group-open:rotate-90">›</span>
+        </summary>
+      <form action={path} className="grid grid-cols-2 items-end gap-3 px-3 pb-3 sm:grid-cols-3">
         <input type="hidden" name="view" value={filters.view} />
+        <input type="hidden" name="side" value={filters.side} />
         <label className="min-w-0 text-[13px] font-medium">
           開始日
           <input name="from" type="date" defaultValue={filters.from} max={today} min="0001-01-01" required className={inputClass} />
@@ -124,21 +154,125 @@ export function HistoryClient({ today, filters, rooms, data, error, path = "/his
         </label>
         <button type="submit" className={mediumButtonClass}>絞り込む</button>
       </form>
+      </details>
 
-      <nav aria-label="施設利用履歴の表示" className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--fill)] p-1">
-        {VIEWS.map(({ key, label }) => (
-          <Link key={key} href={`${path}?${query({ ...filters, view: key })}`} aria-current={key === filters.view ? "page" : undefined}
-            className="grid min-h-11 place-items-center rounded-lg px-1 text-center text-[13px] font-semibold text-[var(--muted)] aria-[current=page]:bg-[var(--background)] aria-[current=page]:text-[var(--foreground)]"
-          >{label}</Link>
-        ))}
-      </nav>
       <ErrorMessage>{error}</ErrorMessage>
+      {!error && filters.view === "usage" ? (
+        <Usage
+          entries={data.entries}
+          side={filters.side}
+          month={month}
+          sideHref={(side) => `${path}?${query({ ...filters, side })}`}
+          groupHref={(group) => `${path}?${query({ ...filters, view: "timeline", group })}`}
+        />
+      ) : null}
       {!error && filters.view === "summary" ? <Summary data={data} /> : null}
       {!error && filters.view === "matrix" ? <Matrix entries={data.entries} rooms={rooms} /> : null}
       {!error && filters.view === "timeline" ? (
-        <Timeline entries={data.entries} onExport={exportCsv} />
+        <Timeline entries={data.entries} />
       ) : null}
     </main>
+  );
+}
+
+/**
+ * ジャンル・ナンバーの使用記録 (SPEC §6.10 / v1.65)。
+ * 上で ジャンル / ナンバー を選び、月の合計と日ごとの一覧を出す
+ */
+function Usage({ entries, side, month, sideHref, groupHref }: {
+  entries: UsageEntry[];
+  side: UsageSide;
+  month: string;
+  sideHref: (side: UsageSide) => string;
+  groupHref: (group: string) => string;
+}) {
+  const totals = usageTotals(entries, side);
+  const days = usageDays(entries, side);
+  const sides: { key: UsageSide; label: string }[] = [
+    { key: "genre", label: "ジャンル" },
+    { key: "number", label: "ナンバー" },
+  ];
+  const index = side === "genre" ? 0 : 1;
+  return (
+    <div className="space-y-5">
+      <div role="tablist" aria-label="ジャンルとナンバー" className="relative grid w-56 grid-cols-2 rounded-[9px] bg-[var(--fill)] p-0.5">
+        <span
+          aria-hidden
+          className="glass-thumb absolute bottom-0.5 top-0.5 rounded-[7px] transition-transform duration-[320ms] ease-[var(--ease-smooth)]"
+          style={{ left: 2, width: "calc((100% - 4px) / 2)", transform: `translateX(${index * 100}%)` }}
+        />
+        {sides.map(({ key, label }) => (
+          <Link
+            key={key}
+            href={sideHref(key)}
+            role="tab"
+            aria-selected={key === side}
+            replace
+            scroll={false}
+            className={`relative z-10 grid h-9 place-items-center text-[14px] ${key === side ? "font-semibold" : "font-medium"}`}
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
+
+      <section>
+        <h2 className="px-4 pb-1.5 text-[13px] text-[var(--muted)]">{Number(month.slice(5, 7))}月の合計</h2>
+        {totals.length === 0 ? (
+          <p className="rounded-2xl bg-[var(--cell)] px-4 py-6 text-center text-[15px] text-[var(--muted)]">記録はありません</p>
+        ) : (
+          <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+            {totals.map((total, i) => (
+              <li key={total.name} className={i > 0 ? "border-t border-[var(--separator)] ml-10" : ""}>
+                <Link
+                  href={groupHref(total.name)}
+                  className={`flex min-h-12 items-center gap-3 pr-4 active:bg-[var(--fill)] ${i > 0 ? "-ml-10 pl-4" : "pl-4"}`}
+                >
+                  <UsageDot name={total.name} side={side} />
+                  <span className="min-w-0 flex-1 truncate text-[16px]">{total.name}</span>
+                  <span className="shrink-0 text-[14px] tabular-nums text-[var(--muted)]">
+                    {total.count}回・{minutesLabel(total.minutes)}
+                  </span>
+                  <span aria-hidden className="text-[var(--muted)]">›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {days.map(([date, rows]) => (
+        <section key={date} className="rise-in">
+          <h2 className="px-4 pb-1.5 text-[13px] text-[var(--muted)]">{formatDateLabel(date)}</h2>
+          <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
+            {rows.map((row, i) => (
+              <li key={row.key} className={`flex items-center gap-3 px-4 py-2.5 ${i > 0 ? "border-t border-[var(--separator)]" : ""}`}>
+                <span className="w-12 shrink-0 text-right tabular-nums leading-tight">
+                  <span className="block text-[15px] font-semibold">{row.start_time.slice(0, 5)}</span>
+                  <span className="block text-[12px] text-[var(--muted)]">{row.end_time.slice(0, 5)}</span>
+                </span>
+                <UsageDot name={row.name} side={side} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[16px]">{row.name}</span>
+                  <span className="block truncate text-[13px] text-[var(--muted)]">{row.rooms.join("・")}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function UsageDot({ name, side }: { name: string; side: UsageSide }) {
+  const color = side === "genre" ? GENRE_COLORS[name as GenreCode]?.bg : undefined;
+  return (
+    <span
+      aria-hidden
+      className="h-2.5 w-2.5 shrink-0 rounded-full"
+      style={{ backgroundColor: color ?? "var(--tint)" }}
+    />
   );
 }
 
@@ -248,14 +382,11 @@ function Matrix({ entries, rooms }: { entries: UsageEntry[]; rooms: readonly Roo
   );
 }
 
-function Timeline({ entries, onExport }: { entries: UsageEntry[]; onExport: () => void }) {
+function Timeline({ entries }: { entries: UsageEntry[] }) {
   const [count, setCount] = useState(30);
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">明細 <span className="text-[13px] text-[var(--muted)]">{entries.length}件</span></h2>
-        <button type="button" className={mediumButtonClass} disabled={!entries.length} onClick={onExport}>CSVを出力</button>
-      </div>
+      <h2 className="font-semibold">明細 <span className="text-[13px] text-[var(--muted)]">{entries.length}件</span></h2>
       {!entries.length ? <Empty /> : null}
       {groupUsageDays(entries.slice(0, count)).map(([date, items]) => (
         <section key={date} className="space-y-2">

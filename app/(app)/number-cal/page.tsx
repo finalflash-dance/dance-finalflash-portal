@@ -52,6 +52,14 @@ export default async function NumberTabPage() {
       ].filter((id, index, all) => all.indexOf(id) === index);
 
   async function loadNumbers() {
+    // 本番の日 (0038) が無い DB では列を外して読み直す (SPEC.md §6.3 / v1.65)
+    const withPerformance = await supabase
+      .from("numbers")
+      .select(
+        "id, name, owner_id, performance_date, owner:profiles!numbers_owner_id_fkey(username), number_members(user_id), number_events(date, start_time)",
+      )
+      .order("created_at");
+    if (!withPerformance.error || !isMissingRelation(withPerformance.error)) return withPerformance;
     const full = await supabase
       .from("numbers")
       .select(
@@ -132,6 +140,7 @@ export default async function NumberTabPage() {
       id: string;
       name: string;
       owner_id: string;
+      performance_date?: string | null;
       owner?: { username: string } | null;
       number_members: { user_id: string }[] | null;
       number_events?: { date: string; start_time: string }[] | null;
@@ -152,6 +161,7 @@ export default async function NumberTabPage() {
       ownerName: row.owner?.username ?? null,
       memberCount: members.length,
       nextEvent: upcoming[0] ?? null,
+      performanceDate: row.performance_date ?? null,
     };
   });
 

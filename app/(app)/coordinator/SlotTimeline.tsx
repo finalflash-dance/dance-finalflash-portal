@@ -1,5 +1,6 @@
 "use client";
 
+import { slotFaceStyle } from "@/lib/event-style";
 import {
   GENRE_BY_ID,
   GENRE_COLORS,
@@ -208,14 +209,12 @@ export function SlotTimeline({
                           disabled={disabled}
                           onClick={() => onSelectSlot(reservation, slot)}
                           title={`${range} ${blockLabel(slot)}${slot.published ? " (公開済)" : " (下書き)"}${slot.claims.length ? ` / 申請${slot.claims.length}件` : ""}`}
-                          className={`absolute top-0.5 bottom-0.5 overflow-hidden rounded px-1 text-left text-[10px] leading-[24px] whitespace-nowrap ${
-                            slot.published ? "" : "opacity-60 outline-2 outline-dashed outline-[var(--muted)] -outline-offset-2"
-                          }`}
+                          // 薄いジャンル色の地に、強い色の外周と左の帯 (v1.65)。下書きは外周が点線
+                          className="absolute top-0.5 bottom-0.5 overflow-hidden rounded-[5px] pl-1.5 pr-1 text-left text-[10px] font-semibold leading-[24px] whitespace-nowrap"
                           style={{
                             left,
                             width,
-                            backgroundColor: color.bg,
-                            color: color.fg,
+                            ...slotFaceStyle(color.bg, slot.published),
                           }}
                         >
                           {blockLabel(slot)}

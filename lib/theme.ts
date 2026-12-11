@@ -27,7 +27,7 @@ export const THEME_LABELS: Record<Theme, string> = {
 
 export const THEME_HINTS: Record<Theme, string> = {
   system: "端末の設定(外観モード) に合わせて切り替わります",
-  light: "白い背景。明るい場所で見やすい",
+  light: "明るい背景。明るい場所で見やすい",
   dark: "グレーの背景。暗い場所でまぶしくない",
 };
 
@@ -39,7 +39,7 @@ export const THEME_HINTS: Record<Theme, string> = {
  * app/globals.css の --background と必ず同じ値にすること。
  */
 const THEME_COLORS: Record<ResolvedTheme, string> = {
-  light: "#ffffff",
+  light: "#f2f2f7",
   dark: "#22272e",
 };
 

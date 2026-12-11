@@ -1,5 +1,6 @@
 "use client";
 
+import { slotFaceStyle } from "@/lib/event-style";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import {
@@ -84,6 +85,8 @@ function cellFace(cell: GridCell): {
   bg: string;
   fg: string;
   title: string;
+  /** 公式練のジャンルの強い色。外周と左の帯に使う (v1.65) */
+  edge?: string;
 } {
   switch (cell.kind) {
     case "genre": {
@@ -97,6 +100,7 @@ function cellFace(cell: GridCell): {
         bg: color.bg,
         fg: color.fg,
         title: `公式練 ${genre?.code ?? ""}`,
+        edge: color.bg,
       };
     }
     case "open":
@@ -619,6 +623,11 @@ function renderRow({
           style={{
             backgroundColor: heatBg ?? face.bg,
             color: heatBg ? "var(--foreground)" : face.fg,
+            // 置いた公式練は薄いジャンル色の地に強い色の外周と左の帯 (v1.65)
+            ...(face.edge && !heatBg
+              ? slotFaceStyle(face.edge, cell.slot?.published ?? false)
+              : {}),
+            ...(inDrag ? { boxShadow: "inset 0 0 0 2px var(--tint)" } : {}),
             touchAction: painting ? "none" : undefined,
           }}
         >
