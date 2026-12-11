@@ -12,7 +12,7 @@ import { GENRE_BY_ID, isActiveMember } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { getMyEvents, getMyGenreIds } from "@/lib/events";
 import { isMissingRelation } from "@/lib/schema-errors";
-import { getOpenRound } from "@/lib/scheduling/live";
+import { getMyRound } from "@/lib/scheduling/live";
 import { selectAll } from "@/lib/supabase/select-all";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -328,7 +328,7 @@ export default async function HomePage({
       <CalendarHome
         key={selectedDate}
         // 日程調整の回 (デモ環境で試せる。§6.8.4 / v1.35)。OB には出さない
-        scheduleRound={isActiveMember(profile.role) ? await getOpenRound(today, profile.user_id) : null}
+        scheduleRound={isActiveMember(profile.role) ? await getMyRound(today, profile.user_id) : null}
         rangeStart={rangeStart}
         rangeEnd={rangeEnd}
         initialDate={selectedDate}

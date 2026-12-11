@@ -377,7 +377,7 @@ function Chip({
         onClick={onClick}
         aria-label={`${label} ${genre?.code ?? "公式練"}${people ? ` ○${people.ok}人 △${people.maybe}人 / ${people.total}人` : ""}${cell.slot?.published ? "" : " 下書き"}`}
         className={base}
-        // 薄いジャンル色の地に、強い色の外周と左の帯 (v1.65)。下書きは外周が点線
+        // 薄いジャンル色の地 (v1.68 で線はやめた)。下書きは地をうすく
         style={slotFaceStyle(color.bg, cell.slot?.published ?? false)}
       >
         <span className="truncate">{genre?.code ?? "公式練"}</span>

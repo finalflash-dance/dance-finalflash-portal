@@ -122,11 +122,6 @@ const ADMIN_STEPS: Step[] = [
     title: "ユーザー一覧",
     body: "ユーザーIDで探して、権限の変更・期や1ジャンの修正・仮パスワードの発行ができます。",
   },
-  {
-    target: "admin-pass",
-    title: "合言葉",
-    body: "折衝・3役の合言葉を変えます。代替わりと卒業の時期には必ず変えてください。",
-  },
 ];
 
 const MANAGE_STEPS: Step[] = [

@@ -70,10 +70,16 @@ export interface DayBlock {
 
 /** 1列の最小幅。これより狭くなる部屋数のときだけ横スクロールにする */
 const MIN_COLUMN_WIDTH = 46;
-const TIME_COLUMN_WIDTH = 34;
-const PX_PER_MINUTE = 34 / 60;
+/**
+ * 時刻の列。v1.68 で 34px → 48px。時刻がカードの端ぎりぎりに出ていた (Haru「余裕を持たせよう」)
+ */
+const TIME_COLUMN_WIDTH = 48;
+/** 1時間 44px (v1.68。34px では名前と時刻の2行で70分のコマが切れていた) */
+const PX_PER_MINUTE = 44 / 60;
 /** これより低いブロックは時刻の行を省く (label だけにする) */
-const COMPACT_BLOCK_HEIGHT = 28;
+const COMPACT_BLOCK_HEIGHT = 30;
+/** これより高いブロックは3行目 (申請した人・メモ) を出す */
+const DETAIL_BLOCK_HEIGHT = 64;
 /** これより低いブロックは文字を出さず色だけにする (v1.51.2) */
 const LABEL_MIN_HEIGHT = 16;
 
@@ -207,7 +213,7 @@ export function DayGrid({
                 minute % 60 === 0 ? (
                   <div
                     key={minute}
-                    className="absolute right-1.5 -translate-y-1/2 text-[10px] text-[var(--muted)] tabular-nums"
+                    className="absolute right-2.5 -translate-y-1/2 text-[11px] text-[var(--muted)] tabular-nums"
                     style={{ top: (minute - dayStart) * PX_PER_MINUTE }}
                   >
                     {fromMinutes(minute)}
@@ -364,33 +370,65 @@ function GridBlock({
   // 短いコマで2行を描くと両方とも切れて読めなくなる。
   // 名前のほうが情報量が多いので、入らないときは時刻を落とす
   const compact = height < COMPACT_BLOCK_HEIGHT;
+  const minutes = toMinutes(drawable.endTime) - toMinutes(drawable.startTime);
+  const detail = height >= DETAIL_BLOCK_HEIGHT ? blockDetail(drawable) : null;
 
+  /*
+   * 中身の並べ方 (v1.68。Haru「コマのスカスカを変えよう」)。
+   * 列が広いときは名前を大きく、時刻を1行 (長さ付き) にし、高いコマには申請した人やメモを足す。
+   * 列が細いとき (部屋が多い日) は今までどおり開始と終了を2行に分ける。
+   * 幅はコンテナクエリ (@container) で見る
+   */
   return (
     <button
       type="button"
       onClick={() => onSelect(drawable)}
       title={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
-      aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
-      className="absolute inset-x-[2px] overflow-hidden rounded-[6px] py-0.5 pl-1.5 pr-1 text-left text-[10px] leading-tight"
+      aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}${detail ? ` ${detail}` : ""}`}
+      className="@container absolute inset-x-[2px] flex flex-col justify-start gap-px overflow-hidden rounded-[8px] px-1.5 py-1 text-left text-[10px] leading-tight @min-[104px]:px-2.5 @min-[104px]:py-1.5"
       style={{
-        top: (start - dayStart) * PX_PER_MINUTE,
-        height,
-        // 時間表と同じく、色を混ぜた地に濃い文字 (v1.51.2)。空きはうすく
+        top: (start - dayStart) * PX_PER_MINUTE + 1,
+        height: height - 2,
+        // 時間表と同じく、色を混ぜた地に濃い文字 (v1.51.2)。空きはうすく。線は付けない (v1.68)
         ...eventBlockStyle(drawable.color.bg, drawable.segment?.kind === "free"),
       }}
     >
       {height >= LABEL_MIN_HEIGHT ? (
-        <span className="block truncate font-bold">{drawable.label}</span>
+        <span className="block truncate text-[11px] font-bold @min-[104px]:text-[14px] @min-[104px]:leading-[18px]">
+          {drawable.label}
+        </span>
       ) : null}
-      {/* 列が細いので、開始と終了は2行に分ける */}
       {compact ? null : (
-        <span className="block opacity-80 tabular-nums">
+        <span className="block tabular-nums opacity-80 @min-[104px]:text-[12px]">
           {drawable.startTime}
-          <br />〜{drawable.endTime}
+          {/* 細い列は2行、広い列は1行に長さを添える */}
+          <span className="block @min-[104px]:inline">〜{drawable.endTime}</span>
+          <span className="hidden @min-[104px]:inline"> ({minutesLabel(minutes)})</span>
         </span>
       )}
+      {detail ? (
+        <span className="mt-0.5 hidden truncate text-[12px] @min-[104px]:block">{detail}</span>
+      ) : null}
     </button>
   );
+}
+
+/** 3行目に出すもの。申請した人とメモ、公式練のメモ */
+function blockDetail(drawable: Drawable): string | null {
+  const segment = drawable.segment;
+  if (segment?.kind === "claimed") {
+    const claim = segment.claim;
+    const note = claimVisibleNote(claim);
+    const who = drawable.label === claim.username ? null : claim.username;
+    return [who, note].filter(Boolean).join("・") || null;
+  }
+  if (segment?.kind === "free") return null;
+  return drawable.slot.note?.trim() || null;
+}
+
+/** 90 → 「90分」、120 → 「2時間」 */
+function minutesLabel(minutes: number): string {
+  return minutes % 60 === 0 && minutes >= 120 ? `${minutes / 60}時間` : `${minutes}分`;
 }
 
 function slotColor(slot: DayBlock) {
