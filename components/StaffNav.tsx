@@ -16,6 +16,7 @@ import { rememberNavDirection } from "@/lib/nav-direction";
 const ITEMS = [
   { href: "/coordinator", label: "折衝" },
   { href: "/manage", label: "イベント" },
+  { href: "/history", label: "利用履歴" },
   { href: "/admin", label: "管理者", adminOnly: true },
 ] as const;
 
@@ -23,6 +24,7 @@ const ITEMS = [
 const DEMO_PATHS: Record<string, string> = {
   "/demo/coordinator": "/coordinator",
   "/demo/manage": "/manage",
+  "/demo/history": "/history",
   "/demo/admin": "/admin",
 };
 
