@@ -73,7 +73,6 @@ export function createDemoClient() {
         update: async () => ({ data: null, error: { code: "passkey_disabled" } }),
         delete: async () => ({ data: null, error: { code: "passkey_disabled" } }),
       },
-      signInWithPassword: async () => ({ data: {}, error: null }),
     },
   } as unknown;
 }

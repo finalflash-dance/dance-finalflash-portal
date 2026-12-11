@@ -120,7 +120,7 @@ const ADMIN_STEPS: Step[] = [
   {
     target: "admin-users",
     title: "ユーザー一覧",
-    body: "ユーザーIDで探して、権限の変更・期や1ジャンの修正・仮パスワードの発行ができます。",
+    body: "ユーザーIDで探して、権限の変更・期や1ジャンの修正・パスキーの再登録リンク発行ができます。",
   },
   {
     target: "admin-pass",

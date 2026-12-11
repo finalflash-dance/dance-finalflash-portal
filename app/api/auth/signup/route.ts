@@ -1,6 +1,4 @@
 import { isAuthJsonRequest } from "@/lib/auth/json-request";
-import { z } from "zod";
-
 import { issueSession } from "@/lib/auth/issue-session";
 import { dummyEmail } from "@/lib/auth/email";
 import {
@@ -9,7 +7,6 @@ import {
   reserveUsername,
   verifySignupPassphrase,
 } from "@/lib/auth/register";
-import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { clientIp, hitRateLimit } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,22 +26,6 @@ import { createClient } from "@/lib/supabase/server";
  * (auth.users だけ残ると同じ username で二度と登録できなくなるため)。
  */
 export const runtime = "nodejs";
-
-const schema = z
-  .object({
-    password: z
-      .string()
-      .min(MIN_PASSWORD_LENGTH, `パスワードは${MIN_PASSWORD_LENGTH}文字以上にしてください`),
-    /**
-     * 確認用のもう一度の入力 (v1.19)。
-     * 画面側でも突き合わせるが、**API は直接叩けるのでここでも見る**。
-     */
-    passwordConfirm: z.string().min(1, "確認用のパスワードを入力してください"),
-  })
-  .refine((v) => v.password === v.passwordConfirm, {
-    message: "パスワードが一致しません",
-    path: ["passwordConfirm"],
-  });
 
 export async function POST(request: Request) {
   if (!isAuthJsonRequest(request)) {
@@ -68,9 +49,8 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => null);
   const fields = memberFieldsSchema.safeParse(body);
-  const passwords = schema.safeParse(body);
-  if (!fields.success || !passwords.success) {
-    const issue = (fields.error ?? passwords.error)?.issues[0];
+  if (!fields.success) {
+    const issue = fields.error.issues[0];
     return Response.json({ error: issue?.message ?? "入力内容が正しくありません。" }, { status: 400 });
   }
 
@@ -89,7 +69,6 @@ export async function POST(request: Request) {
   const email = dummyEmail(username);
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email,
-    password: passwords.data.password,
     email_confirm: true,
   });
   if (createError || !created.user) {
@@ -107,5 +86,13 @@ export async function POST(request: Request) {
   }
 
   const sessionReady = await issueSession(admin, await createClient(), email, created.user.id).catch(() => false);
-  return Response.json({ username, sessionReady }, { status: 201 });
+  if (!sessionReady) {
+    const { error } = await admin.auth.admin.deleteUser(created.user.id);
+    return Response.json({
+      error: error
+        ? "登録を完了できませんでした。3役に確認してください。"
+        : "登録を完了できませんでした。もう一度試してください。",
+    }, { status: 503 });
+  }
+  return Response.json({ username }, { status: 201 });
 }

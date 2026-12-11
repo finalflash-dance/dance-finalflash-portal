@@ -220,6 +220,3 @@ export function canWrite(role: Role): boolean {
 export const OFF_ROSTER_ROLES = "(ob,viewer)";
 
 // ---------- 入力バリデーション ----------
-
-/** マイパスワードの最小長 (SPEC §3.2) */
-export const MIN_PASSWORD_LENGTH = 8;

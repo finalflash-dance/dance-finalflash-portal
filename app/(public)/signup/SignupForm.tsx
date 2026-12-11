@@ -1,24 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { PasskeyBrowserNotice } from "@/components/PasskeyAction";
 import { PasskeyEnrollment } from "@/components/PasskeyEnrollment";
 import { ErrorMessage, Field, buttonClass, inputClass } from "@/components/ui";
-import { GENRES, MIN_PASSWORD_LENGTH } from "@/lib/constants";
+import { GENRES } from "@/lib/constants";
 import { buildUsername } from "@/lib/auth/username";
+import { usePasskeyBrowser } from "@/lib/auth/passkey-browser";
 
 /**
  * 新規登録フォーム (SPEC.md §3.2)
  *
- * 期 / 1ジャン / 名前 / 2ジャン・3ジャン / マイパスワード(2回) / サークル生合言葉。
+ * 期 / 1ジャン / 名前 / 2ジャン・3ジャン / サークル生合言葉。
  * username はサーバーで組み立てるが、**登録後に本人では変更できない**ため
  * 入力中にプレビューを出して確認してもらう。
- *
- * **パスワードは2回入力させる** (v1.19)。このサイトはメールを持たないので、
- * 打ち間違えたまま登録すると本人にも気づけず、管理者に再設定を頼むしかない。
  *
  * **2ジャン・3ジャンもここで選べる** (v1.19)。登録直後からマイカレンダーに
  * 出したいのに、設定画面まで行かないと選べなかった。後から変えられる点は
@@ -30,14 +27,12 @@ export function SignupForm({
   /** 期の候補 (現役の期と、その次の期。新しい順。v1.36) */
   generationChoices?: number[];
 }) {
-  const router = useRouter();
+  const browser = usePasskeyBrowser();
   const [generation, setGeneration] = useState("");
   const [mainGenreId, setMainGenreId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [subgenre2Id, setSubgenre2Id] = useState("");
   const [subgenre3Id, setSubgenre3Id] = useState("");
-  const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -48,12 +43,6 @@ export function SignupForm({
     generation && genreCode && displayName.trim()
       ? buildUsername(Number(generation), genreCode, displayName)
       : null;
-
-  /** 両方入力されていて食い違うときだけ知らせる (打っている途中で赤くしない) */
-  const mismatch =
-    password.length > 0 &&
-    passwordConfirm.length > 0 &&
-    password !== passwordConfirm;
 
   /**
    * 1ジャンを変えたとき、同じジャンルを選んでいたサブジャンルを外す。
@@ -75,10 +64,7 @@ export function SignupForm({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (password !== passwordConfirm) {
-      setError("パスワードが一致しません。");
-      return;
-    }
+    if (pending || browser !== "supported") return;
     setPending(true);
     setError(null);
 
@@ -90,8 +76,6 @@ export function SignupForm({
           generation: Number(generation),
           mainGenreId: Number(mainGenreId),
           displayName,
-          password,
-          passwordConfirm,
           passphrase,
           subgenre2Id: subgenre2Id ? Number(subgenre2Id) : null,
           subgenre3Id: subgenre3Id ? Number(subgenre3Id) : null,
@@ -104,14 +88,8 @@ export function SignupForm({
         return;
       }
 
-      setPassword("");
-      setPasswordConfirm("");
       setPassphrase("");
-      if (body.sessionReady) {
-        setRegistered(true);
-      } else {
-        router.replace(`/login?username=${encodeURIComponent(body.username)}`);
-      }
+      setRegistered(true);
     } catch {
       setError("通信に失敗しました。電波状況を確認してください。");
     } finally {
@@ -190,7 +168,7 @@ export function SignupForm({
         <p className="rounded-lg bg-[var(--surface)] px-3 py-2 text-[15px]">
           あなたのユーザーID: <strong>{preview}</strong>
           <span className="mt-1 block text-[13px] text-[var(--muted)]">
-            ログインに使います。同じIDの人がいる場合は名前の表記を変えてください
+            同じIDの人がいる場合は名前の表記を変えてください。
           </span>
         </p>
       ) : null}
@@ -229,38 +207,6 @@ export function SignupForm({
         </select>
       </Field>
 
-      <Field
-        label="マイパスワード"
-        hint={`${MIN_PASSWORD_LENGTH}文字以上。メールを使わないので、忘れたときは管理者に再設定を頼みます。`}
-      >
-        <input
-          className={inputClass}
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={MIN_PASSWORD_LENGTH}
-          autoComplete="new-password"
-          required
-        />
-      </Field>
-
-      <Field label="マイパスワード(確認)">
-        <input
-          className={inputClass}
-          type="password"
-          value={passwordConfirm}
-          onChange={(e) => setPasswordConfirm(e.target.value)}
-          autoComplete="new-password"
-          aria-invalid={mismatch}
-          required
-        />
-        {mismatch ? (
-          <p role="alert" className="mt-1 text-[13px] text-[var(--danger-fg)]">
-            パスワードが一致しません
-          </p>
-        ) : null}
-      </Field>
-
       <Field label="サークル生合言葉">
         <input
           className={inputClass}
@@ -274,11 +220,10 @@ export function SignupForm({
 
       <ErrorMessage>{error}</ErrorMessage>
 
-      {/* 食い違ったまま押せると、サーバーに往復してから断られることになる */}
       <button
         type="submit"
         className={buttonClass}
-        disabled={pending || mismatch}
+        disabled={pending || browser !== "supported"}
       >
         {pending ? "登録中…" : "登録する"}
       </button>
