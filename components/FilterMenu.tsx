@@ -16,11 +16,14 @@ export function FilterMenu({
   summary,
   sections,
   label = "絞り込み",
+  title,
   align = "right",
 }: {
   summary: string;
   sections: FilterSection[];
   label?: string;
+  /** ボタンの頭に太字で出す名前(「期」など)。あるときは線の絵を出さない */
+  title?: string;
   align?: "left" | "right";
 }) {
   const [open, setOpen] = useState(false);
@@ -51,10 +54,14 @@ export function FilterMenu({
         onClick={() => setOpen((v) => !v)}
         className="glass glass-press flex h-10 max-w-[12rem] items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold"
       >
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M4 6h16M7 12h10M10 18h4" />
-        </svg>
-        <span className="truncate">{summary}</span>
+        {title ? (
+          <span aria-hidden>{title}</span>
+        ) : (
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M4 6h16M7 12h10M10 18h4" />
+          </svg>
+        )}
+        <span className={`truncate ${title ? "font-normal text-[var(--muted)]" : ""}`}>{summary}</span>
         <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[var(--muted)]">
           <path d="M8 9l4-4 4 4M8 15l4 4 4-4" />
         </svg>
