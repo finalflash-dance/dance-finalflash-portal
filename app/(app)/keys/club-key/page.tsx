@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 
-import { KeysHistory } from "@/components/KeysHistory";
 import { ClubKeyBoard } from "@/components/ClubKeyBoard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { toBoardMessages } from "@/lib/board-messages";
+import { readBoardMessages } from "@/lib/board-messages";
 import { KEY_HISTORY_LIMIT, toKeyHolderRows } from "@/lib/club-key";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
@@ -26,11 +25,7 @@ export default async function ClubKeyPage() {
       .select("id, user_id, taken_at, profiles(username)")
       .order("taken_at", { ascending: false })
       .limit(KEY_HISTORY_LIMIT),
-    supabase
-      .from("board_messages")
-      .select("id, scope, date, body, user_id, created_at, profiles(username)")
-      .eq("scope", "club_key")
-      .order("created_at", { ascending: true }),
+    readBoardMessages(supabase, "club_key", null),
   ]);
 
   return (
@@ -39,9 +34,8 @@ export default async function ClubKeyPage() {
       <ClubKeyBoard
         initialRows={toKeyHolderRows(keyResult.data)}
         currentUserId={profile.user_id}
-        initialMessages={toBoardMessages(messagesResult.data ?? [])}
+        initialMessages={messagesResult.messages}
       />
-      <KeysHistory kind="club-key" />
     </main>
   );
 }
