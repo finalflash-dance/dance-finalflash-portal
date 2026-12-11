@@ -16,6 +16,9 @@ import { closeSettings } from "@/components/SettingsButton";
  *
  * どこへ戻るかは画面で決まる。タブの画面 (ホーム・ナンバー) では出さない。
  */
+/** 折衝の手順の画面 (?step=) から、折衝の最初の画面へ戻すときに送る (v1.67) */
+export const COORDINATOR_OVERVIEW_EVENT = "coordinator-overview";
+
 /** 運営のまとめ (/staff。v1.67) から開く画面。戻ると運営のまとめへ */
 function isStaffChildPath(path: string): boolean {
   return path === "/manage" || path.startsWith("/admin") || path.startsWith("/coordinator") || path === "/invites";
@@ -139,6 +142,14 @@ export function BackButton() {
     <Link
       href={target.href}
       prefetch
+      onClick={(event) => {
+        // 折衝の手順の画面では、運営のまとめではなく「◯月の練習」へ戻す
+        const bare = pathname.replace(/^\/demo(?=\/)/, "");
+        if (bare === "/coordinator" && new URLSearchParams(window.location.search).has("step")) {
+          event.preventDefault();
+          window.dispatchEvent(new Event(COORDINATOR_OVERVIEW_EVENT));
+        }
+      }}
       className={CLASS_NAME}
       data-header-action="back"
       data-header-label={target.label}
