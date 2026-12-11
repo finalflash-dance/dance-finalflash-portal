@@ -38,6 +38,7 @@ export function LabelCalendar({
   onSelectDate,
   onChangeMonth,
   maxLabels = MAX_LABELS,
+  todayColor,
 }: {
   basePath: string;
   monthAnchor: DateString;
@@ -53,6 +54,8 @@ export function LabelCalendar({
   onChangeMonth?: (diff: -1 | 1) => void;
   /** 1マスに出すラベルの数。ホームで他ジャンルを足したときは3にする (v1.50.4) */
   maxLabels?: number;
+  /** 今日の丸の色。その人の1ジャンの色 (v1.65)。無ければ赤 */
+  todayColor?: { bg: string; fg: string };
 }) {
   // 左右スワイプで月を切り替える。縦の動き (画面のスクロール) が大きいときは拾わない
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -182,12 +185,17 @@ export function LabelCalendar({
                 className={`mx-auto flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[12px] tabular-nums ${
                   isSelected
                     ? isToday
-                      ? "bg-[var(--accent)] font-semibold text-white"
+                      ? todayColor
+                        ? "font-semibold"
+                        : "bg-[var(--accent)] font-semibold text-white"
                       : "bg-[var(--foreground)] font-semibold text-[var(--background)]"
                     : isToday
-                      ? "font-semibold text-[var(--accent)]"
+                      ? todayColor
+                        ? "font-semibold"
+                        : "font-semibold text-[var(--accent)]"
                       : ""
                 }`}
+                style={todayStyle(todayColor, isToday, isSelected)}
               >
                 {parseDate(date).day}
               </span>
@@ -251,4 +259,19 @@ function MonthButton({
       {children}
     </Link>
   );
+}
+
+/**
+ * 今日の丸 (v1.65)。選んでいるときはジャンル色で塗り、選んでいないときは
+ * ジャンル色の輪だけにする (黄色やピンクの文字は白地で読みにくいため)
+ */
+export function todayStyle(
+  color: { bg: string; fg: string } | undefined,
+  isToday: boolean,
+  isSelected: boolean,
+): React.CSSProperties | undefined {
+  if (!color || !isToday) return undefined;
+  return isSelected
+    ? { backgroundColor: color.bg, color: color.fg }
+    : { boxShadow: `inset 0 0 0 2px ${color.bg}` };
 }

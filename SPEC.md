@@ -2288,7 +2288,7 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
 - 元は Figma「UI案 v4(直し・Liquid Glass)」。**白いカード(`--cell`)を薄いグレーの地(`--background`)に並べる**グループ表示を全画面の基本にする(ライトのみ。ダークは今までどおり)。`<meta name="theme-color">`・manifest の地の色も `#f2f2f7` にそろえる。
 - 1つのカードの中の行は区切り線でつなぎ、色はジャンル色・ナンバー色と `--tint` だけにする。
 - **日本語の改行**: 見出し・ボタン・短い説明の日本語は `components/Phrase.tsx`(BudouX で文節の間に `<wbr>` を入れ、`word-break: keep-all`)で包む。Chrome・Edge・Android には CSS の `word-break: auto-phrase` も当てる。iPhone のブラウザは Chrome も含めて WebKit で、auto-phrase が効かないため BudouX を使う。長い英数字ははみ出さないよう `overflow-wrap: anywhere`。
-- **割り振りのコマ**: 地はジャンル色を背景に 20% 混ぜた色、文字は `--foreground`、外周 1.5px と左 4px をジャンルの強い色で描く(`lib/slot-face.ts`)。下書きは外周を点線にする。
+- **割り振りのコマ**: 地はジャンル色を混ぜた色(`eventTint`)、文字はジャンル色を濃くした色(`eventInk`)、外周 1.5px と左 4px をジャンルの強い色で描く(`slotFaceStyle`、`lib/event-style.ts`)。下書きは外周を点線にする。ホームの時間・部屋の表の予定も同じ考え方で、外周 1px と左 3px を付ける(うすい予定には付けない)。v1.50.1 の「左端の線は付けない」はこれで置き換える。
 - **中央に浮かぶ窓**(割り振りのコマの窓など): 画面の中央に、少し縮んだ所からふくらんで出る(`dialog-pop`)。地は `--background` を 94% にして、下はほとんど透けない。
 - ホームの今日の日付の丸は、その人の1ジャンのジャンル色(文字はジャンル色の決まった文字色)。
 - ログイン・新規登録の上には起動画面と同じロゴ(`assets/splash-logo.webp`)を黒い丸の中に置き、後ろから色の光が差す輪を付ける。

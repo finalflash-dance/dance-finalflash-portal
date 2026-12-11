@@ -146,7 +146,7 @@ export function DayGrid({
 
   if (flatRooms.length === 0) {
     return (
-      <p className="rounded-xl bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
+      <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
         {formatDateLabel(date)} の練習予定はありません
       </p>
     );
@@ -165,7 +165,7 @@ export function DayGrid({
        * 見た目は時間表 (DayTimeline) とそろえる (v1.51.2)。枠線で囲んだ表をやめ、
        * 部屋の名前は線で区切らずに並べ、時刻は目盛の線の左に小さく置く
        */}
-      <div className="h-scroll overflow-x-auto overflow-y-hidden rounded-xl bg-[var(--cell)]">
+      <div className="h-scroll overflow-x-auto overflow-y-hidden rounded-2xl bg-[var(--cell)]">
         <div
           className="pb-3"
           style={{ width: `max(100%, ${TIME_COLUMN_WIDTH + flatRooms.length * MIN_COLUMN_WIDTH}px)` }}
@@ -371,7 +371,7 @@ function GridBlock({
       onClick={() => onSelect(drawable)}
       title={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
       aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
-      className="absolute inset-x-[2px] overflow-hidden rounded-[6px] px-1 py-0.5 text-left text-[10px] leading-tight"
+      className="absolute inset-x-[2px] overflow-hidden rounded-[6px] py-0.5 pl-1.5 pr-1 text-left text-[10px] leading-tight"
       style={{
         top: (start - dayStart) * PX_PER_MINUTE,
         height,
