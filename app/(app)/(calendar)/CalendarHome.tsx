@@ -14,6 +14,7 @@ import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { saveHomeSnapshot } from "@/lib/home-cache";
+import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { Sheet } from "@/components/Sheet";
 import {
   GroupHeader,
@@ -185,6 +186,21 @@ export function CalendarHome({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale, events, blocksByDate, upcomingDeadlines, keysSummary, staffHref]);
   const [selectedDate, setSelectedDate] = useState(initialDate);
+  // 戻るで着いたとき、Next はアドレスを書き換える前の描画を出すことがある
+  // (設定から戻ると 10/1 などになっていた。v1.69)。描いたあとでアドレスの日付に合わせ直す
+  useEffect(() => {
+    if (stale) return;
+    const wanted = homeDateFromSearch(window.location.search, today);
+    if (wanted === initialDate) return;
+    if (isInRange(wanted, rangeStart, rangeEnd)) {
+      setSelectedDate(wanted);
+    } else {
+      const path = window.location.pathname;
+      router.replace(wanted === today ? path : `${path}?date=${encodeURIComponent(wanted)}`);
+    }
+    // 着いたときに1回だけ合わせる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** 日を変えた向き。中身を滑らせて入れ替えるのに使う */
   const [direction, setDirection] = useState<"left" | "right" | null>(null);
   const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
@@ -1185,7 +1201,8 @@ function WeekStrip({
   // 選んだ日の週へ合わせる。最初は一瞬で、その後 (月表示から選んだときなど) はなめらかに
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    // 幅がまだ無いとき (画面の切り替えの途中など) は合わせられない。幅が付いたら下の監視で合わせる
+    if (!el || el.clientWidth === 0) return;
     if (fromSwipe.current) {
       fromSwipe.current = false;
       return;
@@ -1195,6 +1212,27 @@ function WeekStrip({
     el.scrollTo({ left, behavior: firstScroll.current ? "instant" : "smooth" });
     firstScroll.current = false;
   }, [selectedWeek]);
+
+  // 帯の幅が変わったら (画面の回転・幅0からの表示など)、選んでいる週に合わせ直す (v1.69)。
+  // 幅0のまま描かれると最初の週 (読み込んだ範囲の頭) のまま残っていた
+  const selectedWeekRef = useRef(selectedWeek);
+  useEffect(() => {
+    selectedWeekRef.current = selectedWeek;
+  }, [selectedWeek]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (width === 0) return;
+      el.scrollTo({ left: selectedWeekRef.current * width, behavior: "instant" });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   /**
    * 指 (またはトラックパッド) で動かしたときだけ、週の変化を「日を選び直した」と読む。
@@ -1210,6 +1248,7 @@ function WeekStrip({
     function settle() {
       if (!touched.current) return;
       touched.current = false;
+      if (el!.clientWidth === 0) return;
       const index = Math.round(el!.scrollLeft / el!.clientWidth);
       if (index === selectedWeek || !weeks[index]) return;
       fromSwipe.current = true;
@@ -1223,21 +1262,15 @@ function WeekStrip({
     function onTouch() {
       touched.current = true;
     }
-    // 幅が変わったら (画面の回転など)、選んでいる週に合わせ直す
-    function onResize() {
-      el!.scrollTo({ left: selectedWeek * el!.clientWidth, behavior: "instant" });
-    }
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("pointerdown", onTouch, { passive: true });
     el.addEventListener("touchstart", onTouch, { passive: true });
     el.addEventListener("wheel", onTouch, { passive: true });
-    window.addEventListener("resize", onResize);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("pointerdown", onTouch);
       el.removeEventListener("touchstart", onTouch);
       el.removeEventListener("wheel", onTouch);
-      window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
     };
   }, [weeks, selectedWeek, selectedDate, onSelect]);
@@ -1359,7 +1392,12 @@ function FilterButton({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // 「自分の予定」と「ほかのナンバーの練習」は畳める (v1.69。Haru「自分の予定は折りたためるようにして」)。
+  // 自分の予定は切り替えられない行なので、最初は畳んでおく。開け閉めは端末に残す
+  const [mineOpen, setMineOpen] = useStoredOpen(FILTER_MINE_OPEN_KEY);
+  const [numbersOpen, setNumbersOpen] = useStoredOpen(FILTER_NUMBERS_OPEN_KEY);
   const pickedNumbers = (filter.numbers ?? []).filter((id) => otherNumbers.some((n) => n.id === id));
+  const mineCount = myGenres.length + myNumbers.length;
   const added =
     filter.genres.length + (filter.free ? 1 : 0) + (filter.claims ? 1 : 0) + pickedNumbers.length;
 
@@ -1435,12 +1473,16 @@ function FilterButton({
         >
           <div className="space-y-5">
             <ul className={groupClass}>
-              <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
-                <span className="text-[17px]">自分の予定</span>
-                <span className="text-[15px] text-[var(--muted)]">常に表示</span>
+              <li>
+                <DisclosureRow
+                  open={mineOpen}
+                  onToggle={() => setMineOpen(!mineOpen)}
+                  title="自分の予定"
+                  detail={mineOpen || mineCount === 0 ? "常に表示" : `${mineCount}件 常に表示`}
+                />
               </li>
               {/* 自分のジャンル (v1.51.2)。ほかのジャンルと同じ形で並べ、切り替えられないことはスイッチで示す */}
-              {myGenres.map((code) => (
+              {mineOpen ? myGenres.map((code) => (
                 <li key={code} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                   <span className="flex items-center gap-2 text-[17px]">
                     <span
@@ -1452,9 +1494,9 @@ function FilterButton({
                   </span>
                   <Switch label={`${code}は自分のジャンルなので常に表示`} checked disabled onChange={() => {}} />
                 </li>
-              ))}
+              )) : null}
               {/* 自分が出ているナンバー (v1.68)。ジャンルと同じく常に出る */}
-              {myNumbers.map((number) => (
+              {mineOpen ? myNumbers.map((number) => (
                 <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                   <span className="flex min-w-0 items-center gap-2 text-[17px]">
                     <span
@@ -1471,7 +1513,7 @@ function FilterButton({
                     onChange={() => {}}
                   />
                 </li>
-              ))}
+              )) : null}
               <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                 <span className="flex items-center gap-2 text-[17px]">
                   <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#34c759]" />
@@ -1520,12 +1562,22 @@ function FilterButton({
                 ))}
               </ul>
             </div>
-            {/* 3役だけ (v1.68)。参加していないナンバーの練習を選んで足す */}
+            {/*
+              3役だけ (v1.68)。参加していないナンバーの練習を選んで足す。
+              一般の部員には出さない (サーバーが3役にだけ otherNumbers を渡す)。畳める (v1.69)
+            */}
             {otherNumbers.length > 0 ? (
               <div>
-                <GroupHeader>ほかのナンバーの練習</GroupHeader>
                 <ul className={groupClass}>
-                  {otherNumbers.map((number) => (
+                  <li>
+                    <DisclosureRow
+                      open={numbersOpen}
+                      onToggle={() => setNumbersOpen(!numbersOpen)}
+                      title="ほかのナンバーの練習"
+                      detail={`${pickedNumbers.length}/${otherNumbers.length} 表示`}
+                    />
+                  </li>
+                  {numbersOpen ? otherNumbers.map((number) => (
                     <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                       <span className="flex min-w-0 items-center gap-2 text-[17px]">
                         <span
@@ -1541,7 +1593,7 @@ function FilterButton({
                         onChange={(on) => toggleNumber(number.id, on)}
                       />
                     </li>
-                  ))}
+                  )) : null}
                 </ul>
               </div>
             ) : null}
@@ -1549,6 +1601,69 @@ function FilterButton({
         </Sheet>
       ) : null}
     </>
+  );
+}
+
+const FILTER_MINE_OPEN_KEY = "calendar-filter-mine-open";
+const FILTER_NUMBERS_OPEN_KEY = "calendar-filter-numbers-open";
+
+/** 開け閉めを端末に残す。最初は畳む (サーバーの描画とそろえるため、記憶は描いたあとで読む) */
+function useStoredOpen(key: string): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(key) === "1") setOpen(true);
+    } catch {}
+  }, [key]);
+  function change(next: boolean) {
+    setOpen(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "0");
+    } catch {}
+  }
+  return [open, change];
+}
+
+/** まとまりの頭の行。押すと中の行を開け閉めする (v1.69) */
+function DisclosureRow({
+  open,
+  onToggle,
+  title,
+  detail,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 text-left"
+    >
+      <span className="text-[17px]">{title}</span>
+      <span className="flex shrink-0 items-center gap-2 text-[15px] text-[var(--muted)]">
+        {detail}
+        <svg
+          viewBox="0 0 12 8"
+          width="12"
+          height="8"
+          aria-hidden
+          className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        >
+          <path
+            d="M1 1.5l5 5 5-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </button>
   );
 }
 
