@@ -14,6 +14,7 @@ import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { saveHomeSnapshot } from "@/lib/home-cache";
+import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { Sheet } from "@/components/Sheet";
 import {
   GroupHeader,
@@ -185,6 +186,21 @@ export function CalendarHome({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale, events, blocksByDate, upcomingDeadlines, keysSummary, staffHref]);
   const [selectedDate, setSelectedDate] = useState(initialDate);
+  // 戻るで着いたとき、Next はアドレスを書き換える前の描画を出すことがある
+  // (設定から戻ると 10/1 などになっていた。v1.69)。描いたあとでアドレスの日付に合わせ直す
+  useEffect(() => {
+    if (stale) return;
+    const wanted = homeDateFromSearch(window.location.search, today);
+    if (wanted === initialDate) return;
+    if (isInRange(wanted, rangeStart, rangeEnd)) {
+      setSelectedDate(wanted);
+    } else {
+      const path = window.location.pathname;
+      router.replace(wanted === today ? path : `${path}?date=${encodeURIComponent(wanted)}`);
+    }
+    // 着いたときに1回だけ合わせる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** 日を変えた向き。中身を滑らせて入れ替えるのに使う */
   const [direction, setDirection] = useState<"left" | "right" | null>(null);
   const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
@@ -1185,7 +1201,8 @@ function WeekStrip({
   // 選んだ日の週へ合わせる。最初は一瞬で、その後 (月表示から選んだときなど) はなめらかに
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    // 幅がまだ無いとき (画面の切り替えの途中など) は合わせられない。幅が付いたら下の監視で合わせる
+    if (!el || el.clientWidth === 0) return;
     if (fromSwipe.current) {
       fromSwipe.current = false;
       return;
@@ -1195,6 +1212,27 @@ function WeekStrip({
     el.scrollTo({ left, behavior: firstScroll.current ? "instant" : "smooth" });
     firstScroll.current = false;
   }, [selectedWeek]);
+
+  // 帯の幅が変わったら (画面の回転・幅0からの表示など)、選んでいる週に合わせ直す (v1.69)。
+  // 幅0のまま描かれると最初の週 (読み込んだ範囲の頭) のまま残っていた
+  const selectedWeekRef = useRef(selectedWeek);
+  useEffect(() => {
+    selectedWeekRef.current = selectedWeek;
+  }, [selectedWeek]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (width === 0) return;
+      el.scrollTo({ left: selectedWeekRef.current * width, behavior: "instant" });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   /**
    * 指 (またはトラックパッド) で動かしたときだけ、週の変化を「日を選び直した」と読む。
@@ -1210,6 +1248,7 @@ function WeekStrip({
     function settle() {
       if (!touched.current) return;
       touched.current = false;
+      if (el!.clientWidth === 0) return;
       const index = Math.round(el!.scrollLeft / el!.clientWidth);
       if (index === selectedWeek || !weeks[index]) return;
       fromSwipe.current = true;
@@ -1223,21 +1262,15 @@ function WeekStrip({
     function onTouch() {
       touched.current = true;
     }
-    // 幅が変わったら (画面の回転など)、選んでいる週に合わせ直す
-    function onResize() {
-      el!.scrollTo({ left: selectedWeek * el!.clientWidth, behavior: "instant" });
-    }
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("pointerdown", onTouch, { passive: true });
     el.addEventListener("touchstart", onTouch, { passive: true });
     el.addEventListener("wheel", onTouch, { passive: true });
-    window.addEventListener("resize", onResize);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("pointerdown", onTouch);
       el.removeEventListener("touchstart", onTouch);
       el.removeEventListener("wheel", onTouch);
-      window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
     };
   }, [weeks, selectedWeek, selectedDate, onSelect]);

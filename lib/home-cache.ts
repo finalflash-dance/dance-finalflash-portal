@@ -3,6 +3,7 @@
 import type { ComponentProps } from "react";
 
 import type { CalendarHome } from "@/app/(app)/(calendar)/CalendarHome";
+import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { todayInTokyo } from "@/lib/time";
 
 /**
@@ -23,13 +24,16 @@ export function saveHomeSnapshot(props: HomeSnapshot): void {
   }
 }
 
-export function readHomeSnapshot(): HomeSnapshot | null {
+/** search はいまのアドレスの `?…`。開こうとしている日を出す (範囲の外なら使わない。v1.69) */
+export function readHomeSnapshot(search = ""): HomeSnapshot | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const snapshot = JSON.parse(raw) as HomeSnapshot;
     if (snapshot.today !== todayInTokyo()) return null;
-    return { ...snapshot, initialDate: snapshot.today };
+    const date = homeDateFromSearch(search, snapshot.today);
+    if (!isInRange(date, snapshot.rangeStart, snapshot.rangeEnd)) return null;
+    return { ...snapshot, initialDate: date };
   } catch {
     return null;
   }
