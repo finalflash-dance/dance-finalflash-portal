@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import type { DayBlock } from "@/components/DayGrid";
 import {
   ErrorMessage,
@@ -415,6 +416,8 @@ export function ClaimSheet({
             <p className="mt-1 text-[15px] text-[var(--muted)]">
               {room?.name} / {formatDateLabel(date)}
             </p>
+            {/* 職員に見せる施設の予約表 (v1.70。§6.11) */}
+            {room ? <ReservationSheetButton date={date} sections={[room.section]} /> : null}
 
             <div className="mt-4">
               <Segmented
