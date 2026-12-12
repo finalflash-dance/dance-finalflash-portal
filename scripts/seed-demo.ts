@@ -10,9 +10,10 @@
  * 1. supabase/migrations を番号順に流す (流したものは seed_meta.applied_migrations に記録)
  * 2. 前回の見本 (予定・申請・出欠・ナンバーなど) と見本の部員を消す
  * 3. 部員・予約枠とコマ・申請・出欠・ナンバー・スタ練・イベント・締切・告知などを入れる
- * 4. 合言葉3種と管理者のログインを乱数で作り、demo-credentials.local.md に書く (git に入れない)
+ * 4. 管理者とレビュー用の一般部員のログインを乱数で作り、招待URLと一緒に、
+ *    demo-credentials.local.md に書く (git に入れない)
  *
- * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (Google でログインして
+ * DEMO_ADMIN_EMAIL を入れておくと、そのメールで登録済みの人 (新規登録して
  * 登録を終えた人) を 3役(管理者) にする。
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -62,7 +63,8 @@ const NAMES = [
 ];
 
 const REASONS = ["授業", "バイト", "体調不良", "就活", "用事", null, null];
-const CLAIM_PURPOSES = ["個人練", "ナンバー練", "振り入れ", "動画撮影", null];
+// 空き申請のメモ (v1.57 から用途はジャンル練かナンバー練だけ。メモは任意)
+const CLAIM_PURPOSES = ["振り入れ", "動画撮影", "通し", "基礎練", null];
 
 // ---------- 準備 ----------
 
@@ -169,7 +171,7 @@ async function main() {
     await migrate(sql);
     const credentials = await seed(sql);
     writeFileSync(CREDENTIALS_FILE, credentials);
-    console.log(`\n終わりました。ログインと合言葉は ${CREDENTIALS_FILE} にあります (git には入りません)。`);
+    console.log(`\n終わりました。ログインと招待URLは ${CREDENTIALS_FILE} にあります (git には入りません)。`);
   } finally {
     await sql.end();
   }
@@ -260,9 +262,13 @@ async function seed(sql: postgres.Sql): Promise<string> {
     return member;
   };
 
-  // 管理者のログイン (ユーザーIDとパスワード)。合言葉と一緒にファイルへ書く
+  // 管理者のログイン (ユーザーIDとパスワード)。招待URLと一緒にファイルへ書く
   const adminLogin = addMember(22, "admin", "BREAK", "かんり");
   const adminPassword = secret(12);
+  // レビュー用の一般部員 (サークル生)。パスキーを使えない外部のレビュー (AI に操作させる) 用に、
+  // 管理者と同じくパスワードでログインできるようにする。見本の DB にだけ作る (v1.68)
+  const reviewerLogin = addMember(25, "member", "HIPHOP", "レビュー");
+  const reviewerPassword = secret(12);
   for (const [generation, count] of ACTIVE_GENERATIONS) {
     for (let i = 0; i < count; i++) addMember(generation, "member");
   }
@@ -276,14 +282,19 @@ async function seed(sql: postgres.Sql): Promise<string> {
   const admins = members.filter((m) => m.role === "admin");
 
   const adminHash = bcrypt.hashSync(adminPassword, 10);
+  const reviewerHash = bcrypt.hashSync(reviewerPassword, 10);
+  const passwordLogins = new Map<string, string>([
+    [adminLogin.id, adminHash],
+    [reviewerLogin.id, reviewerHash],
+  ]);
   await sql`insert into auth.users ${sql(
     members.map((m) => ({
       instance_id: "00000000-0000-0000-0000-000000000000",
       id: m.id,
       aud: "authenticated",
       role: "authenticated",
-      email: m === adminLogin ? dummyEmail(m.username) : `seed_${m.id.slice(0, 8)}@noemail.example.com`,
-      encrypted_password: m === adminLogin ? adminHash : "",
+      email: passwordLogins.has(m.id) ? dummyEmail(m.username) : `seed_${m.id.slice(0, 8)}@noemail.example.com`,
+      encrypted_password: passwordLogins.get(m.id) ?? "",
       email_confirmed_at: new Date(),
       raw_app_meta_data: sql.json({ provider: "email", providers: ["email"], seed: "true" }),
       raw_user_meta_data: sql.json({}),
@@ -295,17 +306,17 @@ async function seed(sql: postgres.Sql): Promise<string> {
       recovery_token: "",
     })),
   )}`;
-  await sql`insert into auth.identities ${sql([
-    {
+  await sql`insert into auth.identities ${sql(
+    [adminLogin, reviewerLogin].map((m) => ({
       id: randomUUID(),
-      user_id: adminLogin.id,
-      provider_id: adminLogin.id,
-      identity_data: sql.json({ sub: adminLogin.id, email: dummyEmail(adminLogin.username), email_verified: true }),
+      user_id: m.id,
+      provider_id: m.id,
+      identity_data: sql.json({ sub: m.id, email: dummyEmail(m.username), email_verified: true }),
       provider: "email",
       created_at: new Date(),
       updated_at: new Date(),
-    },
-  ])}`;
+    })),
+  )}`;
   await sql`insert into public.profiles ${sql(
     members.map((m) => ({
       user_id: m.id,
@@ -434,10 +445,18 @@ async function seed(sql: postgres.Sql): Promise<string> {
         start_time: clock(start),
         end_time: clock(rand() < 0.5 ? end : half),
         purpose: pick(rand, CLAIM_PURPOSES),
-      };
+      } as Record<string, unknown> & { user_id: string; start_time: string; end_time: string };
     })
     .filter((c) => c.start_time < c.end_time);
-  await insertChunks(sql, "claims", claimRows);
+  // 用途 (0034): いったん全部を申請者のジャンル練にし、ナンバーを作ったあとで一部をナンバー練に変える
+  const memberById = new Map(active.map((m) => [m.id, m]));
+  for (const c of claimRows) {
+    const m = memberById.get(c.user_id)!;
+    const genres = [m.mainGenreId, ...m.subgenres];
+    c.usage_type = "genre";
+    c.genre_id = pick(rand, genres);
+    c.number_id = null;
+  }
 
   // ---- 公式練の出欠 (理由つき) ----
   const attendanceRows: Record<string, unknown>[] = [];
@@ -479,6 +498,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     { name: "1年生ナンバー", size: 20, ob: false },
   ];
   const places = ["スタジオ ノア 渋谷", "スタジオ アクト 町田", "練習室2(フレスコ)", "南大沢市民センター", "スタジオ ペンタ 八王子"];
+  const numbersOf = new Map<string, string[]>();
   for (const def of numberDefs) {
     const pool = (def.ob ? members : active).filter((m) => def.name !== "1年生ナンバー" || m.generation === 25);
     const chosen = [...pool].sort(() => rand() - 0.5).slice(0, def.size);
@@ -487,6 +507,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     await sql`insert into public.numbers (id, name, owner_id) values (${numberId}, ${def.name}, ${owner.id})`;
     // 主催は numbers のトリガが自動でメンバーに入れる
     await sql`insert into public.number_members ${sql(chosen.map((m) => ({ number_id: numberId, user_id: m.id })))} on conflict do nothing`;
+    for (const m of chosen) numbersOf.set(m.id, [...(numbersOf.get(m.id) ?? []), numberId]);
     const events = Array.from({ length: 4 + Math.floor(rand() * 4) }, () => {
       const date = addDays(today, Math.floor(rand() * 60) - 14);
       const start = 18 * 60 + Math.floor(rand() * 4) * 30;
@@ -501,6 +522,17 @@ async function seed(sql: postgres.Sql): Promise<string> {
     });
     await sql`insert into public.number_events ${sql(events)}`;
   }
+
+  // ---- 空き申請を入れる (3割ほどは参加しているナンバーの練習にする) ----
+  for (const c of claimRows) {
+    const mine = numbersOf.get(c.user_id) ?? [];
+    if (mine.length > 0 && rand() < 0.3) {
+      c.usage_type = "number";
+      c.genre_id = null;
+      c.number_id = pick(rand, mine);
+    }
+  }
+  await insertChunks(sql, "claims", claimRows);
 
   // ---- スタ練 (2ジャンのショーケース練を含む) ----
   const practiceRows: Record<string, unknown>[] = [];
@@ -571,11 +603,17 @@ async function seed(sql: postgres.Sql): Promise<string> {
   }
   await sql`insert into public.club_key_holders (user_id) values (${pick(rand, active).id})`;
 
-  // ---- 合言葉 ----
-  const passphrases = { signup_pass: secret(), coordinator_pass: secret(), admin_pass: secret() };
-  for (const [key, value] of Object.entries(passphrases)) {
-    await sql`insert into public.app_settings (key, value_hash) values (${key}, ${bcrypt.hashSync(value, 10)})
-      on conflict (key) do update set value_hash = excluded.value_hash, updated_at = now()`;
+  // 合言葉はやめた (v1.67 でサークル生、v1.68 で折衝・3役)。役割は3役が管理画面で付ける
+
+  // ---- 招待URL (v1.67。migration 0039 を流した DB だけ) ----
+  let invitePath = "(migration 0039 が未適用のため作っていません)";
+  const [{ ready }] = await sql`select to_regclass('public.signup_invites') is not null as ready`;
+  if (ready) {
+    const token = randomBytes(16).toString("base64url");
+    await sql`update public.signup_invites set stopped_at = now() where stopped_at is null`;
+    await sql`insert into public.signup_invites (token, created_by, valid_days, expires_at)
+      values (${token}, ${adminLogin.id}, 14, now() + interval '14 days')`;
+    invitePath = `/join/${token}`;
   }
 
   // ---- Google で登録済みの人を 3役 に (任意) ----
@@ -587,14 +625,14 @@ async function seed(sql: postgres.Sql): Promise<string> {
       returning username`;
     promoted = rows.length
       ? `\n${promoteEmail} の人 (${rows[0].username}) を 3役(管理者) にしました。`
-      : `\n${promoteEmail} の人はまだ登録していません。Google でログインして登録を終えてから、もう一度流すか、設定の「権限」で管理者の合言葉を入れてください。`;
+      : `\n${promoteEmail} の人はまだ登録していません。対象アカウントを登録してから、もう一度流すか、npm run set-role で 3役にしてください。`;
   }
 
   console.log(
     `部員 ${members.length}人・予約枠 ${reservationRows.length}・コマ ${slotRows.length}・申請 ${claimRows.length}・出欠 ${attendanceRows.length}`,
   );
 
-  return `# デモ用のログインと合言葉
+  return `# デモ用のログインと招待URL
 
 npm run seed:demo を流すたびに作り直します。**git に入れないこと。** (${new Date().toISOString()})
 
@@ -603,11 +641,15 @@ npm run seed:demo を流すたびに作り直します。**git に入れない�
 - ユーザーID: ${adminLogin.username}
 - パスワード: ${adminPassword}
 
-## 合言葉
+## レビュー用の一般部員 (サークル生。ユーザーIDとパスワード)
 
-- サークル生 (新規登録・Google で登録するとき): ${passphrases.signup_pass}
-- 折衝: ${passphrases.coordinator_pass}
-- 管理者 (3役): ${passphrases.admin_pass}
+- ユーザーID: ${reviewerLogin.username}
+- パスワード: ${reviewerPassword}
+- ログインの画面で「パスワードでログイン」を押して入る。役割はサークル生で、運営の画面は出ない
+
+## 新規登録の招待URL (2週間)
+
+- ${invitePath} (サイトのアドレスの後ろに付けて開く)
 ${promoted}
 `;
 }

@@ -111,7 +111,7 @@ export function DayTimeline({
 
   if (events.length === 0) {
     if (allDayRows) {
-      return <div className="rounded-xl bg-[var(--cell)]">{allDayRows}</div>;
+      return <div className="rounded-2xl bg-[var(--cell)]">{allDayRows}</div>;
     }
     return (
       <p className="rounded-xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
@@ -178,7 +178,7 @@ export function DayTimeline({
   }
 
   return (
-    <div className="rounded-xl bg-[var(--cell)]">
+    <div className="rounded-2xl bg-[var(--cell)]">
       {allDayRows}
       {/* 上下に余白を置く (端の時刻の文字が枠で切れないように) */}
       <div className="py-3">
@@ -237,7 +237,7 @@ export function DayTimeline({
                 aria-label={`${range} ${item.title}${item.subtitle ? `・${item.subtitle}` : ""}`}
                 // ボタンは中身を縦の中央に寄せるので、上詰めを明示する。
                 // 長いブロックだと見出しが開始時刻から離れた位置に出てしまう
-                // 予定のブロック (v1.50.1): 色を混ぜた地・濃い文字。左端の線は付けない
+                // 予定のブロック (v1.68): 色を混ぜた地と濃い文字。線は付けない
                 className={`absolute flex flex-col justify-start overflow-hidden rounded-[8px] text-left ${size} ${blockHeight >= ROOMY_BLOCK_HEIGHT ? "gap-0.5" : ""}`}
                 style={{
                   top,

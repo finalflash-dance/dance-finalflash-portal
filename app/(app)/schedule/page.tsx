@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { getCurrentProfile } from "@/lib/auth/session";
 import { isActiveMember } from "@/lib/constants";
-import { getOpenRound, loadMonthInput } from "@/lib/scheduling/live";
+import { getMyRound, loadMonthInput } from "@/lib/scheduling/live";
 import { todayInTokyo } from "@/lib/time";
 
 import { ScheduleAnswerClient } from "./ScheduleClient";
@@ -21,12 +21,12 @@ export default async function SchedulePage() {
   if (!profile) redirect("/login");
   if (!isActiveMember(profile.role)) notFound();
 
-  // 受付中の回 (v1.44)。無ければ答えるものが無い
-  const round = await getOpenRound(todayInTokyo(), profile.user_id);
+  // 受付中の回 (v1.44)。無ければ今月以降の締め切った回で、自分の回答を見るだけ (v1.68)
+  const round = await getMyRound(todayInTokyo(), profile.user_id);
   if (!round) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10 text-center text-[15px] text-[var(--muted)]">
-        受付中の日程調整はありません
+        日程調整はありません
       </main>
     );
   }

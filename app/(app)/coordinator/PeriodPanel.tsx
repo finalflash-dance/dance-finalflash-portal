@@ -6,6 +6,7 @@ import {
   validatePeriods,
   type SlotPeriod,
 } from "@/lib/slot-grid";
+import { CloseGlyph } from "@/components/Glyphs";
 import { finalizeTimeInput, normalizeTimeInput, parseDate } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
@@ -104,9 +105,9 @@ export function PeriodPanel({
               disabled={disabled}
               aria-label={`${index + 1}コマ目を削除`}
               onClick={() => onChange(renumber(base.filter((_, i) => i !== index)))}
-              className="rounded px-2 py-1 text-xs text-[var(--muted)] disabled:opacity-50"
+              className="grid h-8 w-8 place-items-center rounded-full text-[var(--muted)] disabled:opacity-50"
             >
-              ✕
+              <CloseGlyph size={14} />
             </button>
           </div>
         ))}

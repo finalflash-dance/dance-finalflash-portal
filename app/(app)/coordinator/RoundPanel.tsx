@@ -109,8 +109,8 @@ export function RoundStep({
   async function start() {
     if (
       !(await confirmAction({
-        message: `${monthLabel}の日程調整を始めます。締切は ${formatDateLabel(deadline as DateString)} です。現役全員にお知らせと通知が届きます。`,
-        confirmLabel: "始める",
+        message: `${monthLabel}の希望募集をみんなに公開します。締切は ${formatDateLabel(deadline as DateString)} です。現役全員にお知らせと通知が届きます。`,
+        confirmLabel: "公開する",
       }))
     ) {
       return;
@@ -128,7 +128,7 @@ export function RoundStep({
       setError(body?.error ?? "始められませんでした。");
       return;
     }
-    showToast(`${monthLabel}の日程調整を始めました`);
+    showToast(`${monthLabel}の希望募集を公開しました`);
     await plan.reload();
   }
 
@@ -212,6 +212,7 @@ export function RoundStep({
               style={{ width: `${round.memberCount ? (round.answeredCount / round.memberCount) * 100 : 0}%` }}
             />
           </div>
+          {input ? <GenreAnswerBreakdown input={input} /> : null}
           {demo ? null : (
             <div className="flex flex-wrap gap-2">
               {accepting ? (
@@ -242,7 +243,7 @@ export function RoundStep({
         </section>
       ) : (
         <section className="space-y-4 rounded-2xl bg-[var(--cell)] p-5">
-          <h2 className="text-[17px] font-semibold">{monthLabel}の日程調整を始める</h2>
+          <h2 className="text-[17px] font-semibold">{monthLabel}の希望募集</h2>
           <label className="block max-w-xs">
             <span className="mb-1 block text-[13px] text-[var(--muted)]">締切</span>
             <input
@@ -261,7 +262,7 @@ export function RoundStep({
             disabled={busy || !deadline}
             className="h-12 rounded-xl bg-[var(--tint-solid)] px-6 text-[16px] font-semibold text-white disabled:opacity-40"
           >
-            {busy ? "始めています…" : "始める"}
+            {busy ? "公開しています…" : "希望募集をみんなに公開する"}
           </button>
         </section>
       )}
@@ -271,9 +272,50 @@ export function RoundStep({
         onClick={onNext}
         className="h-11 rounded-xl bg-[var(--fill)] px-5 text-[15px] font-semibold text-[var(--tint)]"
       >
-        {round ? "割り振りへ" : "日程調整なしで割り振る"}
+        {round ? "④ 自動割り振りへ" : "希望募集なしで割り振る"}
       </button>
     </div>
+  );
+}
+
+/**
+ * ③ 希望集計: 1ジャンごとの回答の数 (v1.53)。
+ * 答えていない人が多いジャンルは、割り振りで人数が少なく見積もられる
+ */
+function GenreAnswerBreakdown({ input }: { input: PlanInput }) {
+  const rows = input.genres
+    .map((genre) => {
+      const members = input.members.filter((m) => m.genres[0] === genre.id);
+      const answered = members.filter((m) => Object.keys(input.answers[m.id] ?? {}).length > 0).length;
+      return { code: genre.code, total: members.length, answered };
+    })
+    .filter((row) => row.total > 0);
+  if (rows.length === 0) return null;
+  return (
+    <ul aria-label="1ジャンごとの回答" className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+      {rows.map((row) => {
+        const ratio = row.total ? row.answered / row.total : 0;
+        return (
+          <li key={row.code} className="rounded-xl bg-[var(--background)] px-2 py-1.5">
+            <span className="flex items-baseline justify-between gap-1 text-[12px]">
+              <b>{row.code}</b>
+              <span className="tabular-nums text-[var(--muted)]">
+                {row.answered}/{row.total}
+              </span>
+            </span>
+            <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-[var(--fill)]">
+              <span
+                className="block h-full rounded-full"
+                style={{
+                  width: `${ratio * 100}%`,
+                  backgroundColor: ratio < 0.5 ? "var(--status-absent-solid)" : "var(--tint-solid)",
+                }}
+              />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

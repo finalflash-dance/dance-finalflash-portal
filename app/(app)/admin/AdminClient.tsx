@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
+
+import { FilterMenu } from "@/components/FilterMenu";
 import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { confirmAction } from "@/lib/confirm";
@@ -26,6 +29,7 @@ export interface AdminUser {
   mainGenreId: number;
   displayName: string;
   role: Role;
+  passkeyCount?: number;
 }
 
 /**
@@ -54,11 +58,22 @@ export function AdminClient({
   const [users, setUsers] = useState(initialUsers);
   const [error, setError] = useState<string | null>(loadError);
   const [notice, setNotice] = useState<string | null>(null);
+  // 運営のまとめの「パスキーの再登録」から来たとき (v1.67)。名簿から人を選ぶ。
+  // まず人を探すので、検索欄に入って打てる状態にする (v1.68。外部レビュー)
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (window.location.hash === "#recover") {
+      setNotice("再登録リンクを出す人を、名前・期・ジャンルで探して選んでください。");
+      searchRef.current?.scrollIntoView({ block: "center" });
+      searchRef.current?.focus();
+    }
+  }, []);
 
   const [query, setQuery] = useState("");
   const [generation, setGeneration] = useState<number | null>(null);
   const [genreId, setGenreId] = useState<number | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment>("active");
+  const [withoutPasskeys, setWithoutPasskeys] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const generations = [...new Set(users.map((u) => u.generation))].sort(
@@ -75,9 +90,10 @@ export function AdminClient({
             ? u.role === "viewer"
             : isActiveMember(u.role),
     )
+    .filter((u) => !withoutPasskeys || u.passkeyCount === 0)
     .filter((u) => generation === null || u.generation === generation)
     .filter((u) => genreId === null || u.mainGenreId === genreId)
-    .filter((u) => query.trim() === "" || u.username.includes(query.trim()));
+    .filter((u) => matchesQuery(u, query));
 
   /** 保存後に手元の行だけ差し替える */
   function replaceUser(next: AdminUser) {
@@ -88,7 +104,6 @@ export function AdminClient({
 
   return (
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-4">
-      {/* 戻るは左上の戻るボタン、ほかの運営の画面へは上の切り替えから (v1.39) */}
       <h1 className="text-[28px] font-bold leading-tight">管理者</h1>
 
       {/* 人数の要約 (v1.42)。押すとその人たちに絞り込む */}
@@ -155,57 +170,70 @@ export function AdminClient({
           </span>
         </h2>
 
-        <input
-          type="search"
-          value={query}
-          placeholder="ユーザーIDで検索(例: 22BREAK)"
-          onChange={(e) => setQuery(e.target.value)}
-          className={inputClass}
-        />
-
-        <ChipRow
-          label="在籍"
-          items={(["active", "ob", "viewer", "all"] as const).map((value) => ({
-            key: value,
-            label: ENROLLMENT_LABELS[value],
-            on: enrollment === value,
-            onClick: () => setEnrollment(value),
-          }))}
-        />
-        <ChipRow
-          label="期"
-          items={[
-            {
-              key: "all",
-              label: "すべて",
-              on: generation === null,
-              onClick: () => setGeneration(null),
-            },
-            ...generations.map((g) => ({
-              key: String(g),
-              label: `${g}期`,
-              on: generation === g,
-              onClick: () => setGeneration(g),
-            })),
-          ]}
-        />
-        <ChipRow
-          label="1ジャン"
-          items={[
-            {
-              key: "all",
-              label: "すべて",
-              on: genreId === null,
-              onClick: () => setGenreId(null),
-            },
-            ...GENRES.map((g) => ({
-              key: g.code,
-              label: g.code,
-              on: genreId === g.id,
-              onClick: () => setGenreId(g.id),
-            })),
-          ]}
-        />
+        {/* 条件のチップは1つのプルダウンにまとめる (v1.65) */}
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            ref={searchRef}
+            placeholder="名前・期・ジャンルで探す(例: 22BREAK)"
+            aria-label="名前・期・ジャンルで検索"
+            onChange={(e) => setQuery(e.target.value)}
+            className={`${inputClass} min-w-0 flex-1`}
+          />
+          <FilterMenu
+            summary={[
+              ENROLLMENT_LABELS[enrollment].replace("のみ", ""),
+              generation !== null ? `${generation}期` : null,
+              genreId !== null ? GENRES.find((g) => g.id === genreId)?.code : null,
+              withoutPasskeys ? "パスキー未登録" : null,
+            ].filter(Boolean).join("・")}
+            sections={[
+              {
+                label: "在籍",
+                options: (["active", "ob", "viewer", "all"] as const).map((value) => ({
+                  key: value,
+                  label: ENROLLMENT_LABELS[value],
+                  on: enrollment === value,
+                  onSelect: () => setEnrollment(value),
+                })),
+              },
+              ...(users.some((user) => user.passkeyCount !== undefined)
+                ? [{
+                    label: "パスキー",
+                    options: [
+                      { key: "all", label: "すべて", on: !withoutPasskeys, onSelect: () => setWithoutPasskeys(false) },
+                      { key: "none", label: "パスキー未登録", on: withoutPasskeys, onSelect: () => setWithoutPasskeys(true) },
+                    ],
+                  }]
+                : []),
+              {
+                label: "期",
+                options: [
+                  { key: "all", label: "すべて", on: generation === null, onSelect: () => setGeneration(null) },
+                  ...generations.map((g) => ({
+                    key: String(g),
+                    label: `${g}期`,
+                    on: generation === g,
+                    onSelect: () => setGeneration(g),
+                  })),
+                ],
+              },
+              {
+                label: "1ジャン",
+                options: [
+                  { key: "all", label: "すべて", on: genreId === null, onSelect: () => setGenreId(null) },
+                  ...GENRES.map((g) => ({
+                    key: g.code,
+                    label: g.code,
+                    on: genreId === g.id,
+                    onSelect: () => setGenreId(g.id),
+                  })),
+                ],
+              },
+            ]}
+          />
+        </div>
 
         {filtered.length === 0 ? (
           <p className="py-6 text-center text-[15px] text-[var(--muted)]">
@@ -243,6 +271,11 @@ export function AdminClient({
                     </span>
                   </span>
                   <RoleBadge role={user.role} />
+                  {user.passkeyCount !== undefined ? (
+                    <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-1 text-[12px] text-[var(--muted)]">
+                      パスキー {user.passkeyCount}件
+                    </span>
+                  ) : null}
                   {user.userId === currentUserId ? (
                     <span className="shrink-0 text-[12px] text-[var(--muted)]">自分</span>
                   ) : null}
@@ -291,106 +324,7 @@ export function AdminClient({
         )}
       </section>
 
-      <PassphraseSection onError={setError} onNotice={setNotice} />
     </main>
-  );
-}
-
-/**
- * 合言葉の変更 (SPEC §6.5 / §3.5)
- *
- * 3種すべてを毎回入れさせない。1つだけ変える場面のほうが多いため、
- * 空欄は「変更しない」として扱う。
- */
-function PassphraseSection({
-  onError,
-  onNotice,
-}: {
-  onError: (message: string | null) => void;
-  onNotice: (message: string | null) => void;
-}) {
-  const [values, setValues] = useState({
-    signupPass: "",
-    coordinatorPass: "",
-    adminPass: "",
-  });
-  const [pending, setPending] = useState(false);
-
-  const entries = [
-    { field: "signupPass" as const, label: "サークル生合言葉", hint: "サインアップ時に必要" },
-    { field: "coordinatorPass" as const, label: "折衝パスワード", hint: "折衝の権限を追加するとき" },
-    { field: "adminPass" as const, label: "管理者パスワード", hint: "3役(管理者)の権限を追加するとき" },
-  ];
-
-  const filled = entries.filter((e) => values[e.field].trim() !== "");
-
-  async function save() {
-    if (
-      !await confirmAction(
-        `${filled.map((e) => e.label).join("・")} を変更します。\n` +
-          "変更後は、新しい合言葉を知っている人しか登録・権限の追加ができません。",
-      )
-    ) {
-      return;
-    }
-
-    setPending(true);
-    onError(null);
-    onNotice(null);
-    try {
-      const body: Record<string, string> = {};
-      for (const entry of filled) body[entry.field] = values[entry.field].trim();
-
-      const res = await fetch("/api/admin/passphrases", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        onError(json.error ?? "合言葉を変更できませんでした。");
-        return;
-      }
-      setValues({ signupPass: "", coordinatorPass: "", adminPass: "" });
-      onNotice(`${(json.updated ?? []).join("・")} を変更しました`);
-      if (json.warning) onError(json.warning);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4" data-tour="admin-pass">
-      <h2 className="text-[17px] font-semibold">合言葉</h2>
-      <p className="text-[13px] text-[var(--muted)]">
-        <strong>代替わり・卒業の時期には必ず変えてください。</strong>
-        空欄の項目は変わりません。
-      </p>
-
-      {entries.map((entry) => (
-        <Field key={entry.field} label={entry.label} hint={entry.hint}>
-          <input
-            type="password"
-            value={values[entry.field]}
-            autoComplete="new-password"
-            placeholder="変更しない"
-            onChange={(e) =>
-              setValues((prev) => ({ ...prev, [entry.field]: e.target.value }))
-            }
-            className={inputClass}
-          />
-        </Field>
-      ))}
-
-      <button
-        type="button"
-        onClick={save}
-        disabled={pending || filled.length === 0}
-        className={secondaryButtonClass}
-      >
-        {filled.length === 0 ? "変更する項目を入力" : `${filled.length}件を変更する`}
-      </button>
-    </section>
   );
 }
 
@@ -421,38 +355,6 @@ function RoleBadge({ role }: { role: Role }) {
 
   return (
     <span className={`shrink-0 text-[12px] font-semibold ${color}`}>{ROLE_LABELS[role]}</span>
-  );
-}
-
-function ChipRow({
-  label,
-  items,
-}: {
-  label: string;
-  items: { key: string; label: string; on: boolean; onClick: () => void }[];
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-12 shrink-0 text-[13px] text-[var(--muted)]">{label}</span>
-      {/* 期もジャンルも数が多い。折り返すと縦に伸びるので横スクロールにする */}
-      <div className="h-scroll no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
-        {items.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={item.onClick}
-            aria-pressed={item.on}
-            className={`h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors ${
-              item.on
-                ? "bg-[var(--primary)] font-semibold text-[var(--primary-fg)]"
-                : "bg-[var(--fill)]"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -574,6 +476,7 @@ function EditPanel({
         mainGenreId: body.mainGenreId,
         displayName: body.displayName,
         role: body.role,
+        passkeyCount: user.passkeyCount,
       });
       onNotice(
         body.username === user.username
@@ -729,6 +632,7 @@ function EditPanel({
       </button>
 
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
+        <PasskeyRecoveryControl userId={user.userId} username={user.username} />
         <button
           type="button"
           onClick={resetPassword}
@@ -869,4 +773,15 @@ function BulkGraduateSection({
       </div>
     </section>
   );
+}
+
+/**
+ * 名簿の検索 (v1.68)。ユーザーID (期・1ジャン・名前) と名前に、大文字小文字を問わず当てる。
+ * 空白で区切ると全部を含む人 (例:「25 break」)
+ */
+function matchesQuery(user: AdminUser, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = `${user.username} ${user.displayName} ${user.generation}期`.toLowerCase();
+  return words.every((word) => haystack.includes(word));
 }

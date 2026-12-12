@@ -11,9 +11,10 @@ import {
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { DayGrid, type DayBlock } from "@/components/DayGrid";
 import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
-import { LabelCalendar } from "@/components/LabelCalendar";
+import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { saveHomeSnapshot } from "@/lib/home-cache";
+import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { Sheet } from "@/components/Sheet";
 import {
   GroupHeader,
@@ -24,10 +25,17 @@ import {
   groupClass,
   primaryButtonClass,
 } from "@/components/ui";
-import { freeRanges, type TimeRange } from "@/lib/claims";
+import {
+  claimDisplayLabel,
+  claimVisibleNote,
+  freeRanges,
+  type ClaimGenreOption,
+  type TimeRange,
+} from "@/lib/claims";
 import {
   GENRES,
   GENRE_COLORS,
+  SLOT_CLAIMED_COLOR,
   SLOT_OPEN_COLOR,
   type GenreCode,
 } from "@/lib/constants";
@@ -40,6 +48,7 @@ import {
   type HomeLayout,
   type HomeSection,
 } from "@/lib/home-layout";
+import { numberColor } from "@/lib/numbers";
 import { useRoomById } from "@/lib/rooms";
 import { roundTitle, type ScheduleRound } from "@/lib/scheduling/round";
 import {
@@ -62,7 +71,7 @@ import type { DateString, MyEvent } from "@/lib/types";
  * ホーム (SPEC.md §6.7.13 / v1.31)
  *
  * 既定の並び (v1.31.8): 1週間の帯 (押すと月表示) + 選んだ日の予定 →
- *             近い締切 → 今日自主練できる部屋 → 鍵まわりの入口
+ *             近い締切 → 今日空いている部屋 → 鍵まわりの入口
  * 並びと表示/非表示は設定の「ホームの並び」で変えられる (v1.31.6)。
  * 今日の予定は、開いた直後に今日を選んでいる「選んだ日の予定」で見る
  * (以前は上に「今日」の欄があり、同じ予定を2回出していた)。
@@ -97,14 +106,17 @@ export interface KeysSummary {
 }
 
 /**
- * 絞り込み (§6.7.13)。**既定は自分の予定だけ**で、他ジャンルの公式練と空きを足していく。
+ * 絞り込み (§6.7.13 / v1.58)。**既定は自分の予定だけ**で、他ジャンルの公式練・ほかの空き申請・空きを足していく。
  * 自分の予定とイベント・締切は常に出る。
  */
 interface Filter {
   genres: string[];
   free: boolean;
+  claims?: boolean;
+  /** 3役が足す、参加していないナンバーの練習 (ナンバーの id。v1.68) */
+  numbers?: string[];
 }
-const DEFAULT_FILTER: Filter = { genres: [], free: false };
+const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers: [] };
 
 type DayView = "list" | "time" | "rooms";
 
@@ -115,6 +127,8 @@ export function CalendarHome({
   today,
   events,
   blocksByDate,
+  numbers,
+  myGenres,
   genreCodes,
   isOb,
   currentUserId,
@@ -123,6 +137,8 @@ export function CalendarHome({
   keysHref = "/keys",
   staffHref = null,
   scheduleRound = null,
+  otherNumbers = [],
+  otherNumberEvents = [],
   stale = false,
 }: {
   /** 読み込んである範囲 (表示中の月の前後1か月) */
@@ -133,8 +149,10 @@ export function CalendarHome({
   events: MyEvent[];
   /** 範囲 (と今日) の公開済みコマ。OB は空 */
   blocksByDate: Record<DateString, DayBlock[]>;
-  /** 所属ナンバー (今は使っていないが、ページ側の取得と揃えておく) */
+  /** 所属ナンバー (絞り込み・申請シートの選択肢) */
   numbers?: { id: string; name: string }[];
+  /** 自分の1〜3ジャン (申請シートの選択肢) */
+  myGenres?: ClaimGenreOption[];
   /** 自分の1〜3ジャン */
   genreCodes: string[];
   isOb: boolean;
@@ -148,6 +166,10 @@ export function CalendarHome({
   staffHref?: string | null;
   /** 受付中の日程調整 (§6.8 / v1.32.2)。あればホームの一番上にカードを出す */
   scheduleRound?: ScheduleRound | null;
+  /** 3役だけ。参加していない進行中のナンバー (絞り込みで練習を足せる。v1.68) */
+  otherNumbers?: { id: string; name: string }[];
+  /** 3役だけ。otherNumbers の練習 (範囲内) */
+  otherNumberEvents?: MyEvent[];
   /** 端末に残した前回の内容を出している (読み込み中。v1.42)。残し直さない */
   stale?: boolean;
 }) {
@@ -156,13 +178,29 @@ export function CalendarHome({
   useEffect(() => {
     if (stale || keysHref !== "/keys") return; // デモの見本 (/demo) は残さない
     saveHomeSnapshot({
-      rangeStart, rangeEnd, initialDate, today, events, blocksByDate, genreCodes,
+      rangeStart, rangeEnd, initialDate, today, events, blocksByDate, numbers, myGenres, genreCodes,
       isOb, currentUserId, upcomingDeadlines, keysSummary, staffHref, scheduleRound,
+      otherNumbers, otherNumberEvents,
     });
     // 同じ描画の内容なので、どれかが変わったときだけ残し直せばよい
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale, events, blocksByDate, upcomingDeadlines, keysSummary, staffHref]);
   const [selectedDate, setSelectedDate] = useState(initialDate);
+  // 戻るで着いたとき、Next はアドレスを書き換える前の描画を出すことがある
+  // (設定から戻ると 10/1 などになっていた。v1.69)。描いたあとでアドレスの日付に合わせ直す
+  useEffect(() => {
+    if (stale) return;
+    const wanted = homeDateFromSearch(window.location.search, today);
+    if (wanted === initialDate) return;
+    if (isInRange(wanted, rangeStart, rangeEnd)) {
+      setSelectedDate(wanted);
+    } else {
+      const path = window.location.pathname;
+      router.replace(wanted === today ? path : `${path}?date=${encodeURIComponent(wanted)}`);
+    }
+    // 着いたときに1回だけ合わせる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** 日を変えた向き。中身を滑らせて入れ替えるのに使う */
   const [direction, setDirection] = useState<"left" | "right" | null>(null);
   const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
@@ -199,7 +237,12 @@ export function CalendarHome({
     try {
       const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) ?? "null");
       if (saved && Array.isArray(saved.genres)) {
-        setFilter({ genres: saved.genres, free: Boolean(saved.free) });
+        setFilter({
+          genres: saved.genres,
+          free: Boolean(saved.free),
+          claims: Boolean(saved.claims),
+          numbers: Array.isArray(saved.numbers) ? saved.numbers : [],
+        });
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
       if (view === "time" || (view === "rooms" && !isOb)) setDayView(view);
@@ -283,11 +326,23 @@ export function CalendarHome({
     [events],
   );
 
+  // 3役が絞り込みで足した、参加していないナンバーの練習 (v1.68)。日をまたぐ練習は日ごとに割る
+  const otherNumberEntries = useMemo(() => {
+    const picked = new Set(filter.numbers ?? []);
+    if (picked.size === 0) return [];
+    return sortEntries(
+      expandMyEvents(otherNumberEvents.filter((e) => e.numberId && picked.has(e.numberId))),
+    );
+  }, [otherNumberEvents, filter.numbers]);
+
   // 週の帯と月表示に出す予定。絞り込みで足した他ジャンルの公式練も、ジャンルごとに1件で後ろに足す
   // (v1.50.4。今までは自分の予定しか出ず、全ジャンルを足しても月表示が変わらなかった)
   const calendarByDate = useMemo(() => {
-    if (filter.genres.length === 0) return eventsByDate;
+    if (filter.genres.length === 0 && otherNumberEntries.length === 0) return eventsByDate;
     const map = new Map(eventsByDate);
+    for (const entry of otherNumberEntries) {
+      map.set(entry.date, [...(map.get(entry.date) ?? []), entry.event]);
+    }
     for (const [date, blocks] of Object.entries(blocksByDate)) {
       const byGenre = new Map<string, DayBlock[]>();
       for (const block of blocks) {
@@ -313,8 +368,12 @@ export function CalendarHome({
       map.set(date, [...(map.get(date) ?? []), ...others]);
     }
     return map;
-  }, [eventsByDate, blocksByDate, filter.genres, mySlotIds]);
+  }, [eventsByDate, blocksByDate, filter.genres, mySlotIds, otherNumberEntries]);
 
+  // 今日の日付の丸はその人の1ジャンの色 (v1.65)。genreCodes の先頭が1ジャン
+  const todayColor = genreCodes[0]
+    ? GENRE_COLORS[genreCodes[0] as GenreCode]
+    : undefined;
   const todayBlocks = blocksByDate[today] ?? [];
   const dayBlocks = blocksByDate[selectedDate] ?? [];
   const otherGenres = GENRES.map((g) => g.code as string).filter(
@@ -336,7 +395,17 @@ export function CalendarHome({
         onClaim={(slot, range) => setClaiming({ date: today, slot, range })}
       />
     ),
-    keys: keysSummary ? <KeysEntry summary={keysSummary} href={keysHref} /> : null,
+    keys: keysSummary ? (
+      <div className="space-y-2">
+        <KeysEntry summary={keysSummary} href={keysHref} />
+        <Link
+          href="/history"
+          className="flex min-h-[50px] items-center justify-between rounded-2xl bg-[var(--cell)] px-4 text-[16px] font-semibold active:opacity-70"
+        >
+          練習場所の使用記録 <span aria-hidden className="text-[18px] text-[var(--muted)]">›</span>
+        </Link>
+      </div>
+    ) : null,
     staff: staffHref ? <StaffEntry href={staffHref} /> : null,
     calendar: (
       <>
@@ -366,6 +435,8 @@ export function CalendarHome({
                   filter={filter}
                   otherGenres={otherGenres}
                   myGenres={GENRE_ORDER.filter((code) => genreCodes.includes(code))}
+                  myNumbers={numbers ?? []}
+                  otherNumbers={otherNumbers}
                   onChange={changeFilter}
                   // 「今日」ボタンが出ている間は1行に収まらないので、文字を畳んで絵だけにする
                   compact={selectedDate !== today}
@@ -388,6 +459,7 @@ export function CalendarHome({
                 today={today}
                 eventsByDate={calendarByDate}
                 onSelect={selectDate}
+                todayColor={todayColor}
               />
             </Collapse>
             <Collapse open={monthOpen}>
@@ -398,6 +470,7 @@ export function CalendarHome({
                 today={today}
                 eventsByDate={calendarByDate}
                 maxLabels={filter.genres.length > 0 ? 3 : 2}
+                todayColor={todayColor}
                 // 日を押しても月表示のまま (v1.31.10)。週に戻すのは日付のボタンで
                 onSelectDate={selectDate}
                 onChangeMonth={(diff) => {
@@ -440,6 +513,8 @@ export function CalendarHome({
                 date={selectedDate}
                 blocks={dayBlocks}
                 currentUserId={currentUserId}
+                myGenres={myGenres}
+                myNumbers={numbers}
                 // 公式練を押すと、一覧・時間と同じ出欠の窓を開く (v1.51.2)。
                 // 同じジャンル・同じ時間の部屋はまとめて1つの練習として開く
                 onOpenGenre={(slot) => {
@@ -466,6 +541,31 @@ export function CalendarHome({
                     genreCode: slot.genreCode,
                   });
                 }}
+                onOpenClaim={(slot, claim) => {
+                  const note = claimVisibleNote(claim);
+                  const location = roomById.get(slot.roomId)?.name ?? "";
+                  const label = claimDisplayLabel(claim);
+                  const title =
+                    claim.usageType === "genre" || claim.usageType === "number"
+                      ? `${label}(空き申請)`
+                      : label;
+                  setSelected({
+                    kind: "claim",
+                    sourceId: claim.id,
+                    sourceIds: [claim.id],
+                    date: selectedDate,
+                    startTime: claim.startTime,
+                    endTime: claim.endTime,
+                    title,
+                    location,
+                    numberId: claim.numberMasked ? null : (claim.numberId ?? null),
+                    genreCode: claim.genreCode ?? null,
+                    genreId: claim.genreId ?? null,
+                    claimUsageType: claim.usageType,
+                    claimOwnerId: claim.userId,
+                    note,
+                  });
+                }}
               />
             ) : (
               <DayContent
@@ -476,6 +576,17 @@ export function CalendarHome({
                 blocks={dayBlocks}
                 filter={filter}
                 mySlotIds={mySlotIds}
+                otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
+                nextPractice={
+                  entries.find(
+                    (entry) =>
+                      entry.date > selectedDate &&
+                      entry.event.kind !== "event" &&
+                      entry.event.kind !== "deadline",
+                  ) ?? null
+                }
+                onJump={selectDate}
+                onOpenNumber={(id) => router.push(`/numbers/${id}`)}
                 onSelect={setSelected}
                 onClaim={(slot, range) => setClaiming({ date: selectedDate, slot, range })}
                 onShowRooms={() => changeView("rooms")}
@@ -491,7 +602,8 @@ export function CalendarHome({
   return (
     <>
       {/* 日程調整は期限のあるお願いなので、並びの設定に関係なく一番上に出す */}
-      {scheduleRound && scheduleRound.status === "open" ? (
+      {/* 受付中の回。締め切ったあとも、答えた人には自分の回答を見る入口を残す (v1.68) */}
+      {scheduleRound && (isAccepting(scheduleRound, today) || scheduleRound.answeredByMe) ? (
         <ScheduleRoundCard round={scheduleRound} today={today} />
       ) : null}
       {layout.order
@@ -524,6 +636,8 @@ export function CalendarHome({
             (block) => block.roomId === claiming.slot.roomId,
           )}
           currentUserId={currentUserId}
+          myGenres={myGenres}
+          myNumbers={numbers}
           onClose={() => setClaiming(null)}
         />
       ) : null}
@@ -550,7 +664,7 @@ function isWholeDayEntry(entry: { event: MyEvent; startTime: string; endTime: st
   );
 }
 
-/** 空き申請は出欠の対象外なので情報表示だけにする (§6.4.2) */
+/** 空き申請のジャンル練/ナンバー練も出欠管理窓へ繋ぐ (§6.4.2 / v1.58) */
 function attendanceTarget(event: MyEvent): AttendanceTarget {
   if (event.kind === "genre") {
     return { kind: "slot", id: event.sourceId, ids: event.sourceIds };
@@ -564,12 +678,61 @@ function attendanceTarget(event: MyEvent): AttendanceTarget {
       return { kind: "studioPractice", id: event.sourceId, genreId };
     }
   }
+  if (event.kind === "claim") {
+    if (event.claimUsageType === "genre") {
+      const genreId =
+        event.genreId ?? GENRES.find((g) => g.code === event.genreCode)?.id ?? null;
+      if (genreId !== null) {
+        return {
+          kind: "claim",
+          id: event.sourceId,
+          usageType: "genre",
+          genreId,
+          ownerId: event.claimOwnerId ?? null,
+        };
+      }
+    }
+    if (event.claimUsageType === "number" && event.numberId) {
+      return {
+        kind: "claim",
+        id: event.sourceId,
+        usageType: "number",
+        numberId: event.numberId,
+        ownerId: event.claimOwnerId ?? null,
+      };
+    }
+    return {
+      kind: "info",
+      claimId: event.sourceId,
+      ownerId: event.claimOwnerId ?? null,
+    };
+  }
   return { kind: "info" };
 }
 
 // ---------- 日程調整のお願い (§6.8 / v1.32.2) ----------
 
+function isAccepting(round: ScheduleRound, today: DateString): boolean {
+  return round.status === "open" && today <= round.deadline;
+}
+
 function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: DateString }) {
+  // 締め切ったあとは、自分の回答を見るだけの控えめな行 (v1.68)
+  if (!isAccepting(round, today)) {
+    return (
+      <Link
+        href="/schedule"
+        prefetch
+        className="flex items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-3.5 active:opacity-80"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-semibold">{roundTitle(round)}の回答</span>
+          <span className="block text-[14px] text-[var(--muted)]">受付は終わりました・自分の回答を見る</span>
+        </span>
+        <span aria-hidden className="text-[20px] text-[var(--muted)]">›</span>
+      </Link>
+    );
+  }
   const days = daysBetween(today, round.deadline);
   const due = days <= 0 ? "今日まで" : days === 1 ? "明日まで" : `あと${days}日`;
   return (
@@ -592,7 +755,7 @@ function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: Date
         </span>
         <span className="block text-[14px] opacity-90">
           {round.answeredByMe
-            ? "出られる日を変えるときはここから"
+            ? "自分の回答を見る・直す"
             : "出られる日を教えてください"}
           ・締切 {formatDateLabel(round.deadline)} ({due})
         </span>
@@ -717,7 +880,7 @@ function daysBetween(from: DateString, to: DateString): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-// ---------- 今日自主練できる部屋 (§6.7.13) ----------
+// ---------- 今日空いている部屋 (§6.7.13 / v1.58) ----------
 
 function FreeRoomsToday({
   blocks,
@@ -727,6 +890,7 @@ function FreeRoomsToday({
   onClaim: (slot: DayBlock, range: TimeRange) => void;
 }) {
   const roomById = useRoomById();
+  const [showAll, setShowAll] = useState(false);
   // サーバーとブラウザで時刻がずれるので、描画後に読む (ハイドレーション対策)
   const [now, setNow] = useState<string | null>(null);
   useEffect(() => {
@@ -759,42 +923,75 @@ function FreeRoomsToday({
     .sort((a, b) => a.range.startTime.localeCompare(b.range.startTime));
 
   if (rows.length === 0) return null;
+  const shown = showAll ? rows : rows.slice(0, FREE_ROOMS_SHOWN);
+  const rest = rows.length - shown.length;
 
   return (
     <section data-tour="free-rooms">
-      <GroupHeader>今日自主練できる部屋</GroupHeader>
+      <div className="flex items-baseline justify-between">
+        <GroupHeader>今日空いている部屋</GroupHeader>
+        <span className="pr-4 text-[13px] tabular-nums text-[var(--muted)]">
+          {rows.length}件
+        </span>
+      </div>
       {/*
-       * 横に並ぶチップ (v1.31.5)。縦の行だと部屋が増えるほど下のカレンダーが
-       * 遠のく。入りきらない分は折り返す。押すと申請シート
+       * 2列のタイル (v1.65)。チップを横に流すと、部屋が多い日に名前と時刻の
+       * 位置が行ごとにずれて読みにくかった。押すと申請シート
        */}
-      <ul className="flex flex-wrap gap-2">
-        {rows.map(({ block, range, current }) => (
-          <li key={`${block.id}-${range.startTime}`}>
-            <button
-              type="button"
-              onClick={() => onClaim(block, range)}
-              aria-label={`${roomById.get(block.roomId)?.name ?? "?"} ${range.startTime}〜${range.endTime} を申請`}
-              className="flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--cell)] py-2 pl-2.5 pr-3 text-left active:opacity-60"
+      <ul className="grid grid-cols-2 gap-2">
+        {shown.map(({ block, range, current }, index) => {
+          const name = roomById.get(block.roomId)?.name ?? "?";
+          return (
+            <li
+              key={`${block.id}-${range.startTime}`}
+              className={index >= FREE_ROOMS_SHOWN ? "rise-in" : undefined}
             >
-              <span
-                aria-hidden
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  current ? "bg-[#34c759]" : "bg-[var(--muted)] opacity-50"
-                }`}
-              />
-              <span className="text-[14px] font-semibold">
-                {roomById.get(block.roomId)?.name ?? "?"}
-              </span>
-              <span className="text-[12px] tabular-nums text-[var(--muted)]">
-                {current ? `いま〜${range.endTime}` : `${range.startTime}〜${range.endTime}`}
-              </span>
-            </button>
-          </li>
-        ))}
+              <button
+                type="button"
+                onClick={() => onClaim(block, range)}
+                aria-label={`${name} ${range.startTime}〜${range.endTime} を申請`}
+                className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl bg-[var(--cell)] py-2.5 pl-3.5 pr-2.5 text-left transition-transform duration-200 active:scale-[0.97]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    {current ? (
+                      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[#34c759]" />
+                    ) : null}
+                    <span className="truncate text-[16px] font-semibold">{name}</span>
+                  </span>
+                  <span className="block text-[13px] tabular-nums text-[var(--muted)]">
+                    {current ? `いま〜${range.endTime}` : `${range.startTime}〜${range.endTime}`}
+                  </span>
+                </span>
+                <span
+                  aria-hidden
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--fill)] text-[var(--tint)]"
+                >
+                  <svg viewBox="0 0 14 14" width="12" height="12">
+                    <path d="M7 1.5v11M1.5 7h11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {rest > 0 ? (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="mt-1 flex min-h-11 w-full items-center justify-between px-1 text-[15px] font-medium text-[var(--tint)]"
+        >
+          ほか{rest}件も見る
+          <span aria-hidden>›</span>
+        </button>
+      ) : null}
     </section>
   );
 }
+
+/** 今日空いている部屋を最初に出す数。2列 × 3段 */
+const FREE_ROOMS_SHOWN = 6;
 
 // ---------- 鍵まわりの入口 ----------
 
@@ -972,6 +1169,7 @@ function WeekStrip({
   today,
   eventsByDate,
   onSelect,
+  todayColor,
 }: {
   rangeStart: DateString;
   rangeEnd: DateString;
@@ -979,6 +1177,8 @@ function WeekStrip({
   today: DateString;
   eventsByDate: Map<DateString, MyEvent[]>;
   onSelect: (date: DateString) => void;
+  /** 今日の丸の色 (1ジャンの色。v1.65) */
+  todayColor?: { bg: string; fg: string };
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const weeks = useMemo(() => {
@@ -1001,7 +1201,8 @@ function WeekStrip({
   // 選んだ日の週へ合わせる。最初は一瞬で、その後 (月表示から選んだときなど) はなめらかに
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    // 幅がまだ無いとき (画面の切り替えの途中など) は合わせられない。幅が付いたら下の監視で合わせる
+    if (!el || el.clientWidth === 0) return;
     if (fromSwipe.current) {
       fromSwipe.current = false;
       return;
@@ -1011,6 +1212,27 @@ function WeekStrip({
     el.scrollTo({ left, behavior: firstScroll.current ? "instant" : "smooth" });
     firstScroll.current = false;
   }, [selectedWeek]);
+
+  // 帯の幅が変わったら (画面の回転・幅0からの表示など)、選んでいる週に合わせ直す (v1.69)。
+  // 幅0のまま描かれると最初の週 (読み込んだ範囲の頭) のまま残っていた
+  const selectedWeekRef = useRef(selectedWeek);
+  useEffect(() => {
+    selectedWeekRef.current = selectedWeek;
+  }, [selectedWeek]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (width === 0) return;
+      el.scrollTo({ left: selectedWeekRef.current * width, behavior: "instant" });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   /**
    * 指 (またはトラックパッド) で動かしたときだけ、週の変化を「日を選び直した」と読む。
@@ -1026,6 +1248,7 @@ function WeekStrip({
     function settle() {
       if (!touched.current) return;
       touched.current = false;
+      if (el!.clientWidth === 0) return;
       const index = Math.round(el!.scrollLeft / el!.clientWidth);
       if (index === selectedWeek || !weeks[index]) return;
       fromSwipe.current = true;
@@ -1039,27 +1262,21 @@ function WeekStrip({
     function onTouch() {
       touched.current = true;
     }
-    // 幅が変わったら (画面の回転など)、選んでいる週に合わせ直す
-    function onResize() {
-      el!.scrollTo({ left: selectedWeek * el!.clientWidth, behavior: "instant" });
-    }
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("pointerdown", onTouch, { passive: true });
     el.addEventListener("touchstart", onTouch, { passive: true });
     el.addEventListener("wheel", onTouch, { passive: true });
-    window.addEventListener("resize", onResize);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("pointerdown", onTouch);
       el.removeEventListener("touchstart", onTouch);
       el.removeEventListener("wheel", onTouch);
-      window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
     };
   }, [weeks, selectedWeek, selectedDate, onSelect]);
 
   return (
-    <div className="rounded-xl bg-[var(--cell)] py-2">
+    <div className="rounded-2xl bg-[var(--cell)] py-2">
       <div className="grid grid-cols-7 px-1 pb-1">
         {WEEKDAY_LABELS.map((label, i) => (
           <span
@@ -1111,12 +1328,17 @@ function WeekStrip({
                     }${
                       isSelected
                         ? isToday
-                          ? "bg-[var(--accent)] font-semibold text-white"
+                          ? todayColor
+                            ? "font-semibold"
+                            : "bg-[var(--accent)] font-semibold text-white"
                           : "bg-[var(--primary)] font-semibold text-[var(--primary-fg)]"
                         : isToday
-                          ? "font-semibold text-[var(--accent)]"
+                          ? todayColor
+                            ? "font-semibold"
+                            : "font-semibold text-[var(--accent)]"
                           : ""
                     }`}
+                    style={todayStyle(todayColor, isToday, isSelected)}
                   >
                     {parseDate(date).day}
                   </span>
@@ -1153,6 +1375,8 @@ function FilterButton({
   filter,
   otherGenres,
   myGenres,
+  myNumbers,
+  otherNumbers,
   onChange,
   compact = false,
 }: {
@@ -1160,11 +1384,29 @@ function FilterButton({
   otherGenres: string[];
   /** 自分のジャンル (1ジャン・2/3ジャン)。常に出るので、オンのまま押せないスイッチで並べる (v1.51.2) */
   myGenres: string[];
+  /** 自分が出ているナンバー。ジャンルと同じく常に出る (v1.68) */
+  myNumbers: { id: string; name: string }[];
+  /** 3役だけ。参加していない進行中のナンバー (v1.68) */
+  otherNumbers: { id: string; name: string }[];
   onChange: (filter: Filter) => void;
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const added = filter.genres.length + (filter.free ? 1 : 0);
+  // 「自分の予定」と「ほかのナンバーの練習」は畳める (v1.69。Haru「自分の予定は折りたためるようにして」)。
+  // 自分の予定は切り替えられない行なので、最初は畳んでおく。開け閉めは端末に残す
+  const [mineOpen, setMineOpen] = useStoredOpen(FILTER_MINE_OPEN_KEY);
+  const [numbersOpen, setNumbersOpen] = useStoredOpen(FILTER_NUMBERS_OPEN_KEY);
+  const pickedNumbers = (filter.numbers ?? []).filter((id) => otherNumbers.some((n) => n.id === id));
+  const mineCount = myGenres.length + myNumbers.length;
+  const added =
+    filter.genres.length + (filter.free ? 1 : 0) + (filter.claims ? 1 : 0) + pickedNumbers.length;
+
+  function toggleNumber(id: string, on: boolean) {
+    onChange({
+      ...filter,
+      numbers: on ? [...pickedNumbers, id] : pickedNumbers.filter((n) => n !== id),
+    });
+  }
 
   function toggleGenre(code: string, on: boolean) {
     onChange({
@@ -1214,7 +1456,14 @@ function FilterButton({
               </button>
               <button
                 type="button"
-                onClick={() => onChange({ genres: [...otherGenres], free: true })}
+                onClick={() =>
+                  onChange({
+                    genres: [...otherGenres],
+                    free: true,
+                    claims: true,
+                    numbers: otherNumbers.map((n) => n.id),
+                  })
+                }
                 className={primaryButtonClass}
               >
                 全部表示
@@ -1224,12 +1473,16 @@ function FilterButton({
         >
           <div className="space-y-5">
             <ul className={groupClass}>
-              <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
-                <span className="text-[17px]">自分の予定</span>
-                <span className="text-[15px] text-[var(--muted)]">常に表示</span>
+              <li>
+                <DisclosureRow
+                  open={mineOpen}
+                  onToggle={() => setMineOpen(!mineOpen)}
+                  title="自分の予定"
+                  detail={mineOpen || mineCount === 0 ? "常に表示" : `${mineCount}件 常に表示`}
+                />
               </li>
               {/* 自分のジャンル (v1.51.2)。ほかのジャンルと同じ形で並べ、切り替えられないことはスイッチで示す */}
-              {myGenres.map((code) => (
+              {mineOpen ? myGenres.map((code) => (
                 <li key={code} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                   <span className="flex items-center gap-2 text-[17px]">
                     <span
@@ -1241,16 +1494,46 @@ function FilterButton({
                   </span>
                   <Switch label={`${code}は自分のジャンルなので常に表示`} checked disabled onChange={() => {}} />
                 </li>
-              ))}
+              )) : null}
+              {/* 自分が出ているナンバー (v1.68)。ジャンルと同じく常に出る */}
+              {mineOpen ? myNumbers.map((number) => (
+                <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                  <span className="flex min-w-0 items-center gap-2 text-[17px]">
+                    <span
+                      aria-hidden
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: numberColor(number.id).bg }}
+                    />
+                    <span className="truncate">{number.name}</span>
+                  </span>
+                  <Switch
+                    label={`${number.name}は自分が出ているナンバーなので常に表示`}
+                    checked
+                    disabled
+                    onChange={() => {}}
+                  />
+                </li>
+              )) : null}
               <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
                 <span className="flex items-center gap-2 text-[17px]">
                   <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#34c759]" />
-                  空き(自主練できる時間)
+                  空き(申請できる時間)
                 </span>
                 <Switch
                   label="空きを表示"
                   checked={filter.free}
                   onChange={(free) => onChange({ ...filter, free })}
+                />
+              </li>
+              <li className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                <span className="flex items-center gap-2 text-[17px]">
+                  <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: SLOT_CLAIMED_COLOR.bg }} />
+                  ほかの空き申請
+                </span>
+                <Switch
+                  label="ほかの空き申請を表示"
+                  checked={Boolean(filter.claims)}
+                  onChange={(claims) => onChange({ ...filter, claims })}
                 />
               </li>
             </ul>
@@ -1279,10 +1562,108 @@ function FilterButton({
                 ))}
               </ul>
             </div>
+            {/*
+              3役だけ (v1.68)。参加していないナンバーの練習を選んで足す。
+              一般の部員には出さない (サーバーが3役にだけ otherNumbers を渡す)。畳める (v1.69)
+            */}
+            {otherNumbers.length > 0 ? (
+              <div>
+                <ul className={groupClass}>
+                  <li>
+                    <DisclosureRow
+                      open={numbersOpen}
+                      onToggle={() => setNumbersOpen(!numbersOpen)}
+                      title="ほかのナンバーの練習"
+                      detail={`${pickedNumbers.length}/${otherNumbers.length} 表示`}
+                    />
+                  </li>
+                  {numbersOpen ? otherNumbers.map((number) => (
+                    <li key={number.id} className="flex min-h-[48px] items-center justify-between gap-3 px-4">
+                      <span className="flex min-w-0 items-center gap-2 text-[17px]">
+                        <span
+                          aria-hidden
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: numberColor(number.id).bg }}
+                        />
+                        <span className="truncate">{number.name}</span>
+                      </span>
+                      <Switch
+                        label={`${number.name}の練習を表示`}
+                        checked={pickedNumbers.includes(number.id)}
+                        onChange={(on) => toggleNumber(number.id, on)}
+                      />
+                    </li>
+                  )) : null}
+                </ul>
+              </div>
+            ) : null}
           </div>
         </Sheet>
       ) : null}
     </>
+  );
+}
+
+const FILTER_MINE_OPEN_KEY = "calendar-filter-mine-open";
+const FILTER_NUMBERS_OPEN_KEY = "calendar-filter-numbers-open";
+
+/** 開け閉めを端末に残す。最初は畳む (サーバーの描画とそろえるため、記憶は描いたあとで読む) */
+function useStoredOpen(key: string): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(key) === "1") setOpen(true);
+    } catch {}
+  }, [key]);
+  function change(next: boolean) {
+    setOpen(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "0");
+    } catch {}
+  }
+  return [open, change];
+}
+
+/** まとまりの頭の行。押すと中の行を開け閉めする (v1.69) */
+function DisclosureRow({
+  open,
+  onToggle,
+  title,
+  detail,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 text-left"
+    >
+      <span className="text-[17px]">{title}</span>
+      <span className="flex shrink-0 items-center gap-2 text-[15px] text-[var(--muted)]">
+        {detail}
+        <svg
+          viewBox="0 0 12 8"
+          width="12"
+          height="8"
+          aria-hidden
+          className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        >
+          <path
+            d="M1 1.5l5 5 5-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </button>
   );
 }
 
@@ -1322,6 +1703,10 @@ function DayContent({
   blocks,
   filter,
   mySlotIds,
+  otherNumbers = [],
+  onOpenNumber,
+  nextPractice = null,
+  onJump,
   onSelect,
   onClaim,
   onShowRooms,
@@ -1333,6 +1718,12 @@ function DayContent({
   blocks: DayBlock[];
   filter: Filter;
   mySlotIds: Set<string>;
+  /** 3役が足した、参加していないナンバーの練習 (この日のぶん。v1.68) */
+  otherNumbers?: Entry[];
+  onOpenNumber?: (numberId: string) => void;
+  /** 選んだ日より後の、いちばん近い自分の練習 (予定が無い日に案内する。v1.68) */
+  nextPractice?: Entry | null;
+  onJump?: (date: DateString) => void;
   onSelect: (event: MyEvent) => void;
   onClaim: (slot: DayBlock, range: TimeRange) => void;
   onShowRooms: () => void;
@@ -1416,6 +1807,81 @@ function DayContent({
     };
   });
 
+  // ---- 3役が足した、参加していないナンバーの練習 (v1.68)。押すとナンバーの画面 ----
+  const otherNumberRows: Row[] = otherNumbers.map((entry) => {
+    const event = entry.event;
+    return {
+      key: `other-number-${event.sourceId}-${entry.date}`,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      wholeDay: false,
+      title: event.title,
+      subtitle: [event.location, spanNote(entry.part, event.startTime, event.endTime)]
+        .filter(Boolean)
+        .join(" · "),
+      color: event.numberId ? numberColor(event.numberId) : SLOT_CLAIMED_COLOR,
+      pale: false,
+      side: true,
+      onClick: event.numberId && onOpenNumber ? () => onOpenNumber(event.numberId!) : undefined,
+    };
+  });
+
+  // ---- 絞り込みで足したほかの空き申請 (v1.58) ----
+  const myClaimIds = new Set(
+    mine.filter((entry) => entry.event.kind === "claim").map((entry) => entry.event.sourceId),
+  );
+  const otherClaimRows: Row[] = [];
+  if (filter.claims) {
+    for (const block of blocks) {
+      if (block.status !== "open") continue;
+      const roomName = roomById.get(block.roomId)?.name ?? "";
+      for (const claim of block.claims) {
+        if (myClaimIds.has(claim.id)) continue;
+        const label = claimDisplayLabel(claim);
+        const title =
+          claim.usageType === "genre" || claim.usageType === "number"
+            ? `${label}(空き申請)`
+            : label;
+        const color =
+          claim.usageType === "genre" && claim.genreCode
+            ? (GENRE_COLORS[claim.genreCode as GenreCode] ?? SLOT_CLAIMED_COLOR)
+            : claim.usageType === "number" && !claim.numberMasked && claim.numberId
+              ? numberColor(claim.numberId)
+              : SLOT_CLAIMED_COLOR;
+        const note = claimVisibleNote(claim);
+        otherClaimRows.push({
+          key: `other-claim-${claim.id}`,
+          startTime: claim.startTime,
+          endTime: claim.endTime,
+          wholeDay: false,
+          title,
+          shortTitle: label,
+          subtitle: [roomName, claim.username].filter(Boolean).join(" · "),
+          color,
+          pale: false,
+          side: true,
+          onClick: () =>
+            onSelect({
+              kind: "claim",
+              sourceId: claim.id,
+              sourceIds: [claim.id],
+              date,
+              startTime: claim.startTime,
+              endTime: claim.endTime,
+              title,
+              location: roomName,
+              numberId: claim.numberMasked ? null : (claim.numberId ?? null),
+              genreCode: claim.genreCode ?? null,
+              genreId: claim.genreId ?? null,
+              claimUsageType: claim.usageType,
+              claimOwnerId: claim.userId,
+              note,
+            }),
+        });
+      }
+    }
+  }
+
   // ---- 空き (押すと申請) ----
   // 同じ時間の空きは部屋をまとめて1件にする (v1.50.4。部屋ごとに列が割れて潰れていた)。
   // 1部屋なら押すと申請、複数なら部屋の表示へ移って部屋を選ぶ
@@ -1445,7 +1911,7 @@ function DayContent({
     onClick: () => (rooms.length > 1 ? onShowRooms() : onClaim(block, range)),
   }));
 
-  const others = [...otherRows, ...freeRows].sort((a, b) =>
+  const others = [...otherRows, ...otherNumberRows, ...otherClaimRows, ...freeRows].sort((a, b) =>
     a.startTime.localeCompare(b.startTime),
   );
 
@@ -1475,11 +1941,27 @@ function DayContent({
     );
   }
 
+  // 予定が無い日は、次の自分の練習へ飛べるようにする (v1.68。外部レビュー「次の練習」)
+  const nextLink =
+    nextPractice && onJump ? (
+      <button
+        type="button"
+        onClick={() => onJump(nextPractice.date)}
+        className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 text-[15px] text-[var(--tint)] active:opacity-70"
+      >
+        <span className="truncate">
+          次の練習 {formatDateLabel(nextPractice.date)} {nextPractice.startTime} {nextPractice.event.title}
+        </span>
+        <span aria-hidden>›</span>
+      </button>
+    ) : null;
+
   if (mineRows.length === 0 && others.length === 0) {
     return (
-      <p className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
-        予定はありません
-      </p>
+      <div className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
+        <p>予定はありません</p>
+        {nextLink}
+      </div>
     );
   }
 
@@ -1493,9 +1975,10 @@ function DayContent({
           ))}
         </ul>
       ) : (
-        <p className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
-          自分の予定はありません
-        </p>
+        <div className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
+          <p>自分の予定はありません</p>
+          {nextLink}
+        </div>
       )}
       {others.length > 0 ? (
         <div>

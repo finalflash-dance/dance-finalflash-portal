@@ -45,8 +45,8 @@ const HOME_STEPS: Step[] = [
   },
   {
     target: "free-rooms",
-    title: "今日自主練できる部屋",
-    body: "今日空いている部屋と時間です。押すとそのまま使用の申請ができます。",
+    title: "今日空いている部屋",
+    body: "今日空いている部屋と時間です。ジャンル練やナンバー練を申請できます。",
   },
   {
     target: "room-board",
@@ -102,7 +102,7 @@ const COORDINATOR_STEPS: Step[] = [
   {
     target: "coord-steps",
     title: "折衝の流れ",
-    body: "左の手順から順に進めます。月は一番上で選び、どの手順でも同じ月を見ます。",
+    body: "「流れ」の行を上から順に進めます。月は見出しの横の ‹ › で変えます。",
   },
   {
     target: "coord-body",
@@ -121,11 +121,6 @@ const ADMIN_STEPS: Step[] = [
     target: "admin-users",
     title: "ユーザー一覧",
     body: "ユーザーIDで探して、権限の変更・期や1ジャンの修正・仮パスワードの発行ができます。",
-  },
-  {
-    target: "admin-pass",
-    title: "合言葉",
-    body: "登録・折衝・3役の合言葉を変えます。代替わりと卒業の時期には必ず変えてください。",
   },
 ];
 

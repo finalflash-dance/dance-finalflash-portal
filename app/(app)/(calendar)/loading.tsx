@@ -30,7 +30,7 @@ export default function Loading() {
    */
   const [snapshot, setSnapshot] = useState<HomeSnapshot | null>(null);
   useEffect(() => {
-    setSnapshot(readHomeSnapshot());
+    setSnapshot(readHomeSnapshot(window.location.search));
   }, []);
   if (snapshot) {
     return (

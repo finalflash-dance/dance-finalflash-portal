@@ -7,8 +7,8 @@ import {
   toKeyHolderRows,
   type KeyHolderRow,
 } from "@/lib/club-key";
-import { BoardMessages } from "@/components/BoardMessages";
-import type { BoardMessage } from "@/lib/board-messages";
+import { Initial, KeysHistory } from "@/components/KeysHistory";
+import { GroupHeader } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
 import { UNDO_WINDOW_MS } from "@/lib/key-undo";
@@ -29,6 +29,9 @@ import { showToast } from "@/lib/toast";
  * 履歴が残って行方をたどれるうえ、同時操作の競合を考えなくてよい。
  * 施錠状況ボード (§6.1.1) と違い**日付でリセットしない** —
  * 鍵は日をまたいで同じ人が持っているのが普通なので。
+ *
+ * v1.64: 出すのは「今だれが持っているか」「受け取った」「これまでの記録」だけ。
+ * 前の所持者の矢印・経過時間・連絡の欄は外した (多すぎて読みにくかった)
  */
 
 /** 施錠状況ボードと同じ間隔で見直す。**15秒** (SPEC §6.1.1 / v1.14) */
@@ -37,15 +40,14 @@ const POLL_INTERVAL_MS = 15_000;
 export function ClubKeyBoard({
   initialRows,
   currentUserId,
-  initialMessages,
 }: {
   /** 新しい順。先頭が現在の所持者 */
   initialRows: KeyHolderRow[];
   currentUserId: string;
-  /** 部室の鍵についての連絡 (§6.1.3 / v1.27)。日付では区切らない */
-  initialMessages: BoardMessage[];
 }) {
   const [rows, setRows] = useState(initialRows);
+  /** 下の「これまでの記録」を読み直す合図 */
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canWrite = useCanWrite();
@@ -99,6 +101,7 @@ export function ClubKeyBoard({
     }
 
     await refresh();
+    setHistoryRevision((revision) => revision + 1);
     setPending(false);
     // 押し間違いは8秒以内なら戻せる (v1.50.4)。通知はサーバーがそのあいだ待つ
     showToast("受け取ったと報告しました", {
@@ -116,73 +119,60 @@ export function ClubKeyBoard({
       setError(data?.error ?? "取り消せませんでした。");
     }
     await refresh();
+    setHistoryRevision((revision) => revision + 1);
     setPending(false);
   }
 
   return (
-    <section className="rounded-2xl bg-[var(--cell)] p-3">
-      {/* 見出しは画面の「部室の鍵」(v1.50.4 で画面を分けた) */}
-      <h2 className="sr-only">部室の鍵</h2>
-
+    <>
+    {/* v1.65 (Figma B5): 持っている人のカード → これまでの記録 → 下に大きな「受け取った」 */}
+    <section>
+      <GroupHeader>いま持っている人</GroupHeader>
       {error ? (
-        <p role="alert" className="mt-1 text-[13px] text-[var(--danger-fg)]">
+        <p role="alert" className="px-4 pb-2 text-[13px] text-[var(--danger-fg)]">
           {error}
         </p>
       ) : null}
-
-      {/* 持っている人を大きく (v1.31.11)。いつからかは下に小さく */}
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          {holder ? (
-            <>
-              <p className="text-[13px] text-[var(--muted)]">いま持っている人</p>
-              <p className="truncate text-[18px] font-bold">
-                {holder.username}
-                {isMine ? (
-                  <span className="ml-1 text-[14px] font-normal text-[var(--muted)]">(自分)</span>
-                ) : null}
-              </p>
-              <p className="text-[13px] text-[var(--muted)]">
-                {formatAsTokyoDateTime(holder.takenAt)} から
-              </p>
-            </>
-          ) : (
-            <p className="text-[15px] text-[var(--muted)]">まだ登録されていません</p>
-          )}
-        </div>
-
-        {/*
-         * ボタンは**すりガラス**にしてある (v1.14.2)。タブバーと同じ質感で、
-         * 「押せるもの」であることが枠線よりはっきり出る。角は大きめに丸めて
-         * タブバーのピルと揃える。
-         *
-         * 文言は「自分が受け取った」(v1.31.11。旧「所持中に変更」)。
-         * **今の状態ではなく、押すと何が起きるかを書く。**
-         * 「私が持っています」は事実の申告に読め、既に自分が持っている人が
-         * 押してよいのか迷う。
-         */}
-        {/* 閲覧のみ (v1.30) は鍵を受け取らないので、ボタンごと出さない */}
-        {canWrite ? (
-          <button
-            type="button"
-            onClick={claim}
-            disabled={pending || isMine}
-            className="h-11 shrink-0 rounded-full bg-[var(--tint-solid)] px-4 text-[15px] font-semibold text-white active:opacity-70 disabled:bg-[var(--fill)] disabled:text-[var(--muted)]"
-          >
-            {isMine ? "自分が持っている" : "自分が受け取った"}
-          </button>
-        ) : null}
+      <div className="flex min-h-16 items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-3">
+        {holder ? (
+          <>
+            <Initial name={holder.username} strong />
+            <p className="min-w-0 flex-1 truncate text-[17px] font-semibold">
+              {holder.username}
+              {isMine ? (
+                <span className="ml-1 text-[14px] font-normal text-[var(--muted)]">(自分)</span>
+              ) : null}
+            </p>
+            <p className="shrink-0 text-[14px] tabular-nums text-[var(--muted)]">
+              {formatAsTokyoDateTime(holder.takenAt)}から
+            </p>
+          </>
+        ) : (
+          <p className="text-[15px] text-[var(--muted)]">まだ登録されていません</p>
+        )}
       </div>
-
-      {/* 受け渡しの履歴は画面の下の「これまでの記録」へ (v1.50.4) */}
-
-      <BoardMessages
-        scope="club_key"
-        date={null}
-        initialMessages={initialMessages}
-        currentUserId={currentUserId}
-      />
     </section>
+
+    <KeysHistory kind="club-key" revision={historyRevision} />
+
+    {/*
+     * 文言は押すと何が起きるかを書く (v1.31.11)。
+     * 閲覧のみ (v1.30) は鍵を受け取らないので、ボタンごと出さない
+     */}
+    {canWrite ? (
+      <button
+        type="button"
+        onClick={claim}
+        disabled={pending || isMine}
+        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[var(--tint-solid)] text-[17px] font-semibold text-white transition-transform active:scale-[0.98] disabled:bg-[var(--fill)] disabled:text-[var(--muted)]"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="8" cy="15" r="4" />
+          <path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2" />
+        </svg>
+        {isMine ? "自分が持っています" : "受け取った"}
+      </button>
+    ) : null}
+    </>
   );
 }
-

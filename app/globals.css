@@ -12,16 +12,26 @@
  * 「BREAKは赤」のような**意味を持つ色**で、テーマでは変えない。
  */
 :root {
-  --background: #ffffff;
+  /*
+   * v1.65 (UI v4): iOS のグループ表示に合わせて、地は薄いグレー、カード (--cell) は白。
+   * lib/theme.ts の THEME_COLORS・manifest・viewport の themeColor と同じ値にすること
+   */
+  --background: #f2f2f7;
   --foreground: #1f2933;
   /* v1.50.2: var(--cell)・var(--fill) の上でも AA になるよう少し濃く (前は #64748b で 4.26) */
   --muted: #566376;
   --border: #e2e8f0;
   --surface: #f8fafc;
 
-  /* 主ボタン・選択中のチップ。前景色を背景に敷いて反転させる */
-  --primary: #1f2933;
+  /* 主ボタン・選択中のチップ。v1.67 から Figma「UI案 v4」に合わせて青 (白い文字で AA 5:1 以上) */
+  --primary: #0066d6;
   --primary-fg: #ffffff;
+  /* 頭文字の丸などの薄い青 (v1.67) */
+  --tint-soft: #e3eefb;
+  /* タブバーの選んでいるタブの下の丸 (v1.67 / Figma B1) */
+  --tab-lens: rgba(118, 118, 128, 0.16);
+  /* 未回答の帯と点 (v1.67) */
+  --status-none-dot: #c7c7cc;
 
   /* エラー・取り消しなど、注意を引く必要があるもの */
   --danger-fg: #8b1a10;
@@ -63,6 +73,10 @@
   --status-absent-solid: #c0392b;
   --status-absent-fg: #c0392b;
   --status-absent-bg: #fdecea;
+  /* 帯と点の色 (v1.67 / Figma B2)。文字を載せないので明るい色でよい */
+  --status-present-dot: #34c759;
+  --status-partial-dot: #ff9500;
+  --status-absent-dot: #ff3b30;
 
   /* 土曜日の日付・折衝バッジの青 / OBバッジの赤紫 */
   --info: #2f6fb5;
@@ -105,7 +119,7 @@
    * v1.50.2: iOS の #007aff は白の上で 4.0:1 しかなく、SPEC §12 の AA (4.5:1) に届かない。
    * 文字の青は var(--cell)・var(--fill) の上でも 4.5 以上になる値にした
    */
-  --cell: #f2f2f7;
+  --cell: #ffffff;
   --separator: rgba(60, 60, 67, 0.16);
   --fill: rgba(118, 118, 128, 0.12);
   --tint: #0060c8;
@@ -125,9 +139,12 @@
   --border: #444c56;
   --surface: #2d333b;
 
-  /* 明るいグレーを敷いて暗い文字を乗せる (ライトの反転) */
-  --primary: #e6edf3;
-  --primary-fg: #1b1f24;
+  /* v1.67: ライトと同じく青。暗い地でも沈まない明るさにする */
+  --primary: #2a74d9;
+  --primary-fg: #ffffff;
+  --tint-soft: rgba(122, 185, 255, 0.18);
+  --tab-lens: rgba(255, 255, 255, 0.14);
+  --status-none-dot: #545458;
 
   /* 暗い面の上では、濃い赤は沈んで読めない。明度を上げて彩度を下げる */
   --danger-fg: #ff9a8f;
@@ -155,6 +172,9 @@
   --status-absent-solid: #b3352a;
   --status-absent-fg: #ff9a8f;
   --status-absent-bg: #3f2422;
+  --status-present-dot: #30d158;
+  --status-partial-dot: #ff9f0a;
+  --status-absent-dot: #ff453a;
 
   /* 暗い地の上では沈むので、どちらも明度を上げる */
   --info: #6cb0f5;
@@ -253,6 +273,27 @@
     inset 0 1px 0.5px var(--glass-rim-top),
     0 0 0 0.5px var(--glass-border),
     0 2px 6px rgba(0, 0, 0, 0.12);
+}
+/* タブバーのレンズ (v1.65)。前のタブから今のタブへ滑り、途中で少し横に伸びる */
+.tab-lens {
+  transform: translateX(var(--lens-x));
+  animation: tab-lens-move 0.46s var(--ease-smooth);
+}
+@keyframes tab-lens-move {
+  from {
+    transform: translateX(var(--lens-from));
+  }
+  45% {
+    transform: translateX(calc((var(--lens-from) + var(--lens-x)) / 2)) scale(1.14, 0.92);
+  }
+  to {
+    transform: translateX(var(--lens-x));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-lens {
+    animation: none;
+  }
 }
 /* 押したときにガラスが少し縮んで明るくなる (iOS 26 のボタンと同じ手触り) */
 .glass-press {
@@ -640,5 +681,121 @@ html.native-app [data-header-action] {
 @media (display-mode: standalone) {
   .app-top {
     padding-top: calc(env(safe-area-inset-top) + 14px);
+  }
+}
+
+/*
+ * 日本語の改行 (SPEC §12「UI v4」/ v1.65)
+ *
+ * Chrome・Edge・Android は CSS だけで文節ごとに折り返せる (word-break: auto-phrase)。
+ * iPhone のブラウザは効かないので、見出しやボタンは <Phrase> (BudouX) で切れ目を渡す。
+ * 文の最後の行に1文字だけ残らないよう、段落は text-wrap: pretty
+ */
+@supports (word-break: auto-phrase) {
+  :lang(ja) {
+    word-break: auto-phrase;
+  }
+}
+p,
+li {
+  text-wrap: pretty;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+.phrase {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 画面の中央に浮かぶ窓 (SPEC §12「UI v4」/ v1.65)
+ *
+ * 少し縮んだ所からふくらんで出る。地は 94% の不透明で、下はほとんど透けない
+ * (透けすぎると中の文字が読みにくい。Haru 2026-12-11)
+ */
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.dialog-pop {
+  animation: dialog-pop 0.32s var(--ease-spring);
+}
+.dialog-float {
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-rim-top),
+    0 0 0 0.5px var(--glass-border),
+    0 18px 48px rgba(0, 0, 0, 0.22);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog-pop {
+    animation: none;
+  }
+}
+
+/*
+ * ロゴの後光 (SPEC §12「UI v4」/ v1.65)
+ *
+ * 色は起動画面の光線 (components/Splash.tsx の COLORS) と同じ系統。
+ * 細い光の筋を円すいの階調で並べ、外へ向かって消す。ぼかしは使わない
+ */
+.brand-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 95, 126, 0.55) 0deg 3deg,
+    transparent 3deg 14deg,
+    rgba(245, 178, 94, 0.5) 14deg 16deg,
+    transparent 16deg 27deg,
+    rgba(236, 232, 232, 0.9) 27deg 29.5deg,
+    transparent 29.5deg 41deg,
+    rgba(255, 116, 171, 0.45) 41deg 44deg,
+    transparent 44deg 53deg,
+    rgba(111, 118, 255, 0.4) 53deg 55deg,
+    transparent 55deg 66deg,
+    rgba(240, 224, 112, 0.5) 66deg 68deg,
+    transparent 68deg 80deg,
+    rgba(95, 227, 238, 0.4) 80deg 81.5deg,
+    transparent 81.5deg 90deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 30%, rgba(0, 0, 0, 0.6) 48%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 30%, rgba(0, 0, 0, 0.6) 48%, transparent 70%);
+  animation: brand-rays-turn 48s linear infinite;
+}
+@keyframes brand-rays-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-rays {
+    animation: none;
+  }
+}
+
+/* パスキーの確認を待つ間、絵の外の輪が脈打つ (v1.65) */
+@keyframes passkey-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+.passkey-pulse {
+  animation: passkey-pulse 1.2s var(--ease-smooth) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .passkey-pulse {
+    animation: none;
+    opacity: 0.5;
   }
 }

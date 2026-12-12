@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
  * 予定の見た目 (SPEC.md §12 / v1.50 → v1.50.2)
  *
  * 予定の色をそのまま塗ると、色の濃い板が並んで文字も読みにくい。
- * **地は予定の色を混ぜた色・文字は予定の色を濃くした色**にする。左端の色の線は付けない (v1.50.1)。
+ * **地は予定の色を混ぜた色・文字は予定の色を濃くした色**にする。v1.65 から強い色の外周を付ける (UI v4)。v1.67 から外周は全辺同じ太さ (左だけ太くしない)。
  * ライト・ダークのどちらでも読めるよう、背景色・文字色と混ぜて作る (color-mix)。
  *
  * **割合は WCAG AA (4.5:1) を両テーマで満たす値にしてある** (v1.50.2)。ジャンル9色・ナンバー8色・
@@ -28,10 +28,21 @@ export function eventInk(color: string): string {
   return `color-mix(in srgb, ${color} ${INK}%, var(--foreground))`;
 }
 
-/** 地 + 文字。時間表のブロックに使う */
+/** 地 + 文字。時間表・部屋の表のブロックに使う。v1.68 から外周の線は付けない (Haru「コマの枠の周りの線は無くそう」) */
 export function eventBlockStyle(color: string, pale = false): CSSProperties {
   return {
     backgroundColor: eventTint(color, pale),
+    color: eventInk(color),
+  };
+}
+
+/**
+ * 割り振りのコマ (v1.65 → v1.68)。線は付けず、地の濃さで分ける。
+ * 下書きは地をうすくし、公開済みと見分ける (文字の「下書き」は呼び出し側で出す)
+ */
+export function slotFaceStyle(color: string, published = true): CSSProperties {
+  return {
+    backgroundColor: eventTint(color, !published),
     color: eventInk(color),
   };
 }

@@ -27,7 +27,7 @@ export const THEME_LABELS: Record<Theme, string> = {
 
 export const THEME_HINTS: Record<Theme, string> = {
   system: "端末の設定(外観モード) に合わせて切り替わります",
-  light: "白い背景。明るい場所で見やすい",
+  light: "明るい背景。明るい場所で見やすい",
   dark: "グレーの背景。暗い場所でまぶしくない",
 };
 
@@ -39,7 +39,7 @@ export const THEME_HINTS: Record<Theme, string> = {
  * app/globals.css の --background と必ず同じ値にすること。
  */
 const THEME_COLORS: Record<ResolvedTheme, string> = {
-  light: "#ffffff",
+  light: "#f2f2f7",
   dark: "#22272e",
 };
 
@@ -56,14 +56,14 @@ const THEME_COLORS: Record<ResolvedTheme, string> = {
  * 上端を塗ってしまう。Next のメタタグはこの script より前に置かれるため、
  * ここで querySelector すれば必ず見つかる。
  */
-export const THEME_INIT_SCRIPT = `try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var q=window.matchMedia("(prefers-color-scheme: dark)");var f=function(){var t=s==="dark"?"dark":s==="system"?(q.matches?"dark":"light"):"light";if(t==="dark"){document.documentElement.dataset.theme="dark"}else{delete document.documentElement.dataset.theme}var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.name="theme-color";document.head.appendChild(m)}m.content=t==="dark"?${JSON.stringify(THEME_COLORS.dark)}:${JSON.stringify(THEME_COLORS.light)}};f();q.addEventListener("change",function(){s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(s==="system")f()})}catch(e){}`;
+export const THEME_INIT_SCRIPT = `try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var q=window.matchMedia("(prefers-color-scheme: dark)");var f=function(){var t=s==="dark"?"dark":s==="light"?"light":(q.matches?"dark":"light");if(t==="dark"){document.documentElement.dataset.theme="dark"}else{delete document.documentElement.dataset.theme}var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.name="theme-color";document.head.appendChild(m)}m.content=t==="dark"?${JSON.stringify(THEME_COLORS.dark)}:${JSON.stringify(THEME_COLORS.light)}};f();q.addEventListener("change",function(){s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(s!=="dark"&&s!=="light")f()})}catch(e){}`;
 
 /**
  * `<html>` に反映する。ライトは属性を消す。
  *
  * **CSS 側の素の `:root` はライト**。ダークは属性が付いたときだけ効く形なので、
  * 既定を切り替えるのは上の script と readStoredTheme だけで済む
- * (v1.17 でダーク、v1.39 でライトに戻した)。
+ * (v1.17 でダーク、v1.39 でライト、v1.68 で自動にした)。
  * CSS の役割を入れ替えると、全トークンを書き直すことになる。
  */
 export function applyTheme(choice: Theme): void {
@@ -93,17 +93,17 @@ export function resolveTheme(choice: Theme): ResolvedTheme {
 }
 
 /**
- * 保存済みの選択。**未設定・壊れた値はライト扱い**(v1.39。v1.17〜v1.38 はダーク)。
+ * 保存済みの選択。**未設定・壊れた値は「自動」扱い**(v1.68。v1.39〜v1.67 はライト、
+ * v1.17〜v1.38 はダーク)。Haru「外観モードはデフォルト自動で」。
  *
- * 判定は「`dark` と保存されているか」で見る。自分でダークを選んだ人は
- * `dark` が保存されているので、この変更では変わらない。
+ * 自分でライト・ダークを選んだ人はその値が保存されているので、この変更では変わらない。
  */
 export function readStoredTheme(): Theme {
   try {
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "dark" || stored === "system" ? stored : "light";
+    return stored === "dark" || stored === "light" ? stored : "system";
   } catch {
-    return "light";
+    return "system";
   }
 }
 

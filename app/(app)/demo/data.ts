@@ -116,7 +116,18 @@ export function demoCalendar(isOb: boolean) {
         slot({
           id: `f136-${n}`, roomId: 6, startTime: from, endTime: "23:50", status: "open",
           claims: r(41) < 0.5
-            ? [{ id: `cl136-${n}`, userId: "u2", username: "23LOCKはなこ", startTime: "16:00", endTime: "17:30", purpose: null }]
+            ? [
+                {
+                  id: `cl136-${n}`,
+                  userId: "u2",
+                  username: "23LOCKはなこ",
+                  startTime: "16:00",
+                  endTime: "17:30",
+                  usageType: "number",
+                  numberMasked: true,
+                  purpose: null,
+                },
+              ]
             : [],
         }),
       );
@@ -130,7 +141,21 @@ export function demoCalendar(isOb: boolean) {
 
     // ---- 自分の空き使用 (たまに) ----
     if (r(50) < 0.15 && blocks.some((b) => b.id === `f136-${n}`)) {
-      events.push(ev({ kind: "claim", sourceId: `c-${n}`, date, title: "空き使用(個人練)", startTime: "20:00", endTime: "21:30", location: ROOM_NAMES[6] }));
+      events.push(
+        ev({
+          kind: "claim",
+          sourceId: `c-${n}`,
+          date,
+          title: "BREAK練(空き申請)",
+          genreCode: "BREAK",
+          genreId: 1,
+          claimUsageType: "genre",
+          claimOwnerId: DEMO_USER_ID,
+          startTime: "20:00",
+          endTime: "21:30",
+          location: ROOM_NAMES[6],
+        }),
+      );
     }
 
     // ---- ナンバー練 ----
@@ -229,12 +254,15 @@ export function demoCalendar(isOb: boolean) {
             { room_id: 6, is_unlocked: true, updated_at: new Date(Date.now() - 15 * 60_000).toISOString(), profiles: { username: "22BREAKたろう" } },
           ],
           roomMessages: [
-            { id: "m1", body: "控室136は開けていないけど、鍵はリハ室にいる人が持ってます", userId: "u2", username: "23LOCKはなこ", createdAt: new Date().toISOString() },
+            { id: "m1", roomId: 6, body: "控室136は開けていないけど、鍵はリハ室にいる人が持ってます", userId: "u2", username: "23LOCKはなこ", createdAt: new Date().toISOString() },
           ],
           keyHolderRows: [
             { id: "k1", userId: "u3", username: "21HIPHOPじろう", takenAt: new Date(Date.now() - 3 * 3600_000).toISOString() },
+            { id: "k0", userId: "u2", username: "23LOCKはなこ", takenAt: new Date(Date.now() - 27 * 3600_000).toISOString() },
           ],
-          keyMessages: [],
+          keyMessages: [
+            { id: "km1", body: "練習場所へ持っていきます", userId: "u3", username: "21HIPHOPじろう", createdAt: new Date(Date.now() - 15 * 60_000).toISOString() },
+          ],
         },
   };
 }

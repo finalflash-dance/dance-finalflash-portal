@@ -31,10 +31,11 @@ export function SetupNotice() {
           して URL / anon key / service role key を記入する
         </li>
         <li>
+          3役にするアカウントを
           <code className="rounded bg-[var(--surface)] px-1">
-            npm run set-passphrase
+            npm run set-role -- ユーザーID admin
           </code>{" "}
-          で合言葉3種を投入する
+          で最初の3役にする
         </li>
         <li>dev サーバーを再起動する</li>
       </ol>

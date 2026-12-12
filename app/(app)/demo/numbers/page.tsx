@@ -9,8 +9,24 @@ export default function DemoNumbers() {
       <NumberCalendarClient
         currentUserId={DEMO_USER_ID}
         numbers={[
-          { id: "num-1", name: "秋ナンバー", isOwner: true, memberCount: 8 },
-          { id: "num-2", name: "縦イベ HIPHOP", isOwner: false, memberCount: 14 },
+          {
+            id: "num-1",
+            name: "秋ナンバー",
+            isOwner: true,
+            isMember: true,
+            ownerName: "22BREAKたろう",
+            memberCount: 8,
+            nextEvent: { date: today, startTime: "21:00" },
+          },
+          {
+            id: "num-2",
+            name: "縦イベ HIPHOP",
+            isOwner: false,
+            isMember: true,
+            ownerName: "22HIPHOPけん",
+            memberCount: 14,
+            nextEvent: { date: addDays(today, 3), startTime: "19:00" },
+          },
         ]}
         numbersError={null}
         studioGenres={[

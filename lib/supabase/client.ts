@@ -15,5 +15,7 @@ export function createClient(): SupabaseClient {
   if (!hasSupabaseEnv()) {
     return createDemoClient() as SupabaseClient;
   }
-  return createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  return createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { experimental: { passkey: true } },
+  });
 }

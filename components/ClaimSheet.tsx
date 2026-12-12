@@ -1,25 +1,36 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { DayBlock } from "@/components/DayGrid";
 import {
   ErrorMessage,
+  Segmented,
   buttonClass,
   inputClass,
   secondaryButtonClass,
 } from "@/components/ui";
-import { freeRanges, stepOptions, validateClaim } from "@/lib/claims";
 import {
+  freeRanges,
+  stepOptions,
+  validateClaim,
+  validateClaimTarget,
+  type ClaimGenreOption,
+  type ClaimNumberOption,
+} from "@/lib/claims";
+import {
+  GENRE_BY_ID,
+  GENRE_COLORS,
   SLOT_CLAIMED_COLOR,
   SLOT_OPEN_COLOR,
   SLOT_UNAVAILABLE_COLOR,
-  GENRE_COLORS,
   type GenreCode,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useRoomById } from "@/lib/rooms";
+import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import {
   CLAIM_STEP_MINUTES,
@@ -29,24 +40,25 @@ import {
   formatTimeRange,
   toMinutes,
 } from "@/lib/time";
+import { showToast } from "@/lib/toast";
 import type { DateString } from "@/lib/types";
 
 /**
- * 空き申請シート (SPEC.md §6.1「空き申請フロー」)
+ * 空き申請シート (SPEC.md §6.1「空き申請フロー」・v1.57更新)
  *
  * 1. 対象部屋の当日タイムバー(9〜22時)を描画。不可・公式練・申請済は塞がった表示
- * 2. 空き範囲内で開始/終了を10分刻みで選択。**範囲外は選択肢に出さない**ので
- *    視覚的に選べない (SPEC は「ドラッグまたはプルダウン」を許容しており、
- *    スマホでの確実性とアクセシビリティからプルダウンを採る)
- * 3. 確認画面: 名前(自動)/申請場所/申請日時/用途メモ →「はい/いいえ」
- * 4. claims へ insert。**排他制約違反(23P01)は必ず起こりうる**ので、
- *    「その時間帯は先に申請が入りました」と出して最新状態を取り直す
+ * 2. 空き範囲内で開始/終了を10分刻みで選択(同日・同部屋の既存申請すべてと重複させない)
+ * 3. 用途は「ジャンル練(自分の1・2・3ジャン)」か「ナンバー練(参加中ナンバー)」のみ
+ * 4. 確認画面: 申請場所 / 申請日時 / 用途 / メモ →「はい/いいえ」
+ * 5. claims へ insert。排他制約違反(23P01)は必ず起こりうるので最新状態を取り直す
  */
 
 /** PostgreSQL の排他制約違反。同時申請で必ず片方がこれになる */
 const EXCLUSION_VIOLATION = "23P01";
-/** 10分刻みの CHECK 制約違反 */
+/** CHECK 制約違反 */
 const CHECK_VIOLATION = "23514";
+/** RLS 権限エラー */
+const INSUFFICIENT_PRIVILEGE = "42501";
 
 const BAR_HEIGHT = 260;
 
@@ -56,6 +68,8 @@ export function ClaimSheet({
   initialRange,
   roomBlocks,
   currentUserId,
+  myGenres,
+  myNumbers,
   onClose,
 }: {
   date: DateString;
@@ -63,10 +77,14 @@ export function ClaimSheet({
   slot: DayBlock;
   /** タップした空き区間 */
   initialRange: { startTime: string; endTime: string };
-  /** 同じ部屋・同じ日の全 slot。タイムバーの「塞がり」表示に使う */
+  /** 同じ部屋・同じ日の全 slot。タイムバーと部屋全体の重複検証に使う */
   roomBlocks: DayBlock[];
   /** 申請者。RLS ins_claims が auth.uid() との一致を要求する */
   currentUserId: string;
+  /** 自分の 1・2・3ジャン。未指定時はシート内で取得する */
+  myGenres?: ClaimGenreOption[];
+  /** 参加中のナンバー一覧。未指定時はシート内で取得する */
+  myNumbers?: ClaimNumberOption[];
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -75,10 +93,149 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
+  const [usageType, setUsageType] = useState<"genre" | "number">("genre");
+
+  const [fetchedGenres, setFetchedGenres] = useState<ClaimGenreOption[]>(
+    () => myGenres ?? [],
+  );
+  const [fetchedNumbers, setFetchedNumbers] = useState<ClaimNumberOption[]>(
+    () => myNumbers ?? [],
+  );
+  const [loadingTargets, setLoadingTargets] = useState(
+    () => myGenres === undefined || myNumbers === undefined,
+  );
+
+  useEffect(() => {
+    if (myGenres !== undefined && myNumbers !== undefined) {
+      setFetchedGenres(myGenres);
+      setFetchedNumbers(myNumbers);
+      setLoadingTargets(false);
+      return;
+    }
+
+    let cancelled = false;
+    async function loadTargets() {
+      const supabase = createClient();
+      const [profileRes, subgenresRes, membershipsRes] = await Promise.all([
+        myGenres === undefined
+          ? supabase
+              .from("profiles")
+              .select("main_genre_id")
+              .eq("user_id", currentUserId)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        myGenres === undefined
+          ? supabase
+              .from("user_subgenres")
+              .select("slot, genre_id")
+              .eq("user_id", currentUserId)
+              .order("slot")
+          : Promise.resolve({ data: null }),
+        myNumbers === undefined
+          ? supabase
+              .from("number_members")
+              .select("number_id")
+              .eq("user_id", currentUserId)
+          : Promise.resolve({ data: null }),
+      ]);
+
+      if (myGenres === undefined) {
+        const seen = new Set<number>();
+        const list: ClaimGenreOption[] = [];
+        const addGenre = (id: number | null | undefined) => {
+          if (id == null || seen.has(id)) return;
+          const def = GENRE_BY_ID.get(id);
+          if (!def) return;
+          seen.add(id);
+          list.push({ id: def.id, code: def.code });
+        };
+        addGenre(
+          (profileRes.data as { main_genre_id: number | null } | null)
+            ?.main_genre_id,
+        );
+        for (const row of (subgenresRes.data ?? []) as {
+          genre_id: number;
+        }[]) {
+          addGenre(row.genre_id);
+        }
+        if (!cancelled) setFetchedGenres(list);
+      } else if (!cancelled) {
+        setFetchedGenres(myGenres);
+      }
+
+      if (myNumbers === undefined) {
+        const memberIds = Array.from(
+          new Set(
+            ((membershipsRes.data ?? []) as { number_id: string }[]).map(
+              (m) => m.number_id,
+            ),
+          ),
+        );
+        if (memberIds.length === 0) {
+          if (!cancelled) setFetchedNumbers([]);
+        } else {
+          const { data: nums } = await supabase
+            .from("numbers")
+            .select("id, name")
+            .in("id", memberIds)
+            .order("name");
+          if (!cancelled) {
+            setFetchedNumbers((nums ?? []) as ClaimNumberOption[]);
+          }
+        }
+      } else if (!cancelled) {
+        setFetchedNumbers(myNumbers);
+      }
+
+      if (!cancelled) setLoadingTargets(false);
+    }
+
+    void loadTargets();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, myGenres, myNumbers]);
+
+  const resolvedGenres = myGenres ?? fetchedGenres;
+  const resolvedNumbers = myNumbers ?? fetchedNumbers;
+
+  const [selectedGenreId, setSelectedGenreId] = useState<number | null>(
+    () => myGenres?.[0]?.id ?? null,
+  );
+  const [selectedNumberId, setSelectedNumberId] = useState<string | null>(
+    () => myNumbers?.[0]?.id ?? null,
+  );
+
+  // 非同期取得完了後に最初の選択肢を自動で選ぶ
+  useEffect(() => {
+    if (
+      resolvedGenres.length > 0 &&
+      (selectedGenreId === null ||
+        !resolvedGenres.some((g) => g.id === selectedGenreId))
+    ) {
+      setSelectedGenreId(resolvedGenres[0].id);
+    }
+  }, [resolvedGenres, selectedGenreId]);
+
+  useEffect(() => {
+    if (
+      resolvedNumbers.length > 0 &&
+      (selectedNumberId === null ||
+        !resolvedNumbers.some((n) => n.id === selectedNumberId))
+    ) {
+      setSelectedNumberId(resolvedNumbers[0].id);
+    }
+  }, [resolvedNumbers, selectedNumberId]);
+
+  // 同日・同部屋の全申請で重複チェックと空きレンジ抽出を行う
+  const roomClaims = useMemo(
+    () => roomBlocks.flatMap((block) => block.claims),
+    [roomBlocks],
+  );
 
   // タップした区間を含む空き範囲。ここから外は選ばせない
   const range = useMemo(() => {
-    const ranges = freeRanges(slot, slot.claims);
+    const ranges = freeRanges(slot, roomClaims);
     return (
       ranges.find(
         (r) =>
@@ -87,7 +244,7 @@ export function ClaimSheet({
       ) ??
       ranges[0] ?? { startTime: slot.startTime, endTime: slot.endTime }
     );
-  }, [slot, initialRange]);
+  }, [slot, roomClaims, initialRange]);
 
   const options = useMemo(() => stepOptions(range), [range]);
   const [startTime, setStartTime] = useState(options[0] ?? range.startTime);
@@ -109,28 +266,71 @@ export function ClaimSheet({
   }
 
   const room = roomById.get(slot.roomId);
-  const validation = validateClaim(slot, slot.claims, startTime, endTime);
+  const timeValidation = validateClaim(slot, roomClaims, startTime, endTime);
+  const targetValidation = validateClaimTarget(
+    usageType === "genre"
+      ? { usageType: "genre", genreId: selectedGenreId }
+      : { usageType: "number", numberId: selectedNumberId },
+    resolvedGenres,
+    resolvedNumbers,
+  );
+  const validation = !timeValidation.ok ? timeValidation : targetValidation;
+
+  const selectedGenre = resolvedGenres.find((g) => g.id === selectedGenreId);
+  const selectedNumber = resolvedNumbers.find((n) => n.id === selectedNumberId);
+  const targetLabel =
+    usageType === "genre"
+      ? `${selectedGenre?.code ?? "ジャンル"}練`
+      : selectedNumber?.name ?? "ナンバー練";
 
   async function submit() {
+    if (!validation.ok) return;
     setPending(true);
     setError(null);
 
     const supabase = createClient();
-    const { error: insertError } = await supabase.from("claims").insert({
+    const trimmedPurpose = purpose.trim() || null;
+
+    let { error: insertError } = await supabase.from("claims").insert({
       slot_id: slot.id,
       // RLS の ins_claims が user_id = auth.uid() を要求するため、
       // 他人になりすました値を入れても DB で弾かれる
       user_id: currentUserId,
+      date,
+      room_id: slot.roomId,
       start_time: startTime,
       end_time: endTime,
-      purpose: purpose.trim() || null,
+      usage_type: usageType,
+      genre_id: usageType === "genre" ? selectedGenreId : null,
+      number_id: usageType === "number" ? selectedNumberId : null,
+      purpose: trimmedPurpose,
     });
+
+    // マイグレーション 0034 未適用の環境でも動作させるフォールバック。
+    // ナンバー名は平文メモに入れない (非参加者にも見える旧列のため)。
+    if (insertError && isMissingRelation(insertError)) {
+      const fallbackPurpose =
+        usageType === "genre"
+          ? trimmedPurpose
+            ? `${selectedGenre?.code ?? ""}練: ${trimmedPurpose}`.slice(0, 40)
+            : `${selectedGenre?.code ?? "ジャンル"}練`
+          : "ナンバー練";
+
+      const fallback = await supabase.from("claims").insert({
+        slot_id: slot.id,
+        user_id: currentUserId,
+        start_time: startTime,
+        end_time: endTime,
+        purpose: fallbackPurpose,
+      });
+      insertError = fallback.error;
+    }
 
     setPending(false);
 
     if (insertError) {
       if (insertError.code === EXCLUSION_VIOLATION) {
-        // SPEC §6.1-4: 同時申請の重複は DB で必ず片方が失敗する
+        // SPEC §6.1-5: 同時申請・同部屋の重複は DB で必ず片方が失敗する
         setError(
           "その時間帯は先に申請が入りました。最新の状態を読み込みます。",
         );
@@ -141,10 +341,17 @@ export function ClaimSheet({
         setError(`時刻は${CLAIM_STEP_MINUTES}分刻みで選んでください。`);
         return;
       }
+      if (insertError.code === INSUFFICIENT_PRIVILEGE) {
+        setError(
+          "所属しているジャンル・ナンバー、または公開中の空き枠の中で申請してください。",
+        );
+        return;
+      }
       setError(dbErrorMessage("申請に失敗しました", insertError));
       return;
     }
 
+    showToast("空き時間を申請しました");
     onClose();
     router.refresh();
   }
@@ -175,7 +382,10 @@ export function ClaimSheet({
                 label="申請日時"
                 value={`${formatDateLabel(date)} ${formatTimeRange(startTime, endTime)}`}
               />
-              <Row label="申請内容" value={purpose.trim() || "個人練"} />
+              <Row label="用途" value={targetLabel} />
+              {purpose.trim() ? (
+                <Row label="メモ" value={purpose.trim()} />
+              ) : null}
             </dl>
 
             <ErrorMessage>{error}</ErrorMessage>
@@ -205,6 +415,21 @@ export function ClaimSheet({
             <p className="mt-1 text-[15px] text-[var(--muted)]">
               {room?.name} / {formatDateLabel(date)}
             </p>
+
+            <div className="mt-4">
+              <Segmented
+                label="用途"
+                value={usageType}
+                onChange={(next) => {
+                  setUsageType(next);
+                  setError(null);
+                }}
+                options={[
+                  { value: "genre", label: "ジャンル練" },
+                  { value: "number", label: "ナンバー練" },
+                ]}
+              />
+            </div>
 
             <div className="mt-4 flex gap-4">
               <TimeBar blocks={roomBlocks} />
@@ -246,9 +471,116 @@ export function ClaimSheet({
                   </select>
                 </label>
 
+                {usageType === "genre" ? (
+                  <div>
+                    <span className="block text-[15px] font-medium">
+                      対象ジャンル
+                    </span>
+                    {loadingTargets && resolvedGenres.length === 0 ? (
+                      <p className="mt-1.5 text-[13px] text-[var(--muted)]">
+                        読み込み中…
+                      </p>
+                    ) : resolvedGenres.length === 0 ? (
+                      <p className="mt-1.5 text-[13px] text-[var(--muted)]">
+                        所属ジャンルが未設定です
+                      </p>
+                    ) : (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {resolvedGenres.map((genre) => {
+                          const selected = genre.id === selectedGenreId;
+                          const color = GENRE_COLORS[genre.code];
+                          return (
+                            <button
+                              key={genre.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setSelectedGenreId(genre.id)}
+                              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-[13px] font-bold transition-opacity ${
+                                selected
+                                  ? ""
+                                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)]"
+                              }`}
+                              style={
+                                selected
+                                  ? {
+                                      backgroundColor: color.bg,
+                                      color: color.fg,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {genre.code}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <span className="block text-[15px] font-medium">
+                      対象ナンバー
+                    </span>
+                    {loadingTargets && resolvedNumbers.length === 0 ? (
+                      <p className="mt-1.5 text-[13px] text-[var(--muted)]">
+                        読み込み中…
+                      </p>
+                    ) : resolvedNumbers.length === 0 ? (
+                      <div className="mt-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px]">
+                        <p className="text-[var(--muted)]">
+                          参加中のナンバーがありません
+                        </p>
+                        <Link
+                          href="/number-cal"
+                          onClick={onClose}
+                          className="mt-1 inline-block font-medium text-[var(--tint)] underline underline-offset-2"
+                        >
+                          ナンバー一覧へ
+                        </Link>
+                      </div>
+                    ) : resolvedNumbers.length <= 6 ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {resolvedNumbers.map((num) => {
+                          const selected = num.id === selectedNumberId;
+                          return (
+                            <button
+                              key={num.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setSelectedNumberId(num.id)}
+                              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                                selected
+                                  ? "bg-[var(--tint-solid)] text-white"
+                                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)]"
+                              }`}
+                            >
+                              {num.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label="ナンバーを選ぶ"
+                        className={inputClass}
+                        value={selectedNumberId ?? ""}
+                        onChange={(e) =>
+                          setSelectedNumberId(e.target.value || null)
+                        }
+                      >
+                        {resolvedNumbers.map((num) => (
+                          <option key={num.id} value={num.id}>
+                            {num.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
                 <label className="block">
                   <span className="text-[15px] font-medium">
-                    用途メモ{" "}
+                    メモ
                     <span className="font-normal text-[var(--muted)]">
                       (任意)
                     </span>
@@ -258,13 +590,15 @@ export function ClaimSheet({
                     value={purpose}
                     onChange={(e) => setPurpose(e.target.value)}
                     maxLength={40}
-                    placeholder="個人練"
+                    placeholder={
+                      usageType === "genre" ? "基礎練など" : "振付確認など"
+                    }
                   />
                 </label>
               </div>
             </div>
 
-            {!validation.ok ? (
+            {!loadingTargets && !validation.ok ? (
               <p className="mt-3 text-[15px] text-[var(--danger-fg)]">
                 {validation.message}
               </p>
@@ -278,7 +612,7 @@ export function ClaimSheet({
                   setError(null);
                   setConfirming(true);
                 }}
-                disabled={!validation.ok}
+                disabled={loadingTargets || !validation.ok}
                 className={buttonClass}
               >
                 確認へ進む

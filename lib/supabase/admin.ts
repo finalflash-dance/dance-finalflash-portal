@@ -18,6 +18,7 @@ import { SUPABASE_URL, requireServiceRoleKey } from "@/lib/env";
 export function createAdminClient() {
   return createClient(SUPABASE_URL, requireServiceRoleKey(), {
     auth: {
+      experimental: { passkey: true },
       persistSession: false,
       autoRefreshToken: false,
     },

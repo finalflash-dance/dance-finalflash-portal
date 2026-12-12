@@ -7,15 +7,25 @@ import { useEffect, useState } from "react";
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { confirmAction } from "@/lib/confirm";
 import {
+  GENRE_BY_ID,
   GENRE_COLORS,
   SLOT_CLAIMED_COLOR,
   SLOT_OPEN_COLOR,
   SLOT_UNAVAILABLE_COLOR,
   type GenreCode,
 } from "@/lib/constants";
-import { splitOpenSlot, type ClaimInfo, type OpenSegment } from "@/lib/claims";
+import {
+  claimDisplayLabel,
+  claimVisibleNote,
+  splitOpenSlot,
+  type ClaimGenreOption,
+  type ClaimInfo,
+  type ClaimNumberOption,
+  type OpenSegment,
+} from "@/lib/claims";
 import { dbErrorMessage } from "@/lib/error-message";
 import { eventBlockStyle } from "@/lib/event-style";
+import { numberColor } from "@/lib/numbers";
 import { useCanWrite } from "@/lib/role";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
@@ -28,6 +38,7 @@ import {
   fromMinutes,
   toMinutes,
 } from "@/lib/time";
+import { showToast } from "@/lib/toast";
 import type { DateString, SlotStatus } from "@/lib/types";
 
 /**
@@ -38,10 +49,9 @@ import type { DateString, SlotStatus } from "@/lib/types";
  *   その日 slot が1件も無い部屋列は非表示にして幅を節約する
  * - 行は 09:00〜22:00 の時間軸 (30分刻みの目盛)
  * - **空きコマ (status='open') は枠内をさらに分割**して描く:
- *   申請済の時間帯は申請者username入りブロック、残りは「空き」ブロック
+ *   申請済の時間帯は用途ラベル・色ブロック、残りは「空き」ブロック
  * - **スマホの幅に収める** (v1.31.10)。列は画面の幅を部屋の数で割り、
- *   縦はその日の予定がある時間帯だけを 1時間 34px で描く。以前は列 112px・
- *   1時間 48px の固定で、上下左右にスクロールしないと全体が見えなかった。
+ *   縦はその日の予定がある時間帯だけを 1時間 34px で描く。
  *   部屋が多くて1列が MIN_COLUMN_WIDTH を切るときだけ横スクロールにする
  */
 
@@ -60,19 +70,17 @@ export interface DayBlock {
 
 /** 1列の最小幅。これより狭くなる部屋数のときだけ横スクロールにする */
 const MIN_COLUMN_WIDTH = 46;
-const TIME_COLUMN_WIDTH = 34;
 /**
- * 縦の縮尺。09:00〜22:00 = 780分なので、この値が日別ビューの高さを決める。
- * 1.2 だと 936px あり、施錠ボードとミニカレンダーの下でほぼ画面外だった。
- * 0.8 = 624px なら、90分のコマでも 72px 取れて2行の文字が収まる。
+ * 時刻の列。v1.68 で 34px → 48px。時刻がカードの端ぎりぎりに出ていた (Haru「余裕を持たせよう」)
  */
-const PX_PER_MINUTE = 34 / 60;
+const TIME_COLUMN_WIDTH = 48;
+/** 1時間 44px (v1.68。34px では名前と時刻の2行で70分のコマが切れていた) */
+const PX_PER_MINUTE = 44 / 60;
 /** これより低いブロックは時刻の行を省く (label だけにする) */
-const COMPACT_BLOCK_HEIGHT = 28;
-/**
- * これより低いブロックは文字を出さず色だけにする (v1.51.2)。練習の間の10分ほどの空きで
- * 「空き」の文字が上下で切れていた。押せば中身が出る
- */
+const COMPACT_BLOCK_HEIGHT = 30;
+/** これより高いブロックは3行目 (申請した人・メモ) を出す */
+const DETAIL_BLOCK_HEIGHT = 64;
+/** これより低いブロックは文字を出さず色だけにする (v1.51.2) */
 const LABEL_MIN_HEIGHT = 16;
 
 /** グリッド上に描く1ブロック。slot そのものか、空きコマを分割した区間 */
@@ -91,17 +99,23 @@ export function DayGrid({
   date,
   blocks,
   currentUserId,
+  myGenres,
+  myNumbers,
   onOpenGenre,
+  onOpenClaim,
 }: {
   date: DateString;
   blocks: DayBlock[];
   currentUserId: string;
+  myGenres?: ClaimGenreOption[];
+  myNumbers?: ClaimNumberOption[];
   /**
    * 公式練を押したとき (v1.51.2)。渡すと、他の表示と同じ出欠の窓を呼び出し側で開く。
    * 渡さないときは今までどおりこの部品の詳細の窓
    */
   onOpenGenre?: (slot: DayBlock) => void;
-  /** 折衝以上か。他人の申請も取消せる (SPEC §6.1-5) */
+  /** 空き申請(参加対象のジャンル練/ナンバー練)を押したときに出欠管理窓を開く (v1.58) */
+  onOpenClaim?: (slot: DayBlock, claim: ClaimInfo) => void;
 }) {
   const [selected, setSelected] = useState<Drawable | null>(null);
   const [claiming, setClaiming] = useState<{
@@ -138,7 +152,7 @@ export function DayGrid({
 
   if (flatRooms.length === 0) {
     return (
-      <p className="rounded-xl bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
+      <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
         {formatDateLabel(date)} の練習予定はありません
       </p>
     );
@@ -157,7 +171,7 @@ export function DayGrid({
        * 見た目は時間表 (DayTimeline) とそろえる (v1.51.2)。枠線で囲んだ表をやめ、
        * 部屋の名前は線で区切らずに並べ、時刻は目盛の線の左に小さく置く
        */}
-      <div className="h-scroll overflow-x-auto overflow-y-hidden rounded-xl bg-[var(--cell)]">
+      <div className="h-scroll overflow-x-auto overflow-y-hidden rounded-2xl bg-[var(--cell)]">
         <div
           className="pb-3"
           style={{ width: `max(100%, ${TIME_COLUMN_WIDTH + flatRooms.length * MIN_COLUMN_WIDTH}px)` }}
@@ -199,7 +213,7 @@ export function DayGrid({
                 minute % 60 === 0 ? (
                   <div
                     key={minute}
-                    className="absolute right-1.5 -translate-y-1/2 text-[10px] text-[var(--muted)] tabular-nums"
+                    className="absolute right-2.5 -translate-y-1/2 text-[11px] text-[var(--muted)] tabular-nums"
                     style={{ top: (minute - dayStart) * PX_PER_MINUTE }}
                   >
                     {fromMinutes(minute)}
@@ -229,11 +243,24 @@ export function DayGrid({
                       drawable={drawable}
                       dayStart={dayStart}
                       dayEnd={dayEnd}
-                      onSelect={(target) =>
-                        target.slot.status === "genre" && onOpenGenre
-                          ? onOpenGenre(target.slot)
-                          : setSelected(target)
-                      }
+                      onSelect={(target) => {
+                        if (target.slot.status === "genre" && onOpenGenre) {
+                          onOpenGenre(target.slot);
+                          return;
+                        }
+                        if (target.segment?.kind === "claimed" && onOpenClaim) {
+                          const c = target.segment.claim;
+                          const canAttend =
+                            c.isParticipant ||
+                            (c.usageType === "genre" && c.genreId != null) ||
+                            (c.usageType === "number" && !c.numberMasked && c.numberId != null);
+                          if (canAttend) {
+                            onOpenClaim(target.slot, c);
+                            return;
+                          }
+                        }
+                        setSelected(target);
+                      }}
                     />
                   ))}
               </div>
@@ -262,6 +289,8 @@ export function DayGrid({
           initialRange={claiming.range}
           roomBlocks={blocks.filter((b) => b.roomId === claiming.slot.roomId)}
           currentUserId={currentUserId}
+          myGenres={myGenres}
+          myNumbers={myNumbers}
           onClose={() => setClaiming(null)}
         />
       ) : null}
@@ -294,11 +323,31 @@ function toDrawables(slot: DayBlock): Drawable[] {
     roomId: slot.roomId,
     startTime: segment.startTime,
     endTime: segment.endTime,
-    label: segment.kind === "claimed" ? segment.claim.username : "空き",
-    color: segment.kind === "claimed" ? SLOT_CLAIMED_COLOR : SLOT_OPEN_COLOR,
+    label:
+      segment.kind === "claimed"
+        ? segment.claim.usageType && segment.claim.usageType !== "legacy"
+          ? claimDisplayLabel(segment.claim)
+          : segment.claim.username
+        : "空き",
+    color: segment.kind === "claimed" ? claimColor(segment.claim) : SLOT_OPEN_COLOR,
     slot,
     segment,
   }));
+}
+
+function claimColor(claim: ClaimInfo): { bg: string; fg: string } {
+  if (claim.usageType === "genre") {
+    const code =
+      claim.genreCode ??
+      (claim.genreId != null ? GENRE_BY_ID.get(claim.genreId)?.code : null);
+    if (code && code in GENRE_COLORS) {
+      return GENRE_COLORS[code as GenreCode];
+    }
+  }
+  if (claim.usageType === "number" && !claim.numberMasked && claim.numberId) {
+    return numberColor(claim.numberId);
+  }
+  return SLOT_CLAIMED_COLOR;
 }
 
 function GridBlock({
@@ -321,33 +370,65 @@ function GridBlock({
   // 短いコマで2行を描くと両方とも切れて読めなくなる。
   // 名前のほうが情報量が多いので、入らないときは時刻を落とす
   const compact = height < COMPACT_BLOCK_HEIGHT;
+  const minutes = toMinutes(drawable.endTime) - toMinutes(drawable.startTime);
+  const detail = height >= DETAIL_BLOCK_HEIGHT ? blockDetail(drawable) : null;
 
+  /*
+   * 中身の並べ方 (v1.68。Haru「コマのスカスカを変えよう」)。
+   * 列が広いときは名前を大きく、時刻を1行 (長さ付き) にし、高いコマには申請した人やメモを足す。
+   * 列が細いとき (部屋が多い日) は今までどおり開始と終了を2行に分ける。
+   * 幅はコンテナクエリ (@container) で見る
+   */
   return (
     <button
       type="button"
       onClick={() => onSelect(drawable)}
       title={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
-      aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
-      className="absolute inset-x-[2px] overflow-hidden rounded-[6px] px-1 py-0.5 text-left text-[10px] leading-tight"
+      aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}${detail ? ` ${detail}` : ""}`}
+      className="@container absolute inset-x-[2px] flex flex-col justify-start gap-px overflow-hidden rounded-[8px] px-1.5 py-1 text-left text-[10px] leading-tight @min-[104px]:px-2.5 @min-[104px]:py-1.5"
       style={{
-        top: (start - dayStart) * PX_PER_MINUTE,
-        height,
-        // 時間表と同じく、色を混ぜた地に濃い文字 (v1.51.2)。空きはうすく
+        top: (start - dayStart) * PX_PER_MINUTE + 1,
+        height: height - 2,
+        // 時間表と同じく、色を混ぜた地に濃い文字 (v1.51.2)。空きはうすく。線は付けない (v1.68)
         ...eventBlockStyle(drawable.color.bg, drawable.segment?.kind === "free"),
       }}
     >
       {height >= LABEL_MIN_HEIGHT ? (
-        <span className="block truncate font-bold">{drawable.label}</span>
+        <span className="block truncate text-[11px] font-bold @min-[104px]:text-[14px] @min-[104px]:leading-[18px]">
+          {drawable.label}
+        </span>
       ) : null}
-      {/* 列が細いので、開始と終了は2行に分ける */}
       {compact ? null : (
-        <span className="block opacity-80 tabular-nums">
+        <span className="block tabular-nums opacity-80 @min-[104px]:text-[12px]">
           {drawable.startTime}
-          <br />〜{drawable.endTime}
+          {/* 細い列は2行、広い列は1行に長さを添える */}
+          <span className="block @min-[104px]:inline">〜{drawable.endTime}</span>
+          <span className="hidden @min-[104px]:inline"> ({minutesLabel(minutes)})</span>
         </span>
       )}
+      {detail ? (
+        <span className="mt-0.5 hidden truncate text-[12px] @min-[104px]:block">{detail}</span>
+      ) : null}
     </button>
   );
+}
+
+/** 3行目に出すもの。申請した人とメモ、公式練のメモ */
+function blockDetail(drawable: Drawable): string | null {
+  const segment = drawable.segment;
+  if (segment?.kind === "claimed") {
+    const claim = segment.claim;
+    const note = claimVisibleNote(claim);
+    const who = drawable.label === claim.username ? null : claim.username;
+    return [who, note].filter(Boolean).join("・") || null;
+  }
+  if (segment?.kind === "free") return null;
+  return drawable.slot.note?.trim() || null;
+}
+
+/** 90 → 「90分」、120 → 「2時間」 */
+function minutesLabel(minutes: number): string {
+  return minutes % 60 === 0 && minutes >= 120 ? `${minutes / 60}時間` : `${minutes}分`;
 }
 
 function slotColor(slot: DayBlock) {
@@ -415,6 +496,7 @@ function DetailModal({
    * RLS 側 (del_claims) でも本人だけに絞ってある。
    */
   const canCancel = claim ? claim.userId === currentUserId : false;
+  const visibleNote = claim ? claimVisibleNote(claim) : null;
 
   async function cancelClaim() {
     if (!claim) return;
@@ -439,6 +521,7 @@ function DetailModal({
       setError(dbErrorMessage("取消に失敗しました", deleteError));
       return;
     }
+    showToast("申請を取り消しました");
     onClose();
     router.refresh();
   }
@@ -473,10 +556,16 @@ function DetailModal({
             <dt className="w-16 shrink-0 text-[var(--muted)]">場所</dt>
             <dd>{room?.name ?? "-"}</dd>
           </div>
-          {claim?.purpose ? (
+          {claim ? (
             <div className="flex gap-3">
-              <dt className="w-16 shrink-0 text-[var(--muted)]">用途</dt>
-              <dd>{claim.purpose}</dd>
+              <dt className="w-16 shrink-0 text-[var(--muted)]">申請者</dt>
+              <dd>{claim.username}</dd>
+            </div>
+          ) : null}
+          {visibleNote ? (
+            <div className="flex gap-3">
+              <dt className="w-16 shrink-0 text-[var(--muted)]">メモ</dt>
+              <dd className="whitespace-pre-wrap break-words">{visibleNote}</dd>
             </div>
           ) : null}
           {drawable.slot.targetGenerations?.length ? (

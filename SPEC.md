@@ -3,6 +3,16 @@
 ## 改訂履歴
 | 版 | 主な変更内容 |
 |---|---|
+| v1.69 | **Haruの直し(v1.68 のあと)**(§6.7.13)。①**設定から戻るとホームの日付が 10/1 などになるのを直す**(Haru「設定を開いた後戻るボタンを押してホームに戻るとカレンダーの日付が10/1になっている」)。ホームは日を選ぶと `?date=` だけを書き換えるので、戻るで着いたとき Next が書き換える前の描画(前に月を行き来して読み直した日)を出していた。描いたあとでアドレスの日付(無ければ今日)に合わせ直し、範囲の外ならその日で読み直す(`lib/home-date.ts`)。読み込み中に出す前回の内容も、アドレスの日を出す。週の帯は幅が0で描かれたとき最初の週のまま残っていたので、幅が付いたら選んでいる週に合わせ直す ②**「表示するもの」の「自分の予定」と「ほかのナンバーの練習」を畳めるようにする**(Haru「自分の予定は折りたためるようにして」)。頭の行を押すと中の行を開け閉めし、最初は畳んでおく(開け閉めは端末に残す)。畳んでいる間は「4件 常に表示」「2/6 表示」のように数を出す。ほかのナンバーの練習は今までどおり3役(管理者)にだけ出し、一般の部員には出さない |
+| v1.68 | **Haruの直し(v1.67 のあと)**(§12・§6.1・§6.2)。①予定とコマの**周りの線をやめる**(Haru「コマの枠の周りの線は無くそう」)。色を混ぜた地と濃い文字だけにし、割り振りの下書きは地をうすくして名前の横に「下書き」と書く ②ホームの部屋の表の時刻の列を 34px → 48px にし、時刻をカードの端から離す。1時間を 34px → 44px にする ③コマの中の並べ方を見直す(Haru「コマのスカスカを変えよう」)。列が広いときは名前を14px、時刻を1行に長さを添えて(「18:00〜19:30 (90分)」)、高いコマには申請した人・メモを3行目に出す。列が細いときは今までどおり。割り振りの時間・場所のコマにも時刻を出す ④**合言葉をすべてやめる**(§3.4・§3.5・§8.3。Haru「合言葉はやめよう」)。設定の「権限」は今の権限を見せるだけにし、管理画面の合言葉の欄、`/api/role/elevate`・`/api/admin/passphrases`・`set-passphrase` を外す。役割は3役が管理画面で付け、最初の3役は `npm run set-role` ⑤**日程調整の回答を、答えたあとも見て直せるようにする**(§6.8.4)。締切のカードに自分の回答の内訳、締め切ったあとも今月以降の一番新しい回は自分の回答を見るだけの画面で開ける。ホームのカードは答えたあとも「自分の回答を見る・直す」 ⑥**練習場所の使用記録に戻るを出す**(§6.7.8。ホームに戻れなかった)。全画面の戻り先を見直し、ほかの下の階層には戻るがあることを確かめた。ヘッダーの名前を押すとホームへ戻る ⑦**設定の上の「自分」の枠を押すと名前を変えられる**(§6.4.1・§8.9。Haru「設定画面で上の自分の枠をタップすると名前変えられるようにしよう」)。窓で新しいユーザーIDを先に見せ、`PATCH /api/me/name` で名前とユーザーIDを一緒に変える。期と1ジャンは今までどおり3役に頼む ⑧**ホームの並びは行を長押しして上下に動かす**(§6.7.13。Haru「長押ししながら上下を入れ替えられるようにしよう」)。↑↓のボタンはやめ、つまみを置く。押してすぐ動かしたときはスクロールのまま ⑨**外観モードの既定を「自動」に**(§12。Haru「外観モードはデフォルト自動で」)。自分でライト・ダークを選んだ人はそのまま ⑩**デモの DB にレビュー用の一般部員を作る**(§14.2)。パスキーを使えない外部のレビュー(AI に操作させる)用に、管理者と同じくパスワードでログインでき、`demo-credentials.local.md` に書き出す ⑪**ナンバーを作る窓で本番の日も入れられる**(§6.3。Haru「ナンバーの本番をどう決めればいいの。機能として追加して」)。決まっていなければ空のまま作り、あとからナンバーの画面で決める。ナンバー一覧の2段目の切り替え(`参加中` | `すべて・3役`)はやめ、ナンバータブは参加中のナンバーだけにする ⑫**運営のまとめに「進行中のナンバー」**(§7。`/staff/numbers`、3役だけ)。参加していないナンバーも本番が近い順に並べ、検索でき、押すとナンバーの画面(閲覧)を開く。行には本番が未定か、まだ先のナンバーの数を出す ⑬**ホームの絞り込みにナンバーを足す**(§6.7.13)。自分が出ているナンバーは、自分のジャンルと同じく「常に表示」のスイッチで並べる。3役には「ほかのナンバーの練習」を出し、選んだナンバーの練習を週の帯・月表示・その日の予定(右の列)に足す。押すとナンバーの画面へ。ナンバーの画面の戻るは来た画面へ戻す ⑭**パスキーの名前をユーザーIDにする**(§3.3。Haru「パスキーのURLが終わっているのなんとかしたい」)。端末の確認に「u_…@noemail.example.com」と出ていた。すでに作ったパスキーは変わらない。サイトの名前(ドメイン)は本番を独自ドメインにするかで決まる(§14)。名前は画面が知っているユーザーID(設定・再登録リンク・招待URLの登録の結果)を渡し、引けなかったときもダミーメールのままにせず「Final Flash」にする ⑮**外部レビュー(3役のアカウントでの操作)から直したもの**。ホームで自分の予定が無い日は「次の練習 12/14(月) 19:00 …」を出し、押すとその日へ(§6.7.13)。公開する(D5)で全部公開したあとは「公開した予定を見る」と「割り振りに戻って直す」を分けて出す(§6.2 Step3)。運営のまとめの「パスキーの再登録」から開いたときは、管理画面の検索欄に入って名前・期・ジャンルで探せるようにし、検索は大文字小文字を問わず空白で区切った語をすべて含む人にする(§3.7.1) ⑯**戻るの行き来が止まらないのを直す**(§6.7.13。Haru「練習場所の使用記録から運営に戻ってさらに戻るボタン押すと練習場所の使用記録の画面に無限ループする」)。運営のまとめ・設定が「入る前の画面」として、自分から開いた画面(使用記録など)を覚えていた。運営・設定の上から開いた画面は覚えない(下のタブの画面は覚える)。また、戻るとして push で着いた画面(来た画面へ戻る画面)の戻るは、`router.back()` ではなくその画面の決まった戻り先へ移す(`lib/back-navigation.ts`) |
+| v1.67 | **Figma「UI案 v4」に画面を正確に合わせる**(§12・§6.2・§6.3・§3)。①予定とコマの外周を全辺同じ太さにする(左の帯をやめる) ②主ボタンの色を青にする ③出欠の窓(B2)を、左上の閉じる・時計と場所の行・すき間のある人数の帯と1行の凡例(押すと絞り込み)・丸い切り替え(参加/遅刻/早退/欠席)・名前と「期 ジャンル」と右の状態(点と「参加」「19:30から」など)の参加者の行にする ④切り替え(Segmented)を丸い形にする ⑤ナンバーの出欠表(C3)を4日ずつの頁(‹ 12/13 〜 12/24 ›)にし、列の見出しは曜日(土は青・日は赤)と日、行は頭文字・名前・期とジャンル、マスは丸い印(出席は緑のチェック・遅刻早退は橙の時計・欠席は赤の×・未回答は点線の丸)、下に出席の人数と「未N」、表の下に凡例を置く。「過去も表示」は頁を戻すことで置き換える ⑥ナンバーのメンバー(C4)は上に「メンバーを追加」(押すと窓)、人数の見出し、頭文字・名前・期とジャンル・主催/OBの印の行にする ⑦タブバーは絵の下に小さな名前、ナンバーは予定の絵、選んでいるタブは薄いグレーの丸の上で青 ⑧設定(B3)は大きな見出し・自分の行(頭文字・名前・期とジャンル・役割)・2列のカード(青い線の絵・右上の›・見出し・今の値)・白い丸いログアウトにする。パスキーもカードにし、施設利用履歴はホームの行だけにする。カードを押すと、上を少し空けた下からの窓(左に閉じる・真ん中に見出し)が開く ⑨通知(B3b)は「受け取るもの」のスイッチの一覧と「この端末」(この端末で受け取る オン/オフ)にする ⑩運営のまとめ(D1。`/staff`)を作り、運営の画面の上の切り替えをやめる。左上の戻るは丸いガラスの ‹ だけにする(行き先は読み上げで伝える) ⑪折衝の最初の画面を「◯月の練習」(D2)にする。見出しの横の ‹ › で月を変え、受付中の回のカード(回答の人数と帯・締切・「締め切って割り振る」)と「流れ」(予約を入れる・希望を集める・割り振る・公開する)の行を置く。上の6つの手順のボタンはやめた。行を押すと手順の画面に入り、戻るで最初の画面に戻る ⑫公開する(D5)は、練習と空きの数・ジャンルごとのコマ数の帯・日ごとの公開する練習(時刻・ジャンル・部屋・来られる人数)・「割り振りに戻って直す」・下に浮かせた「N人に公開する」にする ⑬割り振り(D3・D3b)の既定の表示を「時間」「場所」にする。日ごとのカードに時刻の目盛りとコマを置き、時間は重なるものを横に並べ、場所は部屋の列に並べる。来られる人が5人より少ないコマは赤く出し、上に「人が少ないコマがNつ 見る」を置く。下に「公開へ進む」を浮かせる。タイムラインの表示はやめ、予約枠の取消はコマを押して開く窓に移した ⑭ログイン(A1)を黒い地に原画のロゴと光線を大きく置く画面にし、下に白い丸の「パスキーでログイン」・暗い丸の「パスワードでログイン」(押すと下からの窓)・「ログインできないとき」(押すと再登録リンクと招待URLの案内)を置く。新規登録の入口は置かない ⑮パスキーを作る画面(A3)を、顔の枠の絵(作る前は黒・作っている間は青・できたら緑のチェック)と「パスキーを作っています」「登録しました」・3つの段(顔・指紋 › パスキー › ログイン)・「はじめる」にする。端末の確認が出なかったときは同じ画面に「パスキーを作る」を出す ⑯再登録リンク(A5)は、名前・「この端末でパスキーを作り直します。」・リンクの期限・「パスキーを作り直す」の画面にし、押すとそのまま A3 に進む ⑰**新規登録は招待URLとパスキーだけにする**(§3.2・§8.1。Haru「新規ユーザは皆パスキーのみにする」)。サークル生合言葉とマイパスワードの入力をやめ、3役が作る招待URL `/join/…`(A2)から名前・期・1ジャン・2/3ジャンを選んで「パスキーを作って登録」を押す。使えないURLは A4。3役は運営のまとめの「新メンバーの招待」(D6。`/invites`)でURLの作成・コピー・共有・期限(1週間/2週間/1か月)・作り直し・受付の停止を行う。migration 0039(`signup_invites`)。`/signup` は招待URLの案内だけにする |
+| v1.66 | **UI v4 の残り**(§12・§6.2・§6.3・§6.1.2・§6.7)。①管理者の絞り込み(在籍・パスキー・期・1ジャン)のチップを1つのプルダウンにまとめる ②ナンバーのメンバー追加を、期・ジャンルのプルダウンで絞り、チェックを付けてまとめて追加する形にする ③部室の鍵を「いま持っている人」のカード・「これまでの記録」の一覧・下の大きな「受け取った」ボタンの形にする ④画面の中の文字の記号(✕・⚠・⚡・⚖)を線の絵にそろえる ⑤割り振りに「時間」の見せ方を足し、1日を縦の時間軸に置いて、時間の重なるコマを横に並べる(既定。今までの表は「場所」) ⑥Web のタブバーの選択の丸を、前のタブから滑らせる。 |
+| v1.65 | **UI v4(Figma「UI案 v4」)を画面に入れる**(§12・§5.2・§6.3・§6.10・§6.2)。①ライトの地を iOS のグループ表示に合わせて薄いグレー(`#f2f2f7`)にし、カード・行を白にする ②日本語の改行を文節で揃える(BudouX の `<Phrase>` と CSS `word-break: auto-phrase`) ③ログイン・新規登録の上に起動画面と同じロゴを光の輪とともに置き、パスキーのボタンに絵と動きを付ける ④ホームの既定の並びを「練習場所・部室の鍵」→「今日空いている部屋」の順にし、空き部屋は2列のタイル、今日の日付の丸はその人の1ジャンの色にする。時間・部屋の表示も同じカードの形にそろえる ⑤割り振りのコマは薄いジャンル色の地に、強い色の外周と左の帯を付ける。コマの窓は画面の中央に浮かぶ形にし、地はほとんど透かさない ⑥施設利用履歴の既定を「ジャンル・ナンバー」の使用記録(月の合計と日ごとの一覧)にする ⑦ナンバーに本番の日(`numbers.performance_date`、migration 0038)を持たせ、一覧と詳細で本番までの日数を出す。 |
+| v1.64 | **鍵連絡の画面を戻して減らす**(§6.1.1〜§6.1.3)。練習場所の上の部屋カードと連絡の1行(押すと窓)は v1.59 より前の見た目に戻し、下の「これまでの記録」は v1.59 のまま。部屋タグと定型文は連絡の窓の中に置く。部室の鍵は「いま持っている人」「自分が受け取った」「これまでの記録」だけにし、前の所持者の矢印・経過時間・保持時間・連絡の欄を外す。 |
+| v1.62 | **3役によるパスキー再登録リンク**(§3.7・§8)。24時間有効のリンクを1回だけ発行し、対面QRまたは個別コピーで渡す。確認画面の表示では消費せず、本人操作で旧パスキーの失効と再登録へ進む。 |
+| v1.61 | **パスキーログインへ段階移行**(§3.2・§3.3・§3.7・§8.1)。Google ログインを撤去し、新規登録直後にこの端末のパスキーを登録。設定のパスキー管理と、3役の未登録者確認を追加。併用期間はマイパスワードも使える。 |
+| v1.60 | **施設利用履歴**(§6.10・§7)。月・期間・建物・部屋・区分・団体で絞り、集計、日×部屋、明細とCSVで振り返る。ナンバー名を見られるのは3役だけ。 |
+| v1.59 | **鍵連絡の画面を見やすくする**(§6.1.1〜§6.1.3)。練習場所は建物別の部屋カードと部屋別履歴、部室の鍵は所持者の受け渡しと保持時間を表示。両画面の連絡を吹き出しで直接読み書きできるようにする。 |
 | v1.0 | 初版。3層データ設計(予約枠→コマ→申請/ナンバー)、権限3段階、購読URL方式を策定 |
 | v1.1 | 代表Figma案を合流: 3タブ構成(§6.0) / 全タブ「ミニカレンダー→日別ビュー」導線 / 空き申請をコマ単位→**自由時間帯(15分刻み)**に変更(claims再設計・排他制約) / タブ③に「今日の予定」「お知らせ」追加(notifications新設) / ナンバー絞り込みチップ / 設定画面分離 |
 | v1.2 | 呼称「ジャン練」→**「公式練」**に全面変更 / **出欠機能を追加**(attendances新設・出欠管理窓・お知らせ連動。§6.4.2) |
@@ -11,6 +21,13 @@
 | v1.5 | タブ①に**「今日の練習場所」施錠状況ボード**を追加(room_status新設。○=開錠済/×=施錠中、既定×、誰でも切替可。§6.1.1) |
 | v1.6 | **OB/OGロールを追加**。卒業者はアカウント削除ではなくOBへ移行し、タブ②③(ナンバー・マイカレンダー)のみ利用可能に。縦イベでのナンバー参加を継続できる(§3.6) |
 | v1.7 | **仕様変更2件**。①空き申請の時間粒度を**15分刻み→10分刻み**に変更(§6.1)。UI で丸めるだけでなく`claims`のCHECK制約でDB側でも強制する(クライアントからRLS経由で直接insertする設計のため、UIだけでは回避できてしまう)。②**タブ③のミニカレンダーをドット表示→予定ラベル表示**に変更(§6.0/§6.4)。タブ①②はドットのまま。あわせて`room_status.updated_at`をUPDATE時に更新するトリガを追加(§6.1.1の「3時間以上経過」判定が既定値のままでは機能しないため) |
+| v1.58 | **空き申請のカレンダー・購読ics・出欠連携と非メンバー向けマスク**(§6.1 / §6.3 / §6.4 / §6.7.13 / §10 / v1.58)。①申請されたジャンル練(対象1〜3ジャンの現役)・ナンバー練(参加メンバー)を対象者全員の予定と購読icsに自動表示し、`claim_id` で出欠登録・本人による申請取消を行えるようにする ②ナンバー外の部員・閲覧ロールには「ナンバー練」と伏せてメモも隠し、3役(`admin`)には実名(`claim_number_snapshots` を含む)を表示する ③ホームの `部屋` 表示では全申請を常時表示し、`一覧` / `時間` 表示では「ほかの空き申請」絞り込みで重ねられるようにするとともに、「自主練」「個人練」の画面表記を廃止する ④`/number-cal` のスタ練欄と `/numbers/[id]` の練習予定・出欠表にも空き申請分を統合表示する |
+| v1.57 | **空き申請の用途制限・部屋×時間帯排他・出欠連携のDB基盤と申請UI刷新**(§5.2 / §6.1 / v1.57)。①個人占有(`個人練`/`自主練`)の新規申請を廃止し、用途を `ジャンル練`(自分の1・2・3ジャン)と `ナンバー練`(参加中のナンバー)のみに限定する(`claims.usage_type / genre_id / number_id / date / room_id`、既存データは `'legacy'` に移行。migration 0034) ②`claims`・`slots` 双方に `(date, room_id, timerange)` のGiST排他制約を張り、同部屋・同日・同時間帯の重複をDB側で防ぐ ③`claim_number_snapshots`(3役のみ閲覧可)に申請時のナンバー名を退避し、ナンバー削除後・非公開時でも3役が履歴を追えるようにする ④`attendances.claim_id` と対応RLS(`sel_att` / `mod_att`)を追加し、申請したジャンル練・ナンバー練への遅刻/欠席/早退連絡の基盤を用意する |
+| v1.56 | **ナンバー・ジャンルショーケース画面の刷新と3役の全ナンバー閲覧**(§5.2 / §6.3 / §6.7.12)。①3役(`admin`)が参加外のナンバー一覧・メンバー・日程・出欠表もそのまま閲覧できるようにする(migration 0033。編集は従来どおり主催のみ。参加外の3役には「3役閲覧モード」を出す) ②`/number-cal` の上部に `ナンバー` / `ジャンル練(スタ練)` の切り替えを置き、ナンバー一覧には人数・主催・次回練習日を出し、3役には `参加中` / `すべて(3役)` の切り替えと検索を足す ③`/numbers/[id]` を `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーで見渡せるようにする |
+| v1.55 | **? のヒントを絵とミニ部品でひと目で分かるようにする**(§6.7.9)。①開いている画面に合わせて最初の分類タブ(`カレンダー`・`出欠・メモ`・`空き申請`・`鍵・連絡`・`ナンバー`・`日程・折衝`・`初期設定`・`言葉`)を選ぶ ②長い文章をやめ、ピクトグラムと画面と同じ色のミニ見本(一覧/時間/部屋・出欠4ボタン・ジャンル練/ナンバー練・錠前と受け渡し・手順バー)で見せる ③その場でツアーや画面を開けるボタンを添える |
+| v1.54 | **割り振りの案で「なぜこのジャンルか」をコマごとに出す**(§6.8.4)。①結果のジャンルごとの枠に1ジャンの人数も添える ②案のコマ割り表でどのコマを押しても比較の窓が開き、9ジャンルの見込み人数(○・△・1ジャン・重なりで減る人数・部屋の広さを掛けた点数)と、効いた決まり(同じ時間の別部屋・1日の上限・連続・広い部屋の確保・同じ部屋での連続)を並べて出す ③「説明をコピー」で折衝がそのまま送れる文をコピーできる |
+| v1.53 | **折衝の流れを6段階で見せ、割り振りの決まりを画面に出す**(§6.2 / §6.8.4)。①上の手順を「① 予約入力 → ② 希望募集 → ③ 希望集計 → ④ 自動割り振り → ⑤ 確認・手直し → ⑥ 予定へ反映」の6つにし、済んだ段階に ✓ を出す ②②の「希望募集をみんなに公開する」と⑥の「みんなのカレンダーに反映する」の言葉を分け、空きコマの説明から「個人練」を除く ③③に1ジャンごとの回答人数と割合の棒を出す ④「? 割り振りの決まり」の窓と `docs/scheduling-rules.md` を足す |
+| v1.52 | **練習のメモを現役の誰でも書けるようにする**(§6.4.2 / §5.2 / §10)。①公式練のコマのメモ(`slots.note`)を出欠の窓に出し、部員・折衝・3役なら誰でも書き直せる。OB/OG と閲覧ロールは見るだけ ②**最後に書いた人と時刻を出す**(`note_updated_by` / `note_updated_at`) ③1000文字まで ④同じ練習でまとめた部屋のコマには同じメモを入れる ⑤メモは購読カレンダーの `DESCRIPTION` にも出す ⑥migration 0032(関数 `update_slot_note`。部員は公開済みのコマの `note` だけを書ける)。0032 が無い DB ではメモだけ出し、書けるのは折衝・3役だけ(今までどおり) |
 | v1.51.3 | **PR #29 を取り込むときの修正**。①**鍵のボタンの錠前は、丸の地と反対の色(画面の地の色)で描く**(§6.1.1)。白で描いていたので、ダークでは「閉まっている」の丸(文字色 = 明るい灰色)の上で錠前が見えなかった ②? の「練習場所の鍵を開けた・閉めた」の手順を今の画面に合わせる(ホームの「練習場所」→ 部屋 → 鍵のボタン。閉めたときも通知が届く) ③v1.51.2 の番号を並べ直し、コードの説明の版を v1.51.2 にそろえる |
 | v1.51.2 | **カレンダーと鍵の画面の手直し**(§6.7.7 / §6.1.1)。①**時間表のブロックを高さで出し分ける**。52px 以上は 13px・余白 8px の2行、34px 以上は 12px・余白 2px の2行(70分の練習でも時刻まで出す)、それより低いと名前だけ、16px 未満は色だけ。余白と2行の文字より低いブロックで上下が切れていた ②**畳んだ時間帯から始まる予定は帯の下から描き、帯の中で終わる予定は描かない**。帯の文字と重なり、見えない列のぶん他の列が細くなっていた ③**部屋の表示で、練習の間の短い空きは「空き」と書かず色だけ** ④**週の帯の点は色ごとに1つで全部出す**(1行に5つまで、多ければ折り返す)。4つで止めていて、6ジャンルある日に4つしか出なかった ⑤**部屋の表示を時間表と同じ見た目にし、公式練を押すと出欠の窓を開く** ⑥**表示するものの窓に、自分のジャンルをオンのまま押せないスイッチで並べる** ⑦**これまでの記録は開け閉めと受け渡しだけ**(連絡は混ぜない) ⑧**開け閉めの報告の窓は、真ん中の大きな丸い鍵のボタン1つ**。黒(閉まっている)と緑(開いている)の入れ替わりで示し、文は通知が届くことの1行だけ ⑨**練習場所に、空きだけの部屋も出す**(§6.1.1)。v1.50.4 で空き申請の無い空きを外したが、自主練で来た人が開けたと報告できなかった |
 | v1.51.1 | **PR #28 を取り込むときの修正**。①**鍵の報告の取り消し猶予(8秒)は入れる**と決めた(§6.7.6。2026-11-23)。スライドで報告する案と「閉めました」の通知はメンバーの意見を聞いて決めるまま ②開け閉めの記録(`room_status_logs`)は**自分の今日の報告だけ**書ける(施錠ボードと同じ。直接 insert で別の日・別の部屋の記録を足せないように) ③0031 の番号の説明を直す(0030 は対象期の期間。0031 は 0020〜0030 と独立) ④§6.7.7 の「右の列に薄く」を「右の列に」に(薄いのは空きだけ) |
@@ -202,7 +219,6 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 - 開けないとき(圏外など)は同梱の `native/www/offline.html` を出し、「再読み込み」で開き直す。
 - アプリかどうかは `lib/native.ts` の `isNativeApp()` で見分ける(Capacitor が `window.Capacitor` を差し込む)。User-Agent の末尾にも ` ffCalendarApp` が付く。
 - **アプリで変わること**
-  - Google でのログイン(v1.40): Google は WKWebView の中でのログインを拒むので、**iOS の OAuth 専用の画面(`ASWebAuthenticationSession`)**で開く(`FFNative.authenticate`)。戻り先は `ffcalendar://auth/callback` で、Supabase から直接アプリへ戻る。この画面は戻り先に来た時点で自動で閉じ、アプリの WebView が `/auth/callback?code=…` を開いてセッションを作る(PKCE の鍵は WebView の cookie にあるので、コードだけ盗られても使えない)。Supabase の Redirect URLs に `ffcalendar://auth/callback` を入れる。v1.37〜v1.39 はアプリ内の Safari と `/auth/app-callback` を使ったが、サーバーからアプリへの転送をブラウザが止め、ブラウザの中でサイトが開いてしまった(`/auth/app-callback` は古いアプリのために残す)。
   - 通知: WKWebView には Web Push が無いので、アプリは端末の中で予約する通知を使う(§2.3.1 / v1.38)。
   - 左端からのスワイプで前の画面に戻れる。webcal: やサイト外のリンクは Safari やカレンダーのアプリで開く。
 - **配布(TestFlight / App Store)は Apple Developer Program(年額)が要る**(§0 の「外部の有料サービスを使わない」に関わる)。`docs/major-update.md` の懸念事項。それまでは、Xcode から自分の iPhone へ入れて試す(無料のアカウントだと7日で入れ直し)。
@@ -238,37 +254,46 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 | `ob` | 卒業生(OB/OG) | **タブ②③のみ**。ナンバー作成/所属、マイカレンダー、出欠(ナンバー分)。§3.6 |
 | `member` | 現役サークル生 | 上記 + タブ①(全体カレンダー・空き申請・施錠ボード)、公式練の出欠 |
 | `coordinator` | 折衝係 + 3役 | 上記 + CSV取込、予約枠/コマの作成編集、公開 |
-| `admin` | 3役のみ | 上記 + 全ユーザーの削除/情報変更/パスワードリセット/ロール変更、合言葉変更 |
+| `admin` | 3役のみ | 上記 + 全ユーザーの削除/情報変更/パスワードリセット/ロール変更、招待URL |
 | `viewer` | 引退した人(閲覧のみ・v1.30) | **全部見られるが、何も書けない**。名簿・出欠の参加者・通知の宛先に載らない。§3.8 |
 
 - 現役側の権限は `admin ⊃ coordinator ⊃ member` の包含で判定する(例: coordinator要求箇所は `role IN ('coordinator','admin')`)。
-- `ob` と `viewer` は包含関係の**外**にある。**どちらも coordinator/admin になれない**(合言葉が正しくても拒否)。
+- `ob` と `viewer` は包含関係の**外**にある。**どちらも coordinator/admin になれない**(管理画面でも付けられない)。
 - 「現役のみ許可」(読む側)の判定は `public.app_role() <> 'ob'` を用いる。`viewer` は読むことはできるのでこれで通す。**書き込みは別途 restrictive ポリシーで `viewer` を止める**(§3.8)。
 - 名簿・出欠の参加者・通知の宛先を引くクエリは `role not in ('ob','viewer')` で絞る(アプリ側は `OFF_ROSTER_ROLES`)。**1か所でも `<> 'ob'` のまま残すと、閲覧のみがそこにだけ現れる。**
 
 ### 3.2 アカウント登録(サインアップ)
-- **Supabaseの一般サインアップは無効化**し(ダッシュボード: Authentication → Sign In / Up → "Allow new users to sign up" OFF)、登録は必ず自前API `/api/auth/signup` 経由で行う(内部で Admin API `auth.admin.createUser` を使用)。これにより合言葉検証を強制できる。
-- 入力項目: 期(数値。**今いる期を候補として押せる**ように並べる。v1.36。自分が何期か分からない1年生が迷うため。候補は現役の期と、その次の期)、1ジャン(9択)、名前(ひらがな/カタカナ/漢字可)、**2ジャン・3ジャン(任意)**、マイパスワード(8文字以上)、**マイパスワード(確認)**、**サークル生合言葉**。
-- **マイパスワードは2回入力させる**(v1.19)。このサイトは**メールを持たない**ので、打ち間違えたまま登録すると本人にも気づけず、管理者に再設定を頼むしかなくなる。**画面とAPIの両方で突き合わせる**(APIは直接叩けるため)。
-- **2ジャン・3ジャンも登録時に選べる**(v1.19)。登録直後からマイカレンダーと購読URLに含めたいのに、設定画面まで行かないと選べなかった。**あとから設定画面で変えられる点は変わらない**(§6.4.1)。
+- **招待URLとパスキーだけで登録する(v1.67)**。サークル生合言葉とマイパスワードはやめた(Haru「新規ユーザは皆パスキーのみにする」)。既にパスワードを持つ人は、併用期間はこれまでどおりパスワードでもログインできる(§3.3)。
+- **Supabaseの一般サインアップは無効化**し(ダッシュボード: Authentication → Sign In / Up → "Allow new users to sign up" OFF)、登録は必ず自前API `/api/auth/signup` 経由で行う(内部で Admin API `auth.admin.createUser` を使用)。これにより招待URLの検証を強制できる。
+- **招待URL**(`/join/{トークン}`): 3役が「新メンバーの招待」(`/invites`。Figma D6)で作る。1本のURLを何人でも使え、**同時に受け付けるURLは1本だけ**。期限は作った日から1週間・2週間・1か月のどれか。「作り直す」と今のURLは使えなくなり、「受付を止める」とどのURLからも登録できない。URLを知っている人は誰でも登録できるので、メンバーだけの場所(サークルのLINEなど)に貼る。
+  - `/invites` は上に受付の状態(受付中 / 期限切れ / 停止中)・期限・登録した人数・URL・コピー・共有。下に「このURL」(期限 › / 作り直す / 受付を止める)。作り直しと停止は確認を取る。
+  - `signup_invites`(migration 0039)。トークンは英数字と `-_` の22文字で、3役が何度でもコピーできるようにそのまま持つ。読み書きは service role だけ。作る・期限を変える・止めるは DB の関数(3役の確認と監査ログを1回で行う)、登録に使うときは `use_signup_invite` が期限と停止をもう一度見て人数を1つ増やす。
+  - 0039 を流していない DB では、`/invites` に未適用と出し、`/join/…` は使えない(A4)。
+- 参加の画面(`/join/…`。Figma A2): ロゴ・「Final Flash に参加」・「招待URL ・ M/Dまで」。行は 名前(入力)・期(現役の期とその次の期、ほかの期)・1ジャン・2ジャン・3ジャン(押すと下からの窓で選ぶ。任意)。下に「表示名は「…」になります。」と自分の行の見本。「パスワードは要りません。顔認証か指紋で入れます。」と「パスキーを作って登録」。
+  - 押すと登録してログインし、そのまま端末にパスキーを作る(A3。§3.3)。端末の確認が出なかったときは同じ画面の「パスキーを作る」でやり直す(登録はやり直さない)。
+  - 使えないURL(期限切れ・停止・違うURL)は A4「この招待URLは使えません」と「ログイン画面へ」。招待URLなしで `/signup` を開いたときも同じ形で「招待URLから登録してください」を出す。ログイン済みでパスキーがまだの人には `/signup` でパスキーの登録を出す。
+- **2ジャン・3ジャンも登録時に選べる**(v1.19)。**あとから設定画面で変えられる点は変わらない**(§6.4.1)。
   - 制約は設定画面と同じ: 1ジャンと同じものは選べない / 2ジャンと3ジャンに同じものは選べない / 未設定でよい。
   - **1ジャンを選び直したら、同じジャンルを選んでいたサブジャンルは自動で外す。** 残したままだとサーバーに弾かれるが、画面上は矛盾して見えないため「なぜ登録できないのか」が分からなくなる。
 - username は `{期}{ジャンルコード}{名前}` をサーバーで組み立てる。重複時はエラー(同姓同名は名前側で区別してもらう)。
 - メールアドレスは使わない。Supabase Auth用にダミーメールを合成する:
   `u_{sha256(username)先頭16桁}@noemail.example.com`(メール確認は無効化: Authentication → Email → "Confirm email" OFF)。
-- 合言葉は `app_settings` にbcryptハッシュで保存し、サーバー側で照合する。
+- パスワードは付けずに作る。ログインの状態は再登録リンク(§3.7.1)と同じく `generateLink` と `verifyOtp` で作る。パスキーを作らずに離れた人は、3役の再登録リンクで作り直す。
 
 ### 3.3 ログイン
-- username + マイパスワード。サーバーで username→ダミーメールを再合成し `signInWithPassword`。セッション管理は `@supabase/ssr` の標準パターン(cookie)。
+- 画面(v1.67。Figma A1): 黒い地に原画のロゴと光線(`assets/icon-source.jpg` の外側を黒へ溶かす)。下に「パスキーでログイン」(白い丸)・「パスワードでログイン」(暗い丸。押すと下からの窓にユーザーIDとマイパスワード)・「ログインできないとき」(押すと、3役に再登録リンクをもらうこと・未登録の人は招待URLから登録することを出す)。
+- 併用期間は username + マイパスワードも利用できる。サーバーで username→ダミーメールを再合成し `signInWithPassword`。セッション管理は `@supabase/ssr` の標準パターン(cookie)。
+- **端末に保存するパスキーの名前はユーザーID**(v1.68。`lib/auth/passkey-register.ts`)。Supabase はダミーメール(`u_…@noemail.example.com`)を名前に入れてくるので、端末の確認(「“u_6e8f…@noemail.example.com” のパスキーを使用して…」)やパスワード管理の一覧で誰のものか分からなかった。パスキーを作るとき(新規登録・再登録リンク・設定の「この端末を追加」)は、設定を取ったあと名前と表示名だけを自分のユーザーIDに差し替えてから端末で作る(user.id・challenge は変えない。名前はサーバーの確かめに入らない)。**すでに作ったパスキーの名前は変わらない**(設定の「この端末を追加」で作り直し、古いものは設定の一覧と端末の「パスワード」アプリから消す)。名前は画面が知っているユーザーIDを渡し(設定・再登録リンク・招待URLの登録の結果)、引けなかったときもダミーメールのままにせず「Final Flash」にする。
+- 端末の確認に出る**サイトの名前はドメイン(RP ID)**。本番は Vercel の既定のURLのままだと長い名前が出る。独自ドメインにするなら、**パスキーはドメインに結び付くので、本番で皆が作る前に決める**(あとで変えると全員作り直し。§14)。
 
 ### 3.4 ロール昇格
-- ログイン済みユーザーが `/api/role/elevate` に「折衝パスワード」or「管理者パスワード」を送る → bcrypt照合 → service roleで `profiles.role` を更新。
-- 降格・任意変更は admin が管理画面から実施(service role経由)。
+- **合言葉による権限の追加はやめた**(v1.68。Haru「合言葉はやめよう」)。折衝・3役の役割は、3役が管理画面で付ける・外す(service role経由)。
+- 最初の3役(管理画面に入れる人がいないとき)は、手元で `npm run set-role -- <ユーザーID> admin` を実行して付ける(§14-4)。
 
 ### 3.5 パスワード運用
 - 本人によるパスワード変更: ログイン中に旧パスワード確認の上 `auth.updateUser`。
 - 忘れた場合: メールが無いため **adminが管理画面から仮パスワードを再設定**(`auth.admin.updateUserById`)。
-- 合言葉3種(サークル生/折衝/管理者)は admin 画面から変更可能。**代替わり・卒業時に必ず変更する**運用を画面上に注記として表示する。
+- 合言葉はすべてやめた(v1.67 でサークル生、v1.68 で折衝・3役)。新規登録は招待URL(§3.2)、役割は管理画面(§3.4)。`app_settings` の古い行は使わない。
 
 ### 3.6 OB/OGへの移行(v1.6)
 **背景**: 卒業後もOB/OGは「縦イベ」(OB/OGと現役の合同イベント)でナンバーを披露するため、ナンバー機能は継続利用する。一方、公式練や練習室の使用は現役の活動であり対象外。そのため**卒業者はアカウント削除ではなくOBへ移行**する。
@@ -295,26 +320,25 @@ VAPID_SUBJECT=mailto:...          # 配信事業者への連絡先 (Web Push の
 | 出欠(ナンバー練) | 可 |
 | 購読URL | 可(ナンバー予定のみ含まれる) |
 | 名簿への掲載 | される(現役がナンバーに誘えるようにするため。**「OB/OG」バッジを表示**し、名簿検索に「現役のみ/OBのみ/全員」フィルタを設ける。既定は「現役のみ」) |
-| 折衝・管理者への昇格 | **不可**(合言葉を入力しても拒否) |
+| 折衝・管理者への昇格 | **不可**(管理画面でも付けられない) |
 | お知らせ | ナンバー関連のみ受信(`schedule_updated` は配信対象外。出欠の通知は v1.11 で廃止) |
 
-### 3.7 Google でログイン(v1.34)
-- ログイン画面の一番上に**「Google でログイン」**。その下に今までのユーザーIDとパスワードのログインを残す(先に登録した人・管理者の予備)。
-- Supabase Auth の Google を使う(`signInWithOAuth`)。戻り先は `/auth/callback`。ここでセッションを作り、**プロフィールがあればホーム、無ければ `/welcome`** へ送る。
-- `/welcome`: 期・1ジャン・名前・2/3ジャン・**サークル生合言葉**を入れて登録を終える(`POST /api/auth/complete-profile`)。パスワードは要らない。合言葉の照合・ユーザーIDの組み立て・重複の扱いは §3.2 と同じ。
-- **プロフィールの無い人はアプリの画面に入れない**。ログイン後の画面(`(app)` のレイアウト)でプロフィールが無ければ `/welcome` へ送る。
-- Google で登録するには Supabase の「Allow new users to sign up」を**オン**にする必要がある(オフのままだと初めての人が Google でログインできない)。そのため、**プロフィールの無い人(合言葉を通していない人)には何も見せない**ようにする: `profiles`・`user_subgenres`・`user_subgenre_periods` の閲覧条件を「プロフィールがある人」(`app_role() is not null`)に締める(migration 0025)。他のテーブルは、もともと役割・本人・所属で絞ってある。
-- メールアドレスは Supabase Auth が持つ。画面には出さない。
-- 設定(ダッシュボード側。手作業): Google Cloud で OAuth クライアント(ウェブ)を作り、承認済みのリダイレクト URI に `https://{プロジェクト}.supabase.co/auth/v1/callback` を入れる。Supabase の Authentication → Providers → Google にクライアント ID と シークレットを入れる。Authentication → URL Configuration の Site URL と Redirect URLs にアプリの URL(`https://…/auth/callback`)を入れる。
-- **iOS アプリから**(v1.37 / §2.3): アプリ内の Safari で Google を開き、戻り先を `/auth/app-callback` にする。ここはコードを `ffcalendar://auth/callback` へ渡すだけで、セッションはアプリの WebView が `/auth/callback` で作る。Redirect URLs に `https://…/auth/app-callback` も入れる。
+### 3.7 パスキー(v1.61)
+- Web / PWA で Supabase Auth のパスキーを使う。RP ID は `dance-finalflash-portal.vercel.app`。有効期限は設けない。iOS ネイティブアプリへの対応は対象外。
+- ログインの主ボタンは「パスキーでログイン」。ユーザーID入力なしで認証し、併用期間のパスワード欄は折りたたむ。
+- `/login` と `/signup` はアプリ内ブラウザに Safari または Chrome で開く案内を出す。パスキー未有効の検証環境は日本語でエラーを表示する。
+- `/signup` に登録フォームは無い(v1.67)。ログイン済みの人にはパスキー登録を、それ以外の人には招待URLの案内を表示する。登録は `/join/…`(§3.2)。
+- `/settings` で登録・一覧・名称変更・削除ができる。最後の1件を削除する場合は確認する。パスキー未登録の現役部員には登録の案内を表示する。
+- `/admin` の名簿では登録件数が確認でき、未登録者を絞れる。取得の並列度を制限し、取得不能な件数は未登録と区別する。
+- Google Provider と一般サインアップを Supabase Dashboard で無効にする。既存アカウントは同じプロフィールで使い続ける。
 
-- **ID トークンで渡す形(v1.41)**: Supabase 経由(`signInWithOAuth`)だと、Google の画面に戻り先の `xxxx.supabase.co` が出る(変えるには Supabase の有料の独自ドメインが要る)。そこで **Google とのやりとりは自分たちで行い、Google が返す ID トークンを `supabase.auth.signInWithIdToken({ provider: "google", token, nonce })` に渡す**。Google の画面に出るのは、このサイトのドメインと同意画面のアプリ名(ff Calendar)になる。
-  - **Web**: Google 公式のボタン(Google Identity Services。`NEXT_PUBLIC_GOOGLE_CLIENT_ID` = ウェブ用の OAuth クライアント)。Google Cloud のクライアントの「承認済みの JavaScript 生成元」にサイトの URL を入れる。
-  - **iOS アプリ**: iOS 用の OAuth クライアント(`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID`。バンドル ID `com.finalflash.ffcalendar`。秘密の鍵は無い)で、OAuth 専用の画面から Google に直接聞く(PKCE)。コードと ID トークンの引き換えはアプリ(ネイティブ)が行う(`FFNative.googleSignIn`)。
-  - **nonce**: 毎回乱数を作り、Google には SHA-256 した値、Supabase には元の値を渡す(使い回しを防ぐ)。
-  - Supabase の Google の設定の「Client IDs」に、ウェブ用と iOS 用の両方のクライアント ID を並べる(ID トークンの宛先の確認に使う)。
-  - ログインのあとは、プロフィールがあればホーム、無ければ `/welcome`(今までと同じ。`(app)` のレイアウトが振り分ける)。
-  - 環境変数が無いときは今までの形(Supabase 経由)で動く。
+#### 3.7.1 パスキーの再登録(v1.62)
+- 3役が管理画面で対象を確認し、1回限り・24時間有効の再登録リンクを発行する。同じ人に再発行した場合は以前の未使用リンクを失効させる。
+- 運営のまとめの「パスキーの再登録」(`/admin#recover`)から開くと、**管理画面の検索欄に入った状態で開く**(v1.68)。名前・期・ジャンルで探し(大文字小文字を問わない。空白で区切ると全部を含む人)、行を開いて発行する。
+- リンクは対面QRまたは個別コピーで渡す。QRはブラウザ内で生成する。共有場所への貼り付けを防ぐ注意を表示する。
+- `/recover` を開くと対象のIDを表示する(v1.67。Figma A5: 名前・「この端末でパスキーを作り直します。」・旧パスキーを失効させるときは「前のパスキーは使えなくなります。」・下に「このリンクは1回だけ・M月D日 HH:MMまで使えます」と「パスキーを作り直す」)。押すとリンクを使ってログインし、続けてパスキーを作る画面(A3。`components/PasskeyCreate.tsx`)に進む。受け取り本人がボタンを押すまで、ログインもリンク消費も行わない。押したときだけIPレート制限と原子的な消費を行い、指定されていれば旧パスキーを削除してからCookieを発行する。
+- 旧パスキーの失効は既定で有効。消費後に処理が失敗した場合は3役が再発行する。登録済みのパスキー自体に有効期限はない。
+- `0037` の `passkey_recovery_links` はトークンのSHA-256だけを保存し、service roleだけがアクセスできる。発行と監査記録は同じトランザクションで処理する。
 
 ---
 
@@ -520,20 +544,28 @@ create table public.slots (
   genre_id smallint references public.genres(id),     -- status='genre' のとき必須
   target_generations smallint[],                      -- null=全期対象 (v1.51 から期間で決まる。§5.2 末尾)
   published boolean not null default false,
-  note text,
+  note text,                                          -- 練習のメモ。1000文字まで (v1.52)
+  note_updated_by uuid references public.profiles(user_id) on delete set null, -- 最後にメモを書いた人 (v1.52 / 0032)
+  note_updated_at timestamptz,                        -- 最後にメモを書いた時刻 (v1.52 / 0032)
   updated_at timestamptz not null default now(),
   check (start_time < end_time),
   check (status <> 'genre' or genre_id is not null)
 );
 create index on public.slots (date, room_id);
 create index on public.slots (published, date);
--- 同一予約枠内でコマの時間が重ならないことをDB側でも保証する。
+-- 同一予約枠内および同部屋・同日内でコマの時間が重ならないことをDB側でも保証する。
 -- コマはクライアントからRLS経由で直接書くため、UIの検証だけでは
 -- 折衝係2人が同じ枠を同時に編集したときに重なりが通ってしまう。
 -- 範囲型は claims と同じ public.timerange を使う (定義は下の claims 節)。
 alter table public.slots
   add constraint slots_no_overlap exclude using gist (
     reservation_id with =,
+    public.timerange(start_time, end_time) with &&
+  );
+alter table public.slots
+  add constraint slots_room_time_no_overlap exclude using gist (
+    date with =,
+    room_id with =,
     public.timerange(start_time, end_time) with &&
   );
 
@@ -579,24 +611,44 @@ create table public.claims (
   id uuid primary key default gen_random_uuid(),
   slot_id uuid not null references public.slots(id) on delete cascade,
   user_id uuid not null references public.profiles(user_id) on delete cascade,
+  date date not null,                       -- slot_id からトリガで自動同期 (0034)
+  room_id smallint not null references public.rooms(id), -- slot_id からトリガで自動同期 (0034)
   start_time time not null,
   end_time time not null,
-  purpose text,                            -- 用途メモ(任意)
+  usage_type text not null check (usage_type in ('genre','number','legacy')), -- (0034)
+  genre_id smallint references public.genres(id),                            -- usage_type='genre' 時必須
+  number_id uuid references public.numbers(id) on delete set null,           -- usage_type='number' 時指定(削除時は null 化)
+  purpose text,                            -- 補足メモ(任意・40字まで)
   created_at timestamptz not null default now(),
   check (start_time < end_time),
-  exclude using gist (
-    slot_id with =,
+  constraint claims_usage_target check (
+    (usage_type = 'genre' and genre_id is not null and number_id is null)
+    or (usage_type = 'number' and genre_id is null)
+    or (usage_type = 'legacy' and genre_id is null and number_id is null)
+  ),
+  -- 同部屋・同日・同時間帯の重複をDB側で禁止 (0034 で slot_id 単位から拡張)
+  constraint claims_room_time_no_overlap exclude using gist (
+    date with =,
+    room_id with =,
     public.timerange(start_time, end_time) with &&
   ),
   -- 申請時間の粒度は10分刻み(§6.1・v1.7で15分から変更)。
-  -- claims はクライアントから RLS 経由で直接 insert する設計のため、
-  -- UI で丸めるだけでは API 直叩きで回避できる。DB でも強制する。
-  -- extract(epoch from time) は0時からの秒数。600秒=10分で割り切れるかを見れば
-  -- 分の粒度と秒がゼロであることを同時に検証できる。
   constraint claims_ten_minutes check (
     extract(epoch from start_time)::int % 600 = 0
     and extract(epoch from end_time)::int % 600 = 0
   )
+);
+-- 新規申請時は usage_type in ('genre','number') のみ許可(既存データは 'legacy' に移行)。
+-- trg_claims_sync_slot / trg_slots_sync_claims で slots(date, room_id) と常に同期する。
+
+-- ナンバー練申請時のナンバー名スナップショット (0034)
+-- ナンバー削除後も 3役が利用履歴で「どのナンバーだったか」を追えるように保持する。
+-- 一般部員・折衝・閲覧には秘匿するため、SELECT RLS は admin(3役) のみに絞る。
+create table public.claim_number_snapshots (
+  claim_id uuid primary key references public.claims(id) on delete cascade,
+  number_id uuid not null,
+  number_name text not null,
+  captured_at timestamptz not null default now()
 );
 
 -- ---------- 第3層: ナンバー ----------
@@ -606,6 +658,8 @@ create table public.numbers (
   owner_id uuid not null references public.profiles(user_id),
   created_at timestamptz not null default now()
 );
+-- v1.65 (0038): 本番の日。主催が設定する。未定なら null
+-- alter table public.numbers add column performance_date date;
 
 create table public.number_members (
   number_id uuid not null references public.numbers(id) on delete cascade,
@@ -678,13 +732,18 @@ create table public.attendances (
   user_id uuid not null references public.profiles(user_id) on delete cascade,
   slot_id uuid references public.slots(id) on delete cascade,          -- 公式練の出欠
   number_event_id uuid references public.number_events(id) on delete cascade, -- ナンバー練の出欠
-  status text not null check (status in ('absent','late','leave_early')),
+  genre_practice_id uuid references public.genre_practices(id) on delete cascade, -- スタ練の出欠 (0013)
+  claim_id uuid references public.claims(id) on delete cascade,        -- 空き申請の出欠 (0034)
+  status text not null check (status in ('present','absent','late','leave_early')), -- (0026)
   time_value time,   -- late=到着予定時刻 / leave_early=退出予定時刻
+  reason text check (reason is null or char_length(reason) between 1 and 40), -- (0024)
   updated_at timestamptz not null default now(),
-  check (num_nonnulls(slot_id, number_event_id) = 1),
-  check (status = 'absent' or time_value is not null),
+  constraint attendances_target_exactly_one check (num_nonnulls(slot_id, number_event_id, genre_practice_id, claim_id) = 1),
+  check (status in ('present','absent') or time_value is not null),
   unique (user_id, slot_id),
-  unique (user_id, number_event_id)
+  unique (user_id, number_event_id),
+  unique (user_id, genre_practice_id),
+  unique (user_id, claim_id)
 );
 -- 行が無い人=「出席」扱い(デフォルト行は作らない)
 
@@ -831,7 +890,7 @@ grant execute on function public.make_viewer(uuid[]) to service_role;
 
 -- ---------- 設定(合言葉ハッシュ等) ----------
 create table public.app_settings (
-  key text primary key,                    -- 'signup_pass' / 'coordinator_pass' / 'admin_pass'
+  key text primary key,                    -- 'coordinator_pass' / 'admin_pass' ('signup_pass' は v1.67 で使わなくなった)
   value_hash text not null,                -- bcrypt
   updated_at timestamptz not null default now()
 );
@@ -970,6 +1029,19 @@ create policy ins_claims on public.claims for insert to authenticated
   with check (
     user_id = auth.uid()
     and public.app_role() <> 'ob'
+    and public.app_role() is distinct from 'viewer'
+    and usage_type in ('genre', 'number')
+    and (
+      (usage_type = 'genre'
+       and number_id is null
+       and genre_id is not null
+       and public.has_genre_now(genre_id))
+      or
+      (usage_type = 'number'
+       and genre_id is null
+       and number_id is not null
+       and public.is_number_member(number_id, auth.uid()))
+    )
     and exists (select 1 from public.slots s
                 where s.id = slot_id and s.published and s.status = 'open'
                   and s.start_time <= claims.start_time
@@ -980,13 +1052,35 @@ create policy ins_claims on public.claims for insert to authenticated
 create policy del_claims on public.claims for delete to authenticated
   using (user_id = auth.uid());
 
--- attendances: 公式練分は全員閲覧可 / ナンバー練分はメンバーのみ。書込は本人かつ参加者のみ
+-- claim_number_snapshots: 3役(admin)のみ閲覧可 (ナンバー削除後も履歴で追えるようにするため・0034)
+create policy sel_claim_number_snapshots on public.claim_number_snapshots
+  for select to authenticated
+  using (public.app_role() = 'admin');
+
+-- attendances: 公式練分は全員閲覧可 / ナンバー練・ナンバー空き申請分はメンバーと3役(admin)のみ / スタ練・ジャンル空き申請分は対象ジャンル所属の現役のみ。書込は本人かつ参加者のみ (0033 / 0034)
 create policy sel_att on public.attendances for select to authenticated
   using (
     slot_id is not null
     or exists (select 1 from public.number_events e
                where e.id = number_event_id
-                 and public.is_number_member(e.number_id, auth.uid()))
+                 and (public.is_number_member(e.number_id, auth.uid())
+                      or public.app_role() = 'admin'))
+    or exists (select 1 from public.genre_practices g
+               where g.id = genre_practice_id
+                 and public.app_role() <> 'ob'
+                 and public.has_genre_on_or_now(auth.uid(), g.genre_id, g.date))
+    or exists (select 1 from public.claims c
+               where c.id = claim_id
+                 and (
+                   (c.usage_type = 'genre'
+                    and public.app_role() <> 'ob'
+                    and public.has_genre_on_or_now(auth.uid(), c.genre_id, c.date))
+                   or
+                   (c.usage_type = 'number'
+                    and c.number_id is not null
+                    and (public.is_number_member(c.number_id, auth.uid())
+                         or public.app_role() = 'admin'))
+                 ))
   );
 create policy mod_att on public.attendances for all to authenticated
   using (user_id = auth.uid())
@@ -996,8 +1090,7 @@ create policy mod_att on public.attendances for all to authenticated
       (slot_id is not null and public.app_role() <> 'ob' and exists (
          select 1 from public.slots s
          where s.id = slot_id and s.published and s.status = 'genre'
-           and (s.genre_id = (select main_genre_id from public.profiles p where p.user_id = auth.uid())
-                or s.genre_id in (select genre_id from public.user_subgenres g where g.user_id = auth.uid()))
+           and public.has_genre_on_or_now(auth.uid(), s.genre_id, s.date)
            and (s.target_generations is null
                 or (select generation from public.profiles p where p.user_id = auth.uid())
                    = any(s.target_generations))))
@@ -1006,6 +1099,27 @@ create policy mod_att on public.attendances for all to authenticated
          select 1 from public.number_events e
          where e.id = number_event_id
            and public.is_number_member(e.number_id, auth.uid())))
+      or
+      (genre_practice_id is not null and public.app_role() <> 'ob' and exists (
+         select 1 from public.genre_practices g
+         where g.id = genre_practice_id
+           and public.has_genre_on_or_now(auth.uid(), g.genre_id, g.date)
+           and (g.target_generations is null
+                or (select generation from public.profiles p where p.user_id = auth.uid())
+                   = any(g.target_generations))))
+      or
+      (claim_id is not null and exists (
+         select 1 from public.claims c
+         where c.id = claim_id
+           and (
+             (c.usage_type = 'genre'
+              and public.app_role() <> 'ob'
+              and public.has_genre_on_or_now(auth.uid(), c.genre_id, c.date))
+             or
+             (c.usage_type = 'number'
+              and c.number_id is not null
+              and public.is_number_member(c.number_id, auth.uid()))
+           )))
     )
   );
 
@@ -1051,9 +1165,9 @@ create policy sel_notif on public.notifications for select to authenticated
 create policy upd_notif on public.notifications for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
--- numbers系: メンバーのみ存在を知れる
+-- numbers系: メンバーまたは3役(admin)のみ閲覧可 (v1.56 / 0033)。編集は主催のみ
 create policy sel_numbers on public.numbers for select to authenticated
-  using (public.is_number_member(id, auth.uid()));
+  using (public.is_number_member(id, auth.uid()) or public.app_role() = 'admin');
 create policy ins_numbers on public.numbers for insert to authenticated
   with check (owner_id = auth.uid());
 create policy mod_numbers on public.numbers for update to authenticated
@@ -1062,7 +1176,7 @@ create policy del_numbers on public.numbers for delete to authenticated
   using (owner_id = auth.uid() or public.app_role() = 'admin');
 
 create policy sel_nmembers on public.number_members for select to authenticated
-  using (public.is_number_member(number_id, auth.uid()));
+  using (public.is_number_member(number_id, auth.uid()) or public.app_role() = 'admin');
 create policy ins_nmembers on public.number_members for insert to authenticated
   with check (exists (select 1 from public.numbers n
                       where n.id = number_id and n.owner_id = auth.uid()));
@@ -1074,7 +1188,7 @@ create policy del_nmembers on public.number_members for delete to authenticated
   );
 
 create policy sel_nevents on public.number_events for select to authenticated
-  using (public.is_number_member(number_id, auth.uid()));
+  using (public.is_number_member(number_id, auth.uid()) or public.app_role() = 'admin');
 create policy mod_nevents on public.number_events for all to authenticated
   using (exists (select 1 from public.numbers n
                  where n.id = number_id and n.owner_id = auth.uid()))
@@ -1181,20 +1295,24 @@ insert into public.room_aliases (alias, room_id) values
 - 列: `rooms` を section ごとにグループ化した固定順(§4.2)。その日に slot が1件も無い部屋列は非表示にして幅を節約。
 - 行: 09:00〜22:00 の時間軸(30分刻みの目盛)。slot は開始〜終了の長さを持つブロックとして描画(Appleカレンダーのタイムライン様式)。
   - `status='genre'` → ジャンル色ブロック+ジャンルコード。`target_generations` があれば「(22期)」付記。
-  - `status='open'` → 枠内をさらに分割表示: 申請済の時間帯は申請者username入りブロック、残りは「空き」ブロック(タップで申請へ)。
+  - `status='open'` → 枠内をさらに分割表示: 申請済の時間帯は用途ラベル(`{GENRE}練` / 参加メンバー・3役向けのナンバー名 / 非参加向けの「ナンバー練」 / 移行分の用途)をジャンル色・ナンバー色で描画し、残りは「空き」ブロック(タップで申請へ)。
   - `status='unavailable'` → グレー「×」ブロック。
-- ブロックタップで詳細モーダル(時間、部屋、ジャンル/申請者、note、自分の申請なら取消ボタン)。
+- ブロックタップ: 参加対象のジャンル練・ナンバー練申請は一覧/時間表示と同じ出欠管理窓を開き(申請者本人なら取消可)、それ以外の申請・空き・不可ブロックは詳細モーダル(時間、部屋、用途、申請者、メモ、自分の申請なら取消ボタン)を開く。非参加者のナンバー練申請ではメモも伏せる。
 - 横スクロール可。時間軸列は sticky 固定。
 
-**空き申請フロー(v1.1: 自由時間帯)**
-1. 空きブロックをタップ → 申請シートを表示。対象部屋の当日タイムバー(9〜22時)を描画し、不可・公式練・申請済は塞がった表示、空き範囲内で開始/終了をドラッグまたはプルダウン選択(**10分刻み**。v1.7で15分から変更)。
-2. 選択範囲は親の空きコマ内に収まり、既存 claims と重ならないことをクライアントで即時検証(視覚的に選べないようにする)。
-3. 確認画面(代表デザイン準拠): 名前(自動)/申請場所/申請日時/申請内容(用途メモ)→「はい/いいえ」→ `claims` insert。
-4. 排他制約(§5.2)により同時申請の重複はDBで必ず片方が失敗する。失敗時は「その時間帯は先に申請が入りました」と表示して最新状態を再取得。
-5. 自分の申請はタブ③と購読icsに自動反映。**取消は本人だけ**(v1.22)。折衝・管理者にも許していたが、他人の申請を取り消せてしまうと報告があった。申請は「その人がその時間に練習する」という本人の意思表示で、**消えたことに本人が気づく手段が無い**。折衝がまとめて無効にしたい場面はコマごと消すときで、そちらは `claims.slot_id` の cascade が面倒を見るため、直接消す権限は要らない。RLS (`del_claims`) と画面の両方で本人だけにする。
+**空き申請フロー(v1.57更新: 用途選択と部屋×時間排他 / v1.58更新: 対象者展開とマスク)**
+1. 空きブロックをタップ → 申請シートを表示。対象部屋の当日タイムバー(9〜22時)を描画し、不可・公式練・申請済は塞がった表示、空き範囲内で開始/終了をプルダウン選択(**10分刻み**。v1.7で15分から変更)。
+2. 用途は **「ジャンル練」** と **「ナンバー練」** の2択のみとし、個人占有(個人練・自主練)の申請は廃止する(v1.57)。
+   - **ジャンル練**: 自分が現在所属する **1・2・3ジャン** から対象ジャンルを選ぶ。他ジャンルの申請は画面・DB(`ins_claims`)の両方で禁止する。
+   - **ナンバー練**: 自分が参加中(`number_members`)の **ナンバー** から選ぶ。未参加ナンバーへの申請は画面・DBの両方で禁止する。参加中のナンバーが0件のときは「参加中のナンバーがありません」と案内し `/number-cal` への導線を出す。
+   - メモ欄(`purpose`, 40字まで・任意)は補足用として残すが、ナンバー練の秘密情報が外部へ漏れないようナンバー名は `number_id` で持ち、非参加者の画面では「ナンバー練」に伏せる(メモも非表示)。
+3. 選択範囲は親の空きコマ内に収まり、**同じ部屋・同じ日の既存申請 (`claims`) 全体**と重ならないことをクライアントで即時検証(視覚的に選べないようにする)。
+4. 確認画面(代表デザイン準拠): 申請場所 / 申請日時 / 用途(ジャンル名またはナンバー名) / メモ →「はい/いいえ」→ `claims` insert。
+5. 排他制約(§5.2 `claims_room_time_no_overlap`)により同時申請・同部屋重複はDBで必ず片方が失敗する。失敗時は「その時間帯は先に申請が入りました」と表示して最新状態を再取得。
+6. 申請内容は**ジャンル練ならそのジャンルを1〜3ジャンに持つ現役全員、ナンバー練ならそのナンバーの参加メンバー全員**のマイカレンダー・購読ics・`/number-cal`・`/numbers/[id]` に自動反映される(v1.58)。**取消は本人だけ**(v1.22)。折衝・管理者にも許していたが、他人の申請を取り消せてしまうと報告があった。申請は「その人がその時間に練習する」という本人の意思表示で、**消えたことに本人が気づく手段が無い**。折衝がまとめて無効にしたい場面はコマごと消すときで、そちらは `claims.slot_id` の cascade が面倒を見るため、直接消す権限は要らない。RLS (`del_claims`) と画面の両方で本人だけにする。
 
 #### 6.1.1 「今日の練習場所」施錠状況ボード(v1.5追加)
-> **v1.50.4: 各画面の下に「これまでの記録」を新しい順に10件ずつ出す**(「さらに10件」で続きを読む)。練習場所は開け閉め(誰がいつ開けた・閉めた)、部室の鍵は受け渡し(誰がいつ受け取った)だけ(v1.51.2)。連絡は「連絡」の窓で見られるので混ぜない。開け閉めは今の状態しか残していなかったので、記録の表 `room_status_logs` を足す(マイグレーション `0031`。0020〜0030 とは独立していて、どれより先に流してもよい。書けるのは自分の今日の報告だけ)。表が無い DB では、開け閉めの記録だけ出さない。取り消した報告は記録から消す。
+> **v1.50.4: 各画面の下に「これまでの記録」を新しい順に10件ずつ出す**(「さらに10件」で続きを読む)。練習場所は開け閉め(誰がいつ開けた・閉めた)、部室の鍵は受け渡し(誰がいつ受け取った)だけ(v1.51.2)。v1.59 では練習場所の履歴に部屋付き連絡も時刻順に並べ、部屋タグで絞れる。受け渡しは日付別にまとめ、次の受け取りまでの保持時間を表示する。開け閉めは今の状態しか残していなかったので、記録の表 `room_status_logs` を足す(マイグレーション `0031`。0020〜0030 とは独立していて、どれより先に流してもよい。書けるのは自分の今日の報告だけ)。表が無い DB では、開け閉めの記録だけ出さない。取り消した報告は記録から消す。
 >
 > **v1.50.4: 練習場所と部室の鍵は別の画面にする**(`/keys/room` と `/keys/club-key`。`/keys` は `/keys/room` へ移す)。ホームの「練習場所」「部室の鍵」のどちらを押しても両方が並んだ画面に飛び、見たい方を探す手間があった。
 
@@ -1233,6 +1351,8 @@ insert into public.room_aliases (alias, room_id) values
 **独立性(重要)**
 - このボードは鍵の状態を共有する掲示板であり、`slots` / `claims` / 出欠には一切影響しない。×でもその部屋の予約・申請は有効なまま(鍵を取りに行けば使える)。日付が変われば全部屋が自動的に×(施錠中)に戻る。
 
+- ~~**v1.59**: 開錠中と本日使う部屋の件数、前日から開いたままの部屋の警告を先頭に置く。部屋カードを建物別に並べ、最終操作者・時刻と部屋宛ての最新連絡を表示する。~~ → **v1.64 で戻した。** 部屋カードは1列で「開いている / 閉まっている」と、開いているときだけ時刻と開けた人を出す。件数のチップ・建物の見出し・カードの中の連絡は出さない。下の「これまでの記録」(開け閉めと部屋付きの連絡、部屋で絞る)は v1.59 のまま。
+
 #### 6.1.2 「部室の鍵の所持」ボード(v1.12追加)
 タブ①の**施錠状況ボード(§6.1.1)とミニカレンダーの間**に置くカード。
 
@@ -1262,6 +1382,8 @@ insert into public.room_aliases (alias, room_id) values
 
 **独立性**: 施錠状況ボード(§6.1.1)とは別物。あちらは「練習場所が今開いているか」、こちらは「部室の鍵を誰が持っているか」で、互いに影響しない。
 
+- ~~**v1.59**: 前の所持者と現在の所持者を矢印で結び、現在の取得時刻と経過時間を表示する。~~ → **v1.64**: 画面に出すのは「いま持っている人(いつから)」「自分が受け取った」のボタン、下の「これまでの記録」(日付ごとに、時刻と受け取った人)だけ。前の所持者・経過時間・保持時間・連絡の欄は出さない。
+
 #### 6.1.3 掲示板の連絡欄(v1.27追加)
 
 施錠状況ボード(§6.1.1)と部室の鍵ボード(§6.1.2)に、短いやり取りを足せる欄。
@@ -1281,25 +1403,26 @@ insert into public.room_aliases (alias, room_id) values
 - **自分のぶんは右、他の人のぶんは左**に寄せる(v1.28)。色も分ける。LINE と同じ並びで、誰の発言かを名前を読まずに追える。
   - 自分の名前は出さない(右にあること自体が印)。他の人の名前は吹き出しの上に置く。
   - 自分側の色は**地に近い明るさ**にする。色の強い風船が並ぶと、掲示板ではなくおしゃべりの場に見えてしまう。
-- ボードの中には**1行だけ**置く(件数 + 最新の1件)。全体カレンダーには施錠ボード・部室の鍵・ミニカレンダー・日別ビューが縦に並んでおり、ここに会話を直接展開すると**カレンダーが画面外へ押し出される**。
-- 読み書きは下から出る窓で行う(申請シート・出欠管理と同じ形)。
-- **窓の高さは先に決める(v1.29.3)**。中身なりに伸ばすと、連絡が0〜2件のときに窓が指1本ぶんの高さしかなく、開いたことすら分かりにくかった。読む場所を先に確保する。
-- **入力は1行から始めて、打つぶんだけ伸ばす(v1.29.3)**。連絡はたいてい一言なので、最初から数行ぶんの箱を空けておくと読む場所が削られる。伸びる上限は5行ぶんで、その先は中でスクロールさせる。
-- **送信は入力欄の中の紙飛行機、閉じるは右下の ×**(v1.29.3)。文字のボタンを2つ並べると、幅を取るうえにどちらが送信なのか読まないと分からない。形を変えて取り違えを防ぐ。
-- **通知の予告文は置かない(v1.29.4)**。毎回同じ文が一言を書くだけの欄についてまわって場所を取る。文字数も上限が近いときだけ出す。
-- **キーボードが出たら、窓を「見えている範囲」に合わせる(v1.29.4)**。iOS はキーボードを出すと表示領域(visual viewport)だけを縮めて上にずらす。`position: fixed` はページ側の座標に貼り付くので、何もしないと**窓ごと上へ滑っていき、入力欄はキーボードから遠いところに残る**。`visualViewport` の上端と高さを毎回もらって窓を貼り直す。
-  - 連絡の一覧は**常にスクロールできる**ままにする。キーボードで狭くなっても、送れば下に付いていくので過去の連絡まで辿れる。
-  - `visualViewport` が無い環境では今までどおり画面いっぱいに置く。
+- **v1.59**: 練習場所の連絡には任意の部屋タグを付けられる(マイグレーション `0035`、削除した部屋への連絡はタグなしで残る)。定型文チップで下書きに入力する。
+- **v1.64**: 連絡はボードの中の1行(件数と最新の1件)から窓で読み書きする形に戻す。部屋タグと定型文は窓の入力欄の上に置く。部室の鍵の画面には連絡の欄を出さない。
+- 入力は1行から始まり、5行まで伸びる。送信は紙飛行機のボタンで行い、文字数は上限が近いときに出す。
 - 更新はボードと同じ15秒間隔(§6.1.1)。
 
 ---
 
 ### 6.2 折衝ワークフロー(coordinator以上)
+- **最初の画面は「◯月の練習」(v1.67。Figma D2)**: 見出しの横の ‹ › で月を変える。受付中の回があれば、回答した人数と帯・締切・「締め切って割り振る」のカード。その下の「流れ」に 予約を入れる(コマ数)・希望を集める・割り振る(締め切るまでは押せない)・公開する を並べ、済んだ行に緑のチェックを出す。行を押すと手順の画面に入る(URL に `?step=` を足すので、戻るで最初の画面に戻る)。下の6つの流れのボタン(v1.53)はやめた。
+- **6つの流れで一目で分かるようにする(v1.53。v1.67 で上の「流れ」に置き換え)**: 上の手順を **① 予約入力 → ② 希望募集 → ③ 希望集計 → ④ 自動割り振り → ⑤ 確認・手直し → ⑥ 予定へ反映** の6つにし、済んだ段階に ✓ を出す(中身は従来どおり4画面で、②③は日程調整、④⑤は割り振りを開く)。右上の `? 割り振りの決まり` からルールの絵と流れを見られ、②の「希望募集をみんなに公開する」と⑥の「みんなのカレンダーに反映する」の言葉を分けて混同を防ぐ。③には1ジャンごとの回答人数と割合の棒を出す。空きコマの説明から「個人練」の記載を外す。
 - **割り振りは「日ごと」で見て、タップで直す(v1.48)**: ③ 割り振りの既定の表示を**日ごとのカード**にする。コマ割り表は列(部屋)が多く、上下左右にスクロールしないと1日も見渡せなかった。
   - カードは1日1枚。中は建物ごとに、行 = コマの時間、列 = **その日に予約のある部屋だけ**。横にはみ出さない。カードは画面の幅に合わせて2〜3列に並べ、縦にだけスクロールする。
   - 練習(セル)は、ジャンルの色・名前・○ の人数。空いているコマは ＋。
   - **押すと直す窓が開く。** ジャンルを**出られる人の多い順**に並べ(○ の人数・△ の人数・ジャンルの人数と帯)、押すとそのコマが変わる。空き・使用不可・消すもここから。
-  - 自動で割り振ったあとは、この画面で1つずつ直す。コマ割り表(なぞって塗る)とタイムラインは表示の切り替えに残す。
+  - 自動で割り振ったあとは、この画面で1つずつ直す。コマ割り表(なぞって塗る)は表示の切り替えに残す。
+- **割り振りの既定は「時間」「場所」(v1.67。Figma D3・D3b)**: 見出しは「割り振り」。切り替えは 時間 / 場所 / 日ごと / 表。
+  - 時間・場所は、日ごとの白いカードに左の時刻の目盛り(1時間ごと)を置き、コマを長さどおりのブロックで描く。時間は重なるコマを横に並べてブロックに部屋の名前を書き、場所は部屋の列(見出しに部屋の名前)に並べる。
+  - ブロックはジャンルの色の地で、線は付けない(§12。v1.68)。名前・時刻・(時間のときは)部屋・来られる人の数を出す。ジャンル名と来られる人の数を出し、**5人より少ないと赤**。割り振っていない時間は点線の「空き 部屋」。
+  - 少ないコマがあれば上に「人が少ないコマがNつ 見る ›」。押すと最初のそのコマまで動く。
+  - 押すとコマを直す窓が開く。下に「公開へ進む」を浮かせる。
 - **4つの手順で1本の流れ(v1.47)**: 実際の仕事の順に **① 予約 → ② 日程調整 → ③ 割り振り → ④ 公開**。v1.43 の3つの手順(取込・コマ割り・公開)では、日程調整が②の表の上に埋もれていて、いつ始めるのかが画面から分からなかった。
   - **月は画面の一番上で1つだけ選ぶ。** 4つの手順はその月を共有する(手順ごとに月送りを置かない)。
   - 手順のボタンに、その月の状態を数で出す: ① 予約枠の数 ② 回答した人数 / 現役の人数(受付中)・締切済み・なし ③ 置いた公式練の数 ④ 下書きの数・公開済み。押せば中身が分かることを文で言い直さない。
@@ -1334,7 +1457,7 @@ insert into public.room_aliases (alias, room_id) values
 
 **Step2: コマ割りエディタ**
 
-表示は2つ持つ(v1.28)。既定は**表**で、タイムラインは逃げ道として残す。
+表示は2つ持つ(v1.28)。既定は**表**で、タイムラインは逃げ道として残す。v1.67 で既定を「時間」「場所」(上記)にし、タイムラインはやめた(半端な時間のコマは時間・場所の表示で直せる)。
 
 1. **表(コマ割り表・v1.28)**: 折衝係が Excel で作っている表と同じ形にする。**列=練習場所(所在ごとにまとめる) / 行=日にち×コマ**。
    - 向きを v1.9 のタイムライン(縦=日付×部屋 / 横=時刻)から入れ替えたのは、**折衝の手順そのものが「この表を埋めていく」作業**だから。見ている紙と画面の形が違うと、1セルごとに目を移し替えることになる。
@@ -1374,7 +1497,7 @@ insert into public.room_aliases (alias, room_id) values
    - コマ追加: 「未割当」区間をタップすると、その時刻を開始としてコマ作成が開く。長さは**プリセット(70分・90分・110分)または手入力**。状態(公式練/空き/使用不可)、ジャンルを選ぶ。
 6. バリデーション: コマは親予約枠の時間内に収まる。同一予約枠内のコマ同士は時間が重ならない。**重なりは`slots`の排他制約でDB側でも禁止する**(§5.2)。
 7. 予約枠のうちコマ未設定の時間帯は、表では ○ / タイムラインでは破線で表示する。**編集中はDB行を作らず**、公開時に自動で「空き」コマになる(下記Step3 / v1.9.2)。公開済コマと下書きコマは見た目で区別する。
-8. **予約枠の取消(v1.8.1)**: タイムラインの各予約枠(行ラベル)に取消ボタンを置く。取込確定後に読み取りミスに気付いたときの唯一の訂正手段。
+8. **予約枠の取消(v1.8.1)**: コマや空きを押して開く窓の「この予約枠を取り消す」から行う(v1.67。前はタイムラインの行ラベル)。取込確定後に読み取りミスに気付いたときの唯一の訂正手段。
    - `reservations.status='cancelled'` にすると同時に、**ぶら下がるコマを削除する**。状態だけ変えるとコマが公開カレンダーに残り続けるため。
    - コマや空き申請がぶら下がっている場合は件数と申請者名を出して確認を取る(公開済コマの変更と同じ扱い。下記Step3参照)。
    - **コマの削除と取消は DB の関数 `cancel_reservation` で1回に行う(v1.32.5)**。画面から別々に書くと、途中で失敗したとき「コマだけ消えて枠は残る」状態になる。「1本につなげる」(v1.29.1)も同じ理由で `merge_reservations` にまとめる。どちらも呼び出した人の権限で動き(RLS がそのまま効く)、折衝以上でなければ何も変えられない。
@@ -1386,6 +1509,7 @@ insert into public.room_aliases (alias, room_id) values
   - **予約した=使える**を既定とする。個人練に開放したくない時間帯は、折衝係が明示的に「使用不可」コマを置いて塞ぐ。
   - 申請の最小粒度(10分・§6.1)に満たない隙間はコマを作らない(申請できないため)。
   - 生成件数は公開前の確認と結果に表示する。
+- **公開したあと**(v1.68): その月のコマがすべて公開済みになったら「この月のコマはすべて公開しました」と、「公開した予定を見る」(ホームのその月の1日へ)・「割り振りに戻って直す」を並べて出す。
 - **対象期の期間を登録する(v1.51)**: 公開の手順の上に、**その月にかかる期間**の一覧と「追加」を置く。中身は開始日・終了日・対象期(選ばなければ全期)・名前(任意)。
   - **保存した期間が優先される。** 重なる期間は短くなり、中に収まる期間は消え、両側にはみ出す期間は2つに分かれる。どうなるかを確認の窓に出す。「11/16〜12/12 は24期」を1回保存すれば、11月・12月の期間が自動で縮む(2回に分けると、間で全期に戻って通知が2回届く)。
   - **公開済みの公式練の対象期が変わる保存は3役だけ**(DB の関数で止める。§5.2)。折衝が登録できるのは、まだ公開していない日に効く期間。折衝には保存のボタンを押せなくして、理由を一言出す。
@@ -1405,13 +1529,21 @@ insert into public.room_aliases (alias, room_id) values
 
 以前はカレンダーだけを出し、一覧と作成は「ナンバー管理」ボタンの先(`/numbers`)に置いていた。**タブ②で一番よくやるのは所属の確認と日程の登録**で、毎回1タップ挟んでいた。`/numbers` は `/number-cal` へ転送するだけにして、同じ内容が2か所に出ないようにする。
 
-**ナンバーの出欠表(v1.35)**
+**ナンバーの出欠表(v1.35 / v1.56 / v1.58)**
 - ナンバー詳細に**出欠表**: 縦にメンバー・横に日程(日付と時刻)を並べ、交わるところに出欠(空白=出席 / 欠 / 遅 19:20 / 早 20:30)。マスを押すと理由が出る。コレオ・主催が「誰がいつ来られないか」を1か所で見るため(日程を1つずつ開かなくてよい)。
-- 見えるのはそのナンバーのメンバー(出欠の窓と同じ。RLS `sel_att`)。表は横にスクロールし、名前の列は固定する。過ぎた日程は既定で隠す(「過去も表示」で出す)。
+- **練習予定と出欠表には、そのナンバー宛ての空き申請(`claims.usage_type='number'`)も統合表示する**(v1.58)。「空き申請」バッジを付け、出欠は `claim_id` で集計し、申請者本人のみ「申請取消」を行える(主催でも他人の申請は編集/削除できない)。
+- 見えるのはそのナンバーのメンバーと**3役(`admin`)**(RLS `sel_att` / 0033)。表は横にスクロールし、名前の列は固定する。過ぎた日程は既定で隠す(「過去も表示」で出す)。
 
-**タブ②の構成(v1.23)**
+**タブ②の構成(v1.23 → v1.56 で切り替え化)**
 
-上から **所属ナンバー → ナンバーをつくる → スタ練を設定する**。
+- 現役には上部に `ナンバー` | `ジャンル練(スタ練)` の切り替えを置き(OB はナンバーのみ)、ナンバー一覧カードに人数・主催(または主催名)・次回の練習日(`number_events` と空き申請の早い方)を出す。
+- ナンバータブの一覧は**参加中のナンバーだけ**(v1.68)。3役(`admin`)が参加外のナンバーを見るのは運営のまとめの「進行中のナンバー」(`/staff/numbers`。§7)で、検索欄があり、参加外のナンバー(詳細 `/numbers/[id]` を含む)も**閲覧専用(`3役閲覧モード`)**でそのまま見られる(migration 0033。編集は従来どおり主催のみ)。v1.56〜v1.67 はナンバータブに `参加中` | `すべて・3役` の切り替えを置いていた。
+- `/numbers/[id]` は上部に `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーを置き、メンバー登録前(1人以下かつ日程0件)の主催には最初に ① を開く。
+
+**本番の日(v1.65 / migration 0038)**
+- ナンバーは `numbers.performance_date`(任意)を持つ。**作る窓で入れられ**(v1.68。空のままでもよい)、主催がナンバー詳細で設定・変更・消去できる(更新は既存の RLS `mod_numbers` の範囲)。0038 が無い DB で日付を入れて作ったときは名前だけで作り、「本番の日は保存できませんでした」と出す。
+- ナンバー一覧のカードは、次回の練習日の代わりに**本番の日と「あと◯日」**を出す。本番が未定のときは次回の練習日を出す。
+- 0038 が未適用の DB では列を読まずに一覧・詳細を出し、本番の日の欄は出さない(§13.4 と同じ扱い)。
 
 **カレンダーは置かない。** 予定を見る場所はマイカレンダーに一本化した — ナンバー練もスタ練も公式練も、その人にとっては同じ「自分の予定」で、タブごとに別のカレンダーを見に行く理由が無い。タブ②は**予定を作る側**の画面という位置づけ。
 
@@ -1428,16 +1560,20 @@ insert into public.room_aliases (alias, room_id) values
 - 入力欄では、跨ぐ入力になった時点で画面に知らせる。打ち間違いか意図どおりか、本人にも判断できないため。
 
 **カレンダービュー**: ミニカレンダー(所属ナンバーの予定がある日にドット)→ 日付タップで縦タイムライン(行=時間軸のみ、列なし。Appleカレンダー様式)。**時間軸は既定 09:00〜22:00 だが、そこに収まらない予定がある日は 00:00〜24:00 の全時間帯にする**(v1.11。深夜練が端で切れて見えなくなるのを防ぐ)。各予定ブロックに「ナンバー名 @場所」を表示。ナンバーごとに色を自動割当。
-- **一覧・検索ページは作らない**。並ぶのは自分が所属するナンバーだけ。非メンバーには存在自体不可視(RLSで強制)。
+- **一般メンバーには自分が所属するナンバーだけを見せる**。非メンバー(3役・admin を除く)には存在自体不可視(RLSで強制)。
 - 作成: 名前を入力 → `numbers` insert(作成者=owner、トリガでメンバーに自動追加)。**OBも作成・主催できる**(縦イベ用)。
 - メンバー管理(ownerのみ): 名簿(profiles全件、期/1ジャン/名前/**現役・OB**で検索・絞込)から選んで追加。OB/OGには一覧上でバッジを表示し、既定フィルタは「現役のみ」。縦イベ用にOBを誘う場合はフィルタを切り替える。削除も可。メンバーの自主脱退も可。
 - 日程管理(ownerのみ): 日付・開始・終了・場所(自由記入)・メモで `number_events` を追加/編集/削除。**①のslotsとは無関係**。スタ練もここに登録する。
 - **ナンバーの削除(ownerのみ・v1.10)**: メンバーと日程も一緒に消える(`on delete cascade`)。メンバー全員の予定と購読icsから消えるため、メンバー数・日程数を出して確認を取る。誤操作の影響が大きいので確認は名前の一致で行う。
 - メンバーの画面: 日程が閲覧できるのみ。追加通知は行わない(LINEで周知済みの前提。次回ログイン時にマイカレンダーへ現れる)。
 
-#### 6.3.1 スタ練(v1.23追加)
+#### 6.3.1 スタ練(v1.23追加 / v1.58更新)
 
-公式練とは別に、**ジャンルの有志がスタジオを取って行う練習**。タブ②の一番下「{ジャンル}スタ練を設定する」から登録する。
+公式練とは別に、**ジャンルの有志がスタジオを取って行う練習**。タブ②の切り替え先 `ジャンル練(スタ練)` から登録・閲覧する。
+
+**学内の空き申請の統合表示(v1.58)**
+- 各ジャンルのスタ練一覧には、外部スタジオ(`genre_practices`)に加えて、**学内の空きコマから申請されたジャンル練(`claims.usage_type='genre'`)** も「空き申請」バッジ付きで統合表示する。行をタップすると出欠管理窓が開き、申請者本人のみ「申請取消」を行える。
+- スタ練の登録欄の下に、学内の空き枠から申請するためのホーム(`/`)への導線(`学内の空き枠から申請する`)を添える。
 
 **ナンバーとの違い**
 - **メンバーを選ばない。** 登録すると、そのジャンル(1/2/3ジャンのいずれか)を取っている人**全員のマイカレンダーに自動で出る**。誰が来るかを事前に決める性質のものではなく、名簿を作らせると「入れ忘れた人に伝わらない」が起きる。
@@ -1447,7 +1583,7 @@ insert into public.room_aliases (alias, room_id) values
 
 **公式練と同じ扱いにするもの**
 - マイカレンダーの表示は「{ジャンル}スタ練」で、**色は公式練と同じジャンル色**。同じジャンルの練習を色で分けると、「BREAKの予定」を探すのに2色を覚えることになる。
-- **絞り込みキーも公式練と同じ**。BREAK を押せば「BREAK公式練」と「BREAKスタ練」の両方が出る。利用者から見れば「BREAKの練習」であって、主催が公式かどうかは探すときの関心事ではない。
+- **絞り込みキーも公式練と同じ**。BREAK を押せば「BREAK公式練」と「BREAKスタ練」と「BREAK練(空き申請)」が出る。利用者から見れば「BREAKの練習」であって、主催が公式かどうかは探すときの関心事ではない。
 
 **公式練と違うもの**
 - **対象期を持つ**(v1.25)。公式練と同じ約束で `null` は期を問わない。「1年生だけの基礎練」のような回を立てられるようにするため。既定は全期で、普段は触らずに登録できる。カレンダーへの表示と出欠の書き込みの両方に効く。
@@ -1465,7 +1601,10 @@ insert into public.room_aliases (alias, room_id) values
    - **同じ日・同じジャンル・同じ時間帯のコマが複数の部屋にある場合は1件にまとめる**(v1.12)。1回の練習に部屋を2つ押さえることがあり、コマは部屋ごとに1行できるため、そのままでは自分の予定と購読カレンダーに同じ練習が2件並ぶ。場所は`練習室1・練習室2`のように部屋の既定順で併記する。
    - **まとめるのは開始・終了が完全に一致するときだけ**。部分的な重なりでまとめると、まとめ後の時間帯が実際より長くなり「19:30に終わるはずが20:00と表示される」ことになる。
    - まとめた予定の代表IDは**元コマのIDを並べ替えた先頭**に固定する。ics の UID に使うため、取得順で変わると購読側で予定が消えて再登場してしまう(§10)。
-2. 自分の空き申請: `claims` where `user_id=自分` join slots(published)。時刻は claims 自身の start/end を用いる。
+2. 空き申請(v1.58): `claims` join `slots(published=true)`。時刻は `claims` 自身の `start_time` / `end_time` を用いる。
+   - ジャンル練(`usage_type='genre'`): その日に自分の1・2・3ジャン(`genres.activeOn`)に含まれるもの、または自分が申請したものを含める。
+   - ナンバー練(`usage_type='number'`): 自分が参加中のナンバー(`number_members`)、または自分が申請したものを含める。メンバーまたは3役(`admin`)には実名とメモを出し、参加外のナンバー(脱退後の自分の申請など)では「ナンバー練(空き申請)」に伏せてメモも隠す。
+   - 旧データ(`usage_type='legacy'`): `user_id = 自分` のみを含める。
 3. ナンバー練: `number_events` where 自分がメンバー(RLSが自動で絞る)。
 
 **画面構成(v1.1・代表デザイン準拠。上から順に)**
@@ -1478,14 +1617,15 @@ insert into public.room_aliases (alias, room_id) values
 4. **ミニカレンダー**(チップの絞り込みを反映)。**各日のマスに予定ラベルを表示する**(v1.7で変更。ドットではなく`18:00 PUNKING`のように時刻＋名称を並べる。マスに入りきらない場合は末尾に`+N件`)。→ 日付タップで縦タイムライン(行=時間軸のみ、列なし。時間軸の扱いは§6.3と同じでv1.11の全時間帯対応を含む)。予定ブロックのタップで出欠管理窓(§6.4.2)。
 5. ヘッダ右上のプロフィールアイコン → **設定画面**(§6.4.1)。
 
-#### 6.4.2 出欠管理窓(v1.2追加)
+#### 6.4.2 出欠管理窓(v1.2追加 / v1.58更新)
 - **窓の見た目(v1.45)**: 上から ①予定(名前を大きく、日時・場所・メモ) ②**人数の帯**(出席・遅刻/早退・欠席・未回答の割合を色の帯で。数を押すとその人たちだけに絞る) ③**自分の出欠**(出席・欠席・遅刻・早退の4つの大きなボタン。選んでいるものは色で塗る。遅刻・早退・欠席は時刻と理由をその下に) ④**参加者**(状態ごとにまとめ、名前の頭文字の丸と状態の色。自分を一番上)。アプリも同じ画面を開くので同じになる。
-タブ③の日別タイムラインで予定ブロックをタップすると開くモーダル。対象は**公式練とナンバー練**(空き申請・他人の申請は対象外=通常の詳細表示のみ)。タブ②の日別ビューのナンバー練ブロックからも同じ窓を開ける。
+タブ③の日別タイムライン・部屋表示・`/number-cal`・`/numbers/[id]` で予定ブロックをタップすると開くモーダル。対象は**公式練・スタ練・ナンバー練・空き申請のジャンル練/ナンバー練(`attendances.claim_id`)**(旧データ等の申請は詳細表示のみ)。空き申請の申請者本人には窓内に「申請を取り消す」ボタンを出す。
 
 **表示(上部): 参加者と出欠状況の一覧**
-- 参加者の定義: 公式練=そのジャンルを1〜3ジャンに持ち、対象期に該当する全メンバー / ナンバー練=そのナンバーのメンバー。
+- 参加者の定義: 公式練・スタ練=そのジャンルを1〜3ジャンに持ち、対象期に該当する全メンバー / 空き申請ジャンル練=そのジャンルを1〜3ジャンに持つ現役全員 / ナンバー練・空き申請ナンバー練=そのナンバーのメンバー。
 - **2/3ジャンは練習の日のものを見る(v1.32.5)**。サブジャンルは変わることがある(§6.4.1 / v1.31.9)ので、`user_subgenre_periods` でその日にそのジャンルだった人を参加者とする。出欠の書き込み条件(RLS `mod_att`)も同じ判定にする。カレンダーに出る練習と、名簿に載る・出欠を付けられる練習を一致させるため。
-- **メモがあれば窓の上に出す(v1.32.5)**。スタ練・ナンバー練の `note`(持ち物・集合場所など)。
+- **メモがあれば窓の上に出す(v1.32.5)**。スタ練・ナンバー練の `note` や空き申請のメモ(持ち物・集合場所など)。
+- **公式練のメモ(v1.52)**: コマの `note` を窓の上に出し、下に最後に書いた人と時刻(「名前・12/9 21:05」)を出す。部員・折衝・3役は「編集」「+ メモを追加」で書ける(1000文字まで。空にすると消える)。まとめた部屋のコマには同じメモを入れる。書き込みは関数 `update_slot_note`(0032)。
 - 各行: username + 状態バッジ。登録済みは「出席」「欠席」「遅刻 15:00」「早退 15:00」のように表示。**attendances に行が無い人は「未回答」**(v1.36。それまでは「出席」と出していたが、答えていない人と来る人が見分けられず、コレオが出欠表を信じきれなかった)。
 - **「出席」も答えられる**(v1.36。`status='present'`、migration 0026)。押すだけで登録する(理由・時刻は無し)。未回答の人を数えるときは、来る見込みとして扱う(人数の見込みを今までと変えないため)。
 
@@ -1517,14 +1657,14 @@ insert into public.room_aliases (alias, room_id) values
 - 並びは **アカウント → サブジャンル → 購読URL → 通知 → 表示テーマ → 権限 → ログアウト**(v1.18.1)。権限は折衝・3役になるときの一度きりの操作なので下げる。ログアウトは設定ではなく操作なので最後。
 - **画面に出す言葉に IT 用語を使わない**(v1.18.1)。「ロール」「昇格」は利用者に意味が伝わっていなかった。**「権限」「権限を追加する」**と書く。`admin` の表示は**「3役(管理者)」**(サークル内では「3役」と呼ばれており、「管理者」だけでは自分のことだと気づかれなかった)。
 - **表示テーマの切り替え(v1.13)**: ライトモード(白背景)/ ダークモード(グレー背景)の2択。押した瞬間に切り替わり、この端末にだけ保存される(§12)。
-- パスワード変更、ロール昇格(合言葉入力)、ログアウト。
+- パスワード変更、今の権限の表示(v1.68 で合言葉の入力欄はやめた)、ログアウト。
+- **上の「自分」の枠を押すと名前を変えられる**(v1.68)。下から出る窓に名前の入力欄と保存ボタンを置き、変えたあとのユーザーID(`{期}{1ジャン}{名前}`)を入力に合わせて先に見せる。保存すると `PATCH /api/me/name`(§8.9)を呼び、新しいユーザーIDを枠の下に一言出す。期と1ジャンは本人では変えず、3役に頼む。
 
 ### 6.5 管理者機能
 - **見やすさ(v1.42)**: 上に人数の要約(現役・OB/OG・折衝・3役)を並べ、名簿は**期ごとに見出しで区切る**(新しい期が上)。役割は名前の右に色の文字で出す。
 `/admin`(adminのみ)。
 - ユーザー一覧(検索: 期/ジャンル/名前/**現役・OB**)。各行: ロール変更、表示名変更、**1ジャン修正・期修正(§6.5.1)**、**OB/OGへ移行・現役へ復帰(§3.6)**、仮パスワード再設定、アカウント削除(auth.users削除→cascade)。
 - **卒業処理は原則「OBへ移行」**を用いる(削除は誤登録アカウントの整理などに限る)。期を指定して複数人を一括OB化できるUIを用意する。
-- 合言葉変更(3種)。入力→bcryptハッシュ化→`app_settings` upsert。
 - 削除・降格の操作は確認ダイアログ必須。自分自身のadmin剥奪と自己削除は禁止(最後のadmin消失防止)。**自分の行ではロール欄自体を操作不可にする**(押せるのに毎回断られる作りにしない)。
 - 在籍の絞り込みの既定は**「現役のみ」**(§3.6の名簿検索と揃える)。OB行には「OB/OG」バッジを出す。
 - 保存しても一覧は引き直さない。数十人の一覧で開いた行と読んでいた位置が先頭に戻ると操作が続かないため、返ってきた値で該当行だけ差し替える。
@@ -1703,6 +1843,8 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 - **iOS の作法に合わせる(v1.32.7)**:
   - **下のタブバーはタブの画面(ホーム `/`・ナンバー `/number-cal`)でだけ出す**。下の階層(設定・お知らせ・練習場所・部室の鍵・折衝・管理者・イベントと締切・日程調整・ナンバー詳細)では出さず、戻るのは左上の戻るボタン。どのタブも選ばれていないバーが浮いていると、鍵と連絡の入力欄や折衝の表と重なる。
   - **ヘッダーの名前と役職もタブの画面でだけ出す**。下の階層では左上が戻るボタンだけになる(「誰の画面か」より「何の画面か」)。
+  - **ヘッダーの名前を押すとホームへ戻る**(v1.68。Haru「左上の名前をタップしたらホーム画面に戻れる仕様にしてもいいかも」)。ホームで押したときは一番上へ戻す。
+  - **下の階層には必ず左上の戻るを出す**(v1.68)。練習場所の使用記録(`/history`)に戻るが無く、ホームに戻れなかった。使用記録はホームの行からも運営のまとめからも開くので、来た画面へ戻る(直接開いたときはホーム)。
   - **上端はノッチ・ステータスバーを避ける**(`viewport-fit=cover` のため。ヘッダーと引っぱって更新の印)。
   - **ピンチでの拡大を止めない**(小さな字を拡大して読みたい人がいる)。iOS は 16px 未満の入力欄に触れると画面を拡大するので、指で操作する端末では入力欄の文字を 16px 以上にする。
   - **戻る先**: お知らせ・鍵と連絡・日程調整は**来た画面へ**戻る(このアプリの中で移ってきたときだけ。通知や URL から直接開いたときはホームへ)。設定はこれらの画面から開いて閉じると、その画面に戻る。
@@ -1718,9 +1860,8 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 - **カレンダー購読**(§6.4.1): URL を見せる前に**ボタンで登録**できるようにした。
   - 「iPhone / Mac のカレンダーに追加」… `webcal://` を開く。押すだけで標準のカレンダーに登録される。
   - 「Google カレンダーに追加」… Google カレンダーの追加画面を開く。**Google カレンダーのアプリからは登録できず、ブラウザで開く必要がある**こと、**反映が半日〜1日遅れる**ことを添える。
-- **? ボタン**: 利用者が必ず知りたいのに見つけにくいこと(通知の設定、ホーム画面への追加、カレンダーへの登録、空き申請、出欠、鍵の報告)を一覧で引ける。ここから初回ツアーを見返せる。
-- **? の手順は1つずつ開く**(v1.50.4): 1つを開くと、開いていた他の手順は閉じる。いくつも開くと窓が長くなり、どれを読んでいたか分からなくなるため。
-- **? に「言葉の意味」**(v1.36): コマ・公式練・空き申請・スタ練・ナンバー・1ジャン/2ジャン・期 を1行ずつ。画面の文言を説明文で埋めない代わりに、知りたい人はここで引ける。
+- **? ボタン(v1.55 で絵とミニ部品に刷新)**: 開いている画面(`pathname`)に合わせて最初の分類タブ(`カレンダー`・`出欠・メモ`・`空き申請`・`鍵・連絡`・`ナンバー`・`日程・折衝`・`初期設定`・`言葉`)を選び、ピクトグラムと実際の色・ボタンのミニ見本で手順を見せる。ここから初回ツアーを見返したり、関係する画面(`/keys/room`・`/keys/club-key`・`/number-cal`・`/settings`)へ直接移れる。
+- **? に「言葉」**(v1.36 / v1.55): コマ・公式練・空き申請(空いているコマをジャンル練・ナンバー練に使う申請)・スタ練・ナンバー・1ジャン/2ジャン・期・折衝/3役をカードでまとめる。画面の文言を説明文で埋めない代わりに、知りたい人はここで引ける。
 - **初回ツアー**: 初めて開いたとき、説明する部分以外を暗くして**吹き出しで順に案内**する。飛ばせる。見終わった印は端末に保存する。**起動アニメーションが出ているあいだは待ち、消えたら(出ない起動ではすぐ)始める**(v1.32.6。秒数を決め打ちで待たない)。
 
 #### 6.7.10 起動アニメーション
@@ -1747,11 +1888,10 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 
 **「対象期」の欄(v1.51・admin のみ)**: 公式練の対象期の期間(§6.2 Step3)を、**月を選ばずに**30日前から先まで並べ、追加・編集・削除する。3役が公開後に対象を変えるための入口。編集の窓は ④ 公開の欄と同じもの。0030 が無い DB では出さない。0020〜0029 の前は管理画面ごと出ないので、3役も ④ 公開の欄から(月を選んで)直す。
 
-#### 6.7.12 ナンバー画面の分かりやすさ(要件のみ・具体策は未決)
+#### 6.7.12 ナンバー・ジャンルショーケース画面の刷新(v1.56 で対応)
 
-**決定事項**: ナンバーの機能そのものは良いので変えない。**主催者とメンバーのどちらから見ても分かりやすくする。**
-
-**具体策はまだ決めていない。** 候補(手順ガイド・毎週の日程の一括作成・出欠人数の表示・資料リンク欄、ほか)は `docs/major-update.md` の「提案中」にあり、どこが分かりにくいかを聞いてから選ぶ。本版では画面を変えていない。
+- **トップ(`/number-cal`)**: `ナンバー` | `ジャンル練(スタ練)` の上部切り替え、人数・主催・次回練習日が見えるカード、3役の `参加中` | `すべて・3役` 切り替えと検索を備える。
+- **詳細(`/numbers/[id]`)**: `① メンバー → ② 練習予定 → ③ 出欠表` の3段階バーで状況を一目で見渡せる。参加外の3役(`admin`)は閲覧専用(`3役閲覧モード`)でそのまま内容と出欠表を確認できる。
 
 #### 6.7.13 ホーム画面を短くする(v1.31)
 
@@ -1760,7 +1900,7 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 **ホームの並び(上から。既定)** — v1.31.8 から**カレンダーを一番上**にする(下の 2〜4 は 5 の後ろ)
 1. ヘッダー: 🔔 お知らせ(未読の数) / ? / 歯車(左上のサイト名は出さない。v1.31.5)
 2. **近い締切**(現役): 14日以内の締切を近い順に3件まで。押すとリンク。残り日数(今日・明日・あとN日)を出す
-3. **今日自主練できる部屋**(現役): 今日の公開済み「空き」コマのうち、申請が入っていない時間帯を部屋ごとに、**横に並ぶチップ**で出す(v1.31.5。入りきらない分は折り返す)。今使えるものは「いま〜18:50」。押すと申請シート(開始は今を10分単位に切り上げた時刻、または空きの開始)。終わった時間帯は出さない
+3. **今日空いている部屋**(現役・v1.58改称): 今日の公開済み「空き」コマのうち、申請が入っていない時間帯を部屋ごとに、**横に並ぶチップ**で出す(v1.31.5。入りきらない分は折り返す)。今使えるものは「いま〜18:50」。押すと申請シート(開始は今を10分単位に切り上げた時刻、または空きの開始)。終わった時間帯は出さない
 4. **練習場所の鍵・部室の鍵・連絡**(現役): 1行の入口(「開錠 2部屋 / 部室の鍵: {所持者}」)。押すと `/keys` へ移り、施錠ボード(§6.1.1・確認の窓 §6.7.6)・部室の鍵(§6.1.2)・連絡(§6.1.3)を出す
 5. **カレンダー**: 見出し1行、**1週間の帯**、**選んだ日の予定**の順。開いた直後は今日を選んでいる
    - 見出し(v1.31.7): 左に**選んだ日「10/20(火)」**(押すと月表示に広がる。年月は月表示の中に出す)、今日以外を選んでいるときだけ「今日」ボタン、右に**一覧/時間/部屋**の切り替えと**表示(絞り込み)**。以前は「年月」の行と「選んだ日」の行が分かれていて、週の帯と予定の間が空いていた。どれも高さ 36px 以上、文字 14px 以上(押しやすさ)
@@ -1768,12 +1908,13 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 **「今日」の欄は置かない(v1.31.6)。** 以前は上に「今日」の欄があり、下の選んだ日の予定(開いた直後は今日)と同じ予定を2回出していた。今日の予定は**カレンダーの選んだ日の予定**で見る。そのため選んだ日の一覧は、**今日を選んでいるときは終わった予定を後ろへ回して薄く**し、どの日も**4件以上あれば3件まで出して残りを「ほか N件」で折りたたむ**(v1.31.1 の「今日」の欄の動きを引き継ぐ)。
 
 **ホームの並びを変える(v1.31.6)**
-- 既定の並び(v1.31.8): カレンダー → 近い締切 → 今日自主練できる部屋 → 鍵・連絡。
-- 設定の「ホームの並び」で、上の2〜5の欄を **↑↓ で並べ替え**、**スイッチで出す/出さない**を選べる。カレンダーは消せない(日を選ぶ入口がなくなるため)。
+- 既定の並び(v1.31.8): カレンダー → 近い締切 → 今日空いている部屋 → 鍵・連絡。
+- 設定の「ホームの並び」で、上の2〜5の欄を**長押しして上下に動かして並べ替え**(v1.68。それまでは ↑↓。押してすぐ動かしたときは画面のスクロールにするので、指が取り合いにならない。キーボードでは左のつまみで ↑↓ キー)、**スイッチで出す/出さない**を選べる。カレンダーは消せない(日を選ぶ入口がなくなるため)。
 - 端末に保存する(画面の明るさと同じ。DB には入れない)。「最初の並びに戻す」で既定に戻る。
 - OB は欄がカレンダーだけなので、設定に出さない。
-- **運営の画面**(v1.43。折衝・3役だけ): 1行の入口「運営 ›」。押すと `/coordinator`(中の切り替えでイベント・管理者へ)。**既定は一番下**で、ほかの欄と同じく並べ替え・出す/出さないを選べる。以前から並びを保存している端末でも一番下に入る。持っていない人にはホームにも設定の並びにも出さない(並びの中の位置は残すので、権限が付いたらその位置に出る)。入口を出し分けるのは補助で、判定は運営の画面の側と RLS が行う。
-  - 運営の画面(`/coordinator`・`/manage`・`/admin`)の左上の戻るは、**運営の画面に入る前にいた画面**へ戻す(ホームから来たら「戻る」でホーム、設定から来たら「設定」で設定)。1つ前に戻す形にしないのは、運営の中の切り替えでも履歴が伸び、運営の別の画面に戻ってしまうため。覚えが無いとき(直接開いた・再読み込み)は設定へ。
+- **運営の画面**(v1.43 / v1.67。折衝・3役だけ): 1行の入口「運営 ›」。押すと運営のまとめ `/staff`(v1.67)。**既定は一番下**で、ほかの欄と同じく並べ替え・出す/出さないを選べる。以前から並びを保存している端末でも一番下に入る。持っていない人にはホームにも設定の並びにも出さない(並びの中の位置は残すので、権限が付いたらその位置に出る)。入口を出し分けるのは補助で、判定は運営の画面の側と RLS が行う。
+  - 運営のまとめ `/staff` の左上の戻るは、**運営のまとめに入る前にいた画面**へ戻す(ホームから来たらホーム、設定から来たら設定)。覚えが無いとき(直接開いた・再読み込み)は設定へ。運営のまとめから開いた画面(`/coordinator`・`/manage`・`/admin`・`/invites`)の戻るは運営のまとめへ(v1.67)。
+  - **運営のまとめ・設定は、自分の上から開いた画面を「入る前の画面」にしない**(v1.68)。運営のまとめから練習場所の使用記録を開いて戻ると、運営のまとめの戻るが使用記録を指し、使用記録の戻る(来た画面へ)と行き来が止まらなかった。下のタブの画面へ移ったときは、どこから来ても覚え直す。戻るとして push で着いた「来た画面へ戻る」画面の戻るは、`router.back()` を使わずに決まった戻り先へ移す(`lib/back-navigation.ts`)。
 
 **お知らせはベルへ。** ホームのお知らせ欄はやめ、ヘッダーのベルに未読の数を出す。押すと `/notifications` で一覧。
 - **お知らせを押すと既読にして、関係する画面へ移る**(v1.36): 練習日程の公開 → ホーム、ナンバーに追加された → ナンバーのタブ、告知 → その場で全文を開く(移る先が無い)。以前は押した瞬間に消えるだけで、どこにも行けず、長い告知を読む前に押すと二度と読めなかった。
@@ -1786,17 +1927,20 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 - **読み込む範囲は選んだ日の前後2か月**(v1.35)。**端の2週間に入ったら、その日を中心に読み直す**ので、週の帯も月表示も前後どこまでも滑らせられる(以前は前後1か月で帯の端に行き止まった)。
 
 **選んだ日の予定**
-- 一覧で出す。終日(イベント・締切)を先頭に、あとは開始時刻順。自分の予定は濃く、**他ジャンルの練習と空きは絞り込みで足したときだけ**薄く下に出す。
+- 一覧で出す。終日(イベント・締切)を先頭に、あとは開始時刻順。自分の予定(自分のジャンル練・参加ナンバーの空き申請を含む)は濃く、**他ジャンルの公式練・ほかの空き申請・空きは絞り込みで足したときだけ**薄く(他ジャンル公式練はジャンル色で)下に出す。`部屋` 表示ではすべての公開済み空き申請を常に表示する。
+- 自分の予定が無い日は「自分の予定はありません」の下に**次の自分の練習**(「次の練習 12/14(月) 19:00 BREAK 公式練 ›」。イベント・締切は除く)を出し、押すとその日へ移る(v1.68)。
 - 「時間表」「部屋ごと」に切り替えられる(縦タイムライン / 部屋×時間の表 §6.1)。時間表は予定のある時間帯だけに縮める(0〜24時を全部は描かない)。**1時間は 32px**(v1.31.5)。**練習の無い時間が2時間以上続くところは「00:00〜17:00」のような細い1行に折りたたみ**、押すと開き、開いた時間帯の頭の「折りたたむ」で閉じ直せる。「空き」はこの判断に使わない(空きだけで1日が埋まり、折りたためなくなるため)。予定が「空き」だけの日は折りたたまない。折りたたんだ行をまたぐ「空き」は、その行の中に縮めて描く。
 - 日を変えたときは、中身を横に少しずらしながら入れ替える(滑らせた向きに合わせる)。
 
-**絞り込み**(§6.7.7 の v1.30.1 を置き換える)
+**絞り込み**(§6.7.7 の v1.30.1 を置き換える / v1.58更新)
 - **既定は自分の予定だけ。**
-- 窓の中で、**他ジャンルの公式練をジャンルごとに**、**空き(自主練できる時間)**を足せる。「全部表示」「自分の予定だけ」で一括で切り替え。
+- 窓の中で、**他ジャンルの公式練をジャンルごとに**、**空き(申請できる時間)**、**ほかの空き申請**を足せる。「全部表示」「自分の予定だけ」で一括で切り替え。
+- **自分が出ているナンバーの練習は常に出る**(v1.68)。窓には自分のジャンルと同じく、ナンバーの色の丸・名前・オンのまま押せないスイッチで並べる。
+- **3役(`admin`)は「ほかのナンバーの練習」を足せる**(v1.68。Haru「管理者、三役のカレンダー上にそれらの練習を選択したら表示できるようにしよう」)。参加していない進行中のナンバー(本番の日が過ぎたものは除く)をスイッチで選び、選んだナンバーの練習(`number_events`)を週の帯・月表示と、その日の予定の「ほかの練習・空き」(時間表では右の列)にナンバーの色で出す。押すとナンバーの画面へ。空き申請のナンバー練は今までどおり「ほかの空き申請」で出る。
 - 選択は端末に保存する。足しているものがあるときは、ボタンに数を出す。
 - イベントと締切は常に表示(§6.7.7)。
 
-`/keys`・`/notifications` はタブではなく、設定と同じく画面の上に積む画面として扱う(左上の「‹ ホーム」で戻る)。OB には鍵の入口・自主練できる部屋・絞り込みのジャンルを出さない(§3.6)。
+`/keys`・`/notifications` はタブではなく、設定と同じく画面の上に積む画面として扱う(左上の「‹ ホーム」で戻る)。OB には鍵の入口・今日空いている部屋・絞り込みのジャンルを出さない(§3.6)。
 
 ---
 
@@ -1845,17 +1989,18 @@ LINE で流れて埋もれる重要な連絡の受け皿。
   - **コマを押すたびに ○ → △ → × → 未回答 と切り替わる**(v1.40)。v1.33.1〜v1.39 は上に並べた「ペン」を選んでから押す形だったが、ペンを選び直す手間が多かった。印の意味(○ 出られる・△ できれば避けたい・× 出られない・− 未回答)は、まとめて付けるカードの印の選択に書く。
   - まとめて付けるときは、曜日(選ばなければ全部の日)と印(○ / △ / × / −)を選んで「〇〇を ○ にする」(v1.43 で − を追加。− のときだけ確認の窓を出す)。このボタンは**控えめな見た目**にする(v1.40。主ボタンの塗りだと、1つずつ答える画面なのに一番目立っていた)。
   - 誰として答えているか・押し方の説明は出さない(必要なら ? の中)。
-- **割り振りの画面**: 上に回答した人数・締切・予約したコマの数を数字の枠で並べ、その下に条件と「案を作る」。
+  - **答えたあとも自分の回答を見て直せる**(v1.68。Haru「回答したあとも自分がどのように回答したか見ることができ、修正もできるように」)。締切のカードに自分の回答の内訳(○・△・×・未回答の数)を出す。受付中は何度でも押して直せ、押すたびに保存される。締め切ったあとも、今月以降の一番新しい回は自分の回答を見るだけの画面として開ける(「受付は終わりました。直したいときは折衝に伝えてください。」。まとめて付けるカードは出さない)。
+- **割り振りの画面**: 上に回答した人数・締切・予約したコマの数を数字の枠で並べ、その下に条件と「案を作る」。折衝の ③ 希望集計では**1ジャンごとの回答人数と割合の棒**も出し、右上(および `/schedule/plan` の上)の **? 割り振りの決まり**(`components/RulesSheet.tsx`)で流れ・決まり・点数・減点を絵で見られる(正本 `docs/scheduling-rules.md`。v1.53)。
 - **入口と流れ**(v1.32.2):
   - 折衝・3役: 設定 →「権限」→「日程調整の割り振り」、または折衝ワークフローの上の「日程調整から割り振る」(どちらも `/schedule/plan`)。
-  - 全員: 受付中は**ホームの一番上のカード**から回答へ(`/schedule`)。締切は「近い締切」とカレンダー(終日の締切)にも出る。開始したときはお知らせ(ベル)と通知、締切の前日・当日の朝に未回答の人へ通知(§6.7.3 の朝のリマインドに相乗り)。
+  - 全員: 受付中は**ホームの一番上のカード**から回答へ(`/schedule`)。答えた人には「自分の回答を見る・直す」、締め切ったあとも答えた人には控えめな「{n}月の回答 ・自分の回答を見る」の行を出す(v1.68)。締切は「近い締切」とカレンダー(終日の締切)にも出る。開始したときはお知らせ(ベル)と通知、締切の前日・当日の朝に未回答の人へ通知(§6.7.3 の朝のリマインドに相乗り)。
 - **条件の画面**(v1.32.2): 表には「各ジャンルのコマ数」だけ(使うコマ / 予約したコマ を棒で見せる)。**詳細設定**(押すと開く)に、選択肢で:
   - 同じジャンルの1日の上限: 1 / 2 / 3コマ
   - △ の数え方: 数えない(0) / 半分(0.5) / ○と同じ(1)
   - 2・3ジャンの人の数え方: 1ジャンと同じ(1/1) / 少し軽く(0.7/0.5) / かなり軽く(0.5/0.3)
   - 人数の基準(印を付ける): なし / 5人 / 8人 / 10人
 - **計算中の表示**(v1.32.2): ボタンの下に経過秒数と段階(回答を集計 → 割り振りを計算 → 結果をまとめる)、動き続ける帯。数秒〜20秒ほどかかるため。
-- 集計と割り振り: 回答の状況(何人回答したか)、条件(△の重み・2/3ジャンの重み・1ジャンルあたりのコマ数・人数の基準)、「案を作る」、結果を**コマ割り表と同じ形(建物ごと・日ごと・部屋ごと)**で出す。各マスにジャンルと見込み人数、基準に届かないマスと重なりのあるマスに印。ジャンルごとのコマ数と見込み人数の合計も並べる。
+- 集計と割り振り: 回答の状況(何人回答したか)、条件(△の重み・2/3ジャンの重み・1ジャンルあたりのコマ数・人数の基準)、「案を作る」、結果を**コマ割り表と同じ形(建物ごと・日ごと・部屋ごと)**で出す。各マスにジャンルと見込み人数、基準に届かないマスと重なりのあるマスに印。ジャンルごとのコマ数と見込み人数の合計(1ジャンの人数も)を並べる。どのマス(空き `○` も含む)を押しても**「なぜこのジャンルか」比較の窓**(`components/SlotExplainSheet.tsx` / `lib/scheduling/explain.ts`)が開き、9ジャンルの ○・△・1ジャン○・重なりで減る人数・部屋の広さを掛けた点数・効いた決まり(同じ時間の別部屋・1日の上限・連続・広い部屋の確保・連続で同じ部屋)と要約文・**説明をコピー**を出せる(v1.54)。
 - **いまはデモのみ**: 手元の環境では見本(150人・来月の予約枠)で動く。本番の `/schedule` は DB を作るまで出さない(404)。
 
 #### 6.8.6 条件の学習(v1.32.4)
@@ -1885,14 +2030,25 @@ LINE で流れて埋もれる重要な連絡の受け皿。
   - `GET /api/schedule/input?month=` … その月の回・候補・現役・全員の回答(折衝・3役)。
   - `POST /api/schedule/plan` は Supabase のある環境では**画面から回答を受け取らず**、`month` から DB を読んで計算する(改ざんさせないため)。
 
+### 6.10 施設利用履歴(v1.60)
+- `/history` は現役と閲覧のみのアカウントが利用できる。ホーム・設定・運営ナビから開く。
+- 公開済みかつ取消されていないコマを基に、実施済みの公式練と空き申請を表示する。3役のみにナンバーの実名(削除済みは保存名)を返し、それ以外のナンバー練は団体名・申請者・メモを秘匿する。
+- 月・期間(最長93日)・建物・部屋・区分・団体検索を、集計、日×部屋、日付別明細で共通に使う。CSVは明細と同じ条件で出力する。
+- 部屋別集計は公開済みの確保枠に対し、条件に合う利用・その他の利用・未利用を表示する。未利用は空き・利用不可の枠を含む。
+- **v1.65**: 既定の表示は「使用記録」(`view=usage`)。上の切り替えで `ジャンル` / `ナンバー` を選び、月の合計(団体ごとの回数と時間)と日ごとの一覧(時刻・団体・部屋)を出す。他の団体の利用は出さない。集計グラフ・日×部屋・明細タイムラインは下の切り替えから引き続き開ける。
+- `0036` の読み取り専用RPCは呼び出し元ロールを確認し、ナンバー名をDBで秘匿する。未適用の環境では履歴画面に利用できない旨を表示する。
+
 ## 7. 画面一覧・ルーティング
 
-**運営の画面(v1.39 / v1.42 / v1.43)**: 折衝 `/coordinator`(割り振りを含む)・イベント `/manage`・管理者 `/admin`(3役だけ)は、ヘッダーの下の**1本の切り替え**(`components/StaffNav.tsx`)で行き来する。置き場所はレイアウト(画面の入れ替えの外)で、折衝以上の人の、この画面でだけ出る。入口はホームの「運営」の行(§6.7.13。既定は一番下)と設定の「運営の画面を開く」。見た目は設定・イベントの画面と同じ(地の色のまとまり・角丸16・見出し 28px / 17px)。
+**運営の画面(v1.39 / v1.42 / v1.43 / v1.67)**: 運営のまとめ `/staff`(`components/StaffHub.tsx`。Figma D1)から開く。上に折衝のカード(受付中の回の月と段階・4つの手順の進み具合の帯)、その下に「予定」(イベント・締切 / 全体へのお知らせ)(3役は「進行中のナンバー」と、本番が未定かまだ先のナンバーの数も。v1.68)・「人」(メンバーの人数 / 新メンバーの招待の受付の状態 / パスキーの再登録)・「記録」(練習場所の使用記録)の行。「全体へのお知らせ」「人」は3役だけ。行の絵は灰色の角丸の四角の中に線で描く。以前の運営の画面の上の切り替え(StaffNav)はやめた。入口はホームの「運営」の行(§6.7.13。既定は一番下)と設定の「運営の画面を開く」。
 
 | パス | 権限 | 内容 |
 |---|---|---|
-| `/login` | 公開 | username+パスワード |
-| `/signup` | 公開 | §3.2 の登録フォーム |
+| `/login` | 公開 | パスキー・併用期間のパスワード |
+| `/signup` | 公開 | 招待URLの案内・ログイン済みならパスキー登録(§3.2) |
+| `/join/[token]` | 公開 | §3.2 の参加の画面(A2・A4) |
+| `/invites` | admin | 新メンバーの招待(D6) |
+| `/staff/numbers` | admin | 進行中のナンバー(v1.68)。参加外も含めて本番が近い順、検索つき |
 | `/` | member + ob | **ホーム(§6.7.7)。マイと全体を統合**(v1.30。v1.43 でタブ名を「ホーム」に)。既定で最初に開く画面 |
 | `/overview` | member + ob | 旧全体カレンダー。`/` へ**転送**(v1.30。§6.7.7 で統合) |
 | `/number-cal` | member + ob | **タブ② ナンバー**(§6.3)。所属一覧 + 新規作成 + カレンダー |
@@ -1903,6 +2059,7 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 | `/coordinator` | coordinator | Step1〜3 タブ(§6.2) |
 | `/admin` | admin | §6.5 |
 | `/keys` | member(OB不可) | 練習場所の鍵・部室の鍵・連絡(§6.7.13) |
+| `/history` | member / coordinator / admin / viewer | 施設利用履歴(§6.10) |
 | `/notifications` | member + ob | お知らせの一覧(§6.7.13) |
 | `/manage` | coordinator | イベント・締切・告知(告知は admin のみ)。§6.7.11 |
 | `/api/...` | - | §8 |
@@ -1918,25 +2075,26 @@ LINE で流れて埋もれる重要な連絡の受け皿。
 
 ### 8.1 `POST /api/auth/signup`
 ```
-req : { generation:number, mainGenreId:number, displayName:string,
-        password:string, passphrase:string }
-処理: 1) app_settings.signup_pass とbcrypt照合(不一致→403)
+req : { token:string, generation:number, mainGenreId:number, displayName:string,
+        subgenre2Id?:number|null, subgenre3Id?:number|null }      (v1.67)
+処理: 1) 招待URLのトークンが受付中・期限内か(違えば403)
       2) username組立 → 重複チェック(409)
-      3) auth.admin.createUser({ email:ダミー, password, email_confirm:true })
-      4) profiles insert (service role)
-      5) calendar_tokens insert (token = 32byte random base64url)
+      3) auth.admin.createUser({ email:ダミー, email_confirm:true })  ※パスワードなし
+      4) profiles / user_subgenres / calendar_tokens insert (service role)。失敗したら auth ユーザーを消して戻す
+      5) use_signup_invite で人数を1つ増やす。ここで期限切れ・停止に当たったら auth ユーザーを消して403
+      6) generateLink(magiclink) → SSR verifyOtp で Cookie を発行(できなければ503)
 res : { username }
 ```
 レート制限: 同一IP 5回/分(簡易でよい。Upstash等は使わずメモリ+Vercelの制約で妥協可)。
 
-- `passwordConfirm` を必ず受け取り、`password` と一致しなければ400(v1.19)。画面側で止めていても API は直接叩けるため。
+- v1.67 でパスワードと合言葉はやめた(以前は `passwordConfirm` の突き合わせと `signup_pass` の照合を行っていた)。
 - `subgenre2Id` / `subgenre3Id`(任意・null可)を受け取り、`profiles` の後に `user_subgenres` へ入れる。**ここで失敗したら auth ユーザーごと消して巻き戻す**(profiles は cascade で一緒に消える)。1ジャンとの重複・2と3の重複は API 側でも弾く。
 
 ### 8.2 `POST /api/auth/login`
 username→ダミーメール合成→`signInWithPassword`。失敗時は「IDまたはパスワードが違います」で統一(存在探り防止)。
 
-### 8.3 `POST /api/role/elevate`
-`{ rolePassword }` を coordinator_pass / admin_pass の順に照合し、合致したロールへ更新(現ロールより下位への変更はしない)。**`role='ob'` のユーザーは合言葉が正しくても403で拒否する**(§3.6)。
+### 8.3 `POST /api/role/elevate`(v1.68 で廃止)
+合言葉で権限を追加する API だった。役割は管理画面(`PATCH /api/admin/users/[id]`)で付ける。
 
 ### 8.4 `POST /api/import/parse`
 - multipart: files[](text/csv, 各2MB以下)。coordinator以上のみ。
@@ -1959,9 +2117,11 @@ username→ダミーメール合成→`signInWithPassword`。失敗時は「ID�
 `?secret=CRON_SECRET` を検証し、DBに軽いselectを1回発行して200を返す(§13.4のkeep-alive用)。
 
 ### 8.9 admin系
-`POST /api/admin/users/[id]/reset-password` / `PATCH /api/admin/users/[id]` / **`POST /api/admin/users/[id]/delete`** / `POST /api/admin/passphrases`。すべてサーバー側で admin ロール再検証。
+`POST /api/admin/users/[id]/reset-password` / `PATCH /api/admin/users/[id]` / **`POST /api/admin/users/[id]/delete`** / `POST /api/admin/invites`(v1.67)。すべてサーバー側で admin ロール再検証。
 
 > 削除は `DELETE` メソッドではなく **POST の専用パス**にする(v1.11.1)。同じURLに更新と削除を並べると、メソッド1文字の間違いが「更新のつもりが削除」になるため。
+
+`PATCH /api/me/name`(v1.68)は本人が自分の名前を変える。ログインしていれば誰でも呼べ、変えられるのは `display_name` だけ。username の再生成・重複チェック(409)・ダミーメールの更新・失敗したら元に戻す・監査ログ(`update_profile`、実行者は本人)は下の admin の名前の変更と同じ。username とダミーメールは本人の権限では書けない(§5.2)ので、本人であることを確かめてから service role で書く。req: `{ displayName }`(1〜20文字)。res: `{ username, displayName }`。
 
 `PATCH /api/admin/users/[id]` の更新可能項目: `role`(`ob` を含む), `display_name`, **`main_genre_id`**, **`generation`**。
 - `role` を `ob` に変更する場合は §3.6 の自動処理(未来claims削除・未来の公式練/スタ練attendances削除・サブジャンル削除)を同一トランザクションで実行する。実体は §5.2 の `graduate_to_ob` 関数(v1.11.1。スタ練の分は v1.30.1 で追加)。
@@ -1985,10 +2145,9 @@ username→ダミーメール合成→`signInWithPassword`。失敗時は「ID�
 - 監査ログは**削除前に**書く(`target_user_id` が `on delete set null` のため、後から書くと誰の話か分からなくなる。detail に username を残す)。
 - `auth.users` を削除すると `profiles` 以下(申請・出欠・ナンバー所属・購読トークン・お知らせ)が cascade で消える。
 
-`POST /api/admin/passphrases`(§3.5 / §6.5)
-- `{ signupPass?, coordinatorPass?, adminPass? }`。**空欄の項目は変更しない**(1つだけ変える場面が多いため)。6文字以上。
-- bcrypt(10ラウンド)でハッシュ化して `app_settings` に upsert。`updated_at` は明示的に更新する(既定値は insert 時にしか効かない)。
-- 監査ログには**変更したキー名だけ**を残す(値は平文ログ禁止)。既に付与されたロールは取り消されない。
+`POST /api/admin/invites`(§3.2 / v1.67)
+- `{ action:'issue', days }`(作る。今のURLは止める)/ `{ action:'days', days }`(期限を変える)/ `{ action:'stop' }`。`days` は 7・14・30。
+- 書き込みと監査ログは DB の関数で行い、返事は今のURL(`invite`。無ければ null)。0039 が未適用なら503。
 
 ### 8.10 プッシュ通知系(v1.15追加)
 `POST /api/push/subscribe` / `POST /api/push/unsubscribe` / `POST /api/room-status` / `POST /api/club-key/claim`。すべて `runtime = "nodejs"`(`web-push` が Node の暗号APIを使うため)。詳細は §6.6。
@@ -2010,7 +2169,7 @@ username→ダミーメール合成→`signInWithPassword`。失敗時は「ID�
 ### 8.12 `POST /api/board-messages`(v1.27追加)
 掲示板の連絡を1件足す(§6.1.3)。現役のみ。
 
-- `{ scope: 'room' | 'club_key', body }`。日付は**サーバーが決める** — 施錠状況(`room`)は当日に紐づけ、部室の鍵(`club_key`)は日付を持たない。クライアントに任せると過去の日付へ書ける。
+- `{ scope: 'room' | 'club_key', body, roomId?: number }`。日付は**サーバーが決める** — 施錠状況(`room`)は当日に紐づけ、部室の鍵(`club_key`)は日付を持たない。クライアントに任せると過去の日付へ書ける。
 - **サーバー経由にする理由は鍵の切り替えと同じ**(§6.6)。全員に通知が出る操作なので、ブラウザから直接 insert させると**書いていない内容を全員へ届けられてしまう**。
 - 書き込みは**セッションのクライアント**で行い(service role ではない)、RLS の条件をそのまま効かせる。
 - 通知はカテゴリ `message`。応答を返してから `after()` で送る。
@@ -2031,6 +2190,11 @@ username→ダミーメール合成→`signInWithPassword`。失敗時は「ID�
 - **削除は `POST /api/generation-periods/delete`**(§8.9 と同じく、削除を専用のパスに分ける)。`{ id, updatedAt }`。扱いは保存と同じ。
 
 ---
+
+### 8.15 パスキーの再登録(v1.62)
+- `POST /api/admin/users/[id]/recovery-link` は3役限定。再登録URLを応答で一度だけ返す。監査ログにURL・生トークン・ハッシュは入れない。
+- `POST /api/auth/recover` はトークンを検証し、一度だけ消費する。旧パスキー失効の指定に従い、対象アカウントの既存メールを使って `generateLink` と `verifyOtp` でセッションを確立する。認証情報はレスポンス本文・ログに出さない。新規登録と再登録のPOSTはJSONのみ受け付ける。
+- `0037` 未適用・パスキー未設定では再発行や登録のエラーを表示し、通常画面は利用できる。
 
 ## 9. CSV取込仕様(v1.3)
 
@@ -2094,9 +2258,9 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
 - 各イベント:
   - `UID` は**恒久固定**: 公式練 `slot-{slots.id}@{APP_BASE_URLのホスト}` / 申請 `claim-{claims.id}@…` / ナンバー `numev-{number_events.id}@…` / スタ練 `gprac-{id}@…` / **イベント `cevent-{id}@…` / 締切 `deadline-{id}@…`**(v1.30)。同じ予定は毎回同じUIDで出す(重複表示防止の最重要ルール)。
   - `DTSTART;TZID=Asia/Tokyo` / `DTEND;TZID=Asia/Tokyo`(ローカル時刻形式)。**終日の予定(時刻の無いイベント・締切)は `DTSTART;VALUE=DATE` / `DTEND;VALUE=DATE`(終了は最終日の翌日)**(v1.30)。
-  - `SUMMARY`: 公式練 `「{GENRE} 公式練」` / 申請 `「空き使用({purpose or '個人練'})」` / ナンバー `「{ナンバー名}」`。
+  - `SUMMARY`: 公式練 `「{GENRE} 公式練」` / 申請(v1.58) `「{GENRE}練(空き申請)」` ・ `「{ナンバー名}(空き申請)」` (参加外ナンバー時 `「ナンバー練(空き申請)」`) ・旧データ `「空き申請({purpose})」` (メモ無し時 `「空き申請」`) / ナンバー `「{ナンバー名}」`。
   - `LOCATION`: 部屋名 or number_events.place。
-  - `DESCRIPTION`: メモ(イベント・締切・スタ練・ナンバー練の `note`。v1.32.5)。無ければ出さない。公式練のコマの `note` は折衝の作業用なので出さない。
+  - `DESCRIPTION`: メモ(イベント・締切・スタ練・ナンバー練・公式練の `note`、空き申請の `purpose`。参加外ナンバー申請を除く。v1.32.5 / v1.52 / v1.58)。無ければ出さない。
   - `DTSTAMP` は生成時刻。行折りは75オクテット、改行はCRLF、`,;\` はエスケープ。
 - 予定の削除は「次回生成に含めない」ことで購読側から消える(差分管理は不要)。
 
@@ -2151,8 +2315,25 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
 - 質感は `.glass`(globals.css): やや透ける地 + ぼかし・彩度上げ + **縁の光**(上辺が強く下辺が弱い)+ ごく薄い縁取り + 柔らかい影。押すと少し縮んで明るくなる(`.glass-press`)。切り替えの選択の印は地を透かさず縁の光だけ(`.glass-thumb`)。
 - ぼかしが効かない環境では地を不透明にする(`@supports`)。
 
+**UI v4(v1.65)**
+- 元は Figma「UI案 v4(直し・Liquid Glass)」。**白いカード(`--cell`)を薄いグレーの地(`--background`)に並べる**グループ表示を全画面の基本にする(ライトのみ。ダークは今までどおり)。`<meta name="theme-color">`・manifest の地の色も `#f2f2f7` にそろえる。
+- 1つのカードの中の行は区切り線でつなぎ、色はジャンル色・ナンバー色と `--tint` だけにする。
+- **日本語の改行**: 見出し・ボタン・短い説明の日本語は `components/Phrase.tsx`(BudouX で文節の間に `<wbr>` を入れ、`word-break: keep-all`)で包む。Chrome・Edge・Android には CSS の `word-break: auto-phrase` も当てる。iPhone のブラウザは Chrome も含めて WebKit で、auto-phrase が効かないため BudouX を使う。長い英数字ははみ出さないよう `overflow-wrap: anywhere`。
+- **割り振りのコマ**: 地はジャンル色を混ぜた色(`eventTint`)、文字はジャンル色を濃くした色(`eventInk`)(`slotFaceStyle`、`lib/event-style.ts`)。**線は付けない**(v1.68。Haru「コマの枠の周りの線は無くそう」。v1.65〜v1.67 は強い色の外周を付けていた)。下書きは地をうすくし、名前の横に「下書き」と書く。ホームの時間・部屋の表の予定も同じく線なし。
+- **ホームの部屋の表**(v1.68): 時刻の列は 48px で、時刻はカードの端から離す。1時間 44px。列が 104px 以上あるコマは、名前 14px・時刻を1行(長さ付き)・高いコマは申請した人とメモ。細い列は名前と、開始・終了の2行。
+- **中央に浮かぶ窓**(割り振りのコマの窓など): 画面の中央に、少し縮んだ所からふくらんで出る(`dialog-pop`)。地は `--background` を 94% にして、下はほとんど透けない。
+- ホームの今日の日付の丸は、その人の1ジャンのジャンル色(文字はジャンル色の決まった文字色)。
+- ログイン・新規登録の上には起動画面と同じロゴ(`assets/splash-logo.webp`)を黒い丸の中に置き、後ろから色の光が差す輪を付ける。輪はゆっくり回る(「視差効果を減らす」では止める)。パスキーのボタンには人と鍵の絵を付け、確認を待つ間は絵の外の輪が脈打ち、通るとチェックが描かれてから移る。
+- 入力欄の地はカードと同じ `--cell`(グレーの地の上でも欄が見える)。
+- **絞り込みはプルダウン1つ**(v1.66、`components/FilterMenu.tsx`): 管理者の一覧の在籍・パスキー・期・1ジャンは、選んでいる条件を並べた1つのボタンにまとめ、押すと項目ごとの見出しとチェックの一覧が浮かぶ。横に並ぶチップは使わない。
+- **ナンバーのメンバー追加**(v1.66): 期とジャンルのプルダウンで候補を絞り、行を押してチェックを付け、下の「◯人を追加」でまとめて追加する。
+- **部室の鍵**(v1.66): 「いま持っている人」は頭文字の丸・名前・期とジャンル・受け取った日時のカード。「これまでの記録」は1枚のカードに「◯◯から」と日時の行を並べ、最後に「もっと見る」。「受け取った」は画面の下の大きなボタンにする(中身は v1.64 と同じ)。
+- **記号は線の絵**(v1.66、`components/Glyphs.tsx`): 閉じる・注意・重なり・偏りは文字の記号ではなく線の絵にする。色は文字色か `--muted`。
+- **割り振りの「時間」の見せ方**(v1.66): 割り振りの日ごとのカードに「時間 / 場所」の切り替えを置き、既定は「時間」。「時間」は1日を縦の時間軸(1時間 52px)にし、コマを開始と終了の位置に置く。時間の重なるコマは横に列を分けて並べる(`lib/lanes.ts`)。「場所」は今までの部屋×時間帯の表。どちらもコマを押すと同じ窓が開く。
+- **タブバーのレンズ**(v1.66): Web のタブバーの選択の丸は、前のタブから今のタブへ滑り、途中で少し横に伸びる。「視差効果を減らす」では動かさない。iOS アプリはネイティブのタブバーのまま。
+
 **配色とテーマ(v1.13)**
-- **ライトモード(白背景)とダークモード(グレー背景)の2種類**を用意し、設定画面から切り替える(§6.4.1)。**既定はライト**(v1.39。v1.17〜v1.38 はダークだった)。ダークは**真っ黒にはしない**(グレーを地にして、面が上がるほど明るくする)。
+- **ライトモード(白背景)とダークモード(グレー背景)の2種類**を用意し、設定画面から切り替える(§6.4.1)。**既定は「自動」**(端末の外観モードに合わせる。v1.68。v1.39〜v1.67 はライト、v1.17〜v1.38 はダークだった)。ダークは**真っ黒にはしない**(グレーを地にして、面が上がるほど明るくする)。
   - 判定は「`dark` と保存されているか」で行う(v1.39)。**自分でダークを選んだ人の設定は変えない**(その人の localStorage には `dark` が入っているため)。
   - CSS の素の `:root` はライトのままにしてある。ダークは `[data-theme="dark"]` が付いたときだけ効くので、既定の切り替えは初期化スクリプトと `readStoredTheme` だけで済む。CSS の役割を入れ替えると全トークンを書き直すことになる。
 - 色は `app/globals.css` の CSS 変数(トークン)に集約する。**画面側に色を直書きしない** — 直書きするとテーマを足すたびに全ファイルを探し回ることになる。
@@ -2175,8 +2356,8 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
 - **`manifest.webmanifest` は middleware の対象から外す。** 通すと未ログイン時に `/login` へリダイレクトされ、ログイン前にホーム画面へ追加した人にアプリ名と standalone が効かない。
 - iOSは追加時点のアイコンをキャッシュするため、**既に追加済みの人は削除して追加し直す**必要がある。
 - **PWA として持たせるのはここまでと、通知用の Service Worker だけ**(v1.15 / §6.6)。オフライン対応は入れない。
-- 破壊的操作(削除・公開済変更・トークン再発行・合言葉変更)は必ず確認ダイアログ。
-- エラーは日本語で具体的に(「先に申請が入りました」「合言葉が違います」等)。
+- 破壊的操作(削除・公開済変更・トークン再発行・招待URLの作り直しと停止)は必ず確認ダイアログ。
+- エラーは日本語で具体的に(「先に申請が入りました」「この招待URLは使えません」等)。
 - ローディング中はスケルトン/スピナー表示。楽観更新は不要(要件: 同期はシビアでない)。
 
 **折衝ワークフローだけは PC を前提にする(v1.28)**
@@ -2250,7 +2431,7 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
   - IP やユーザーIDは**そのまま保存せず SHA-256 にしてから**キーにする。
   - DB が応答しないときは、メモリでの簡易制限に戻す(数えられないからといってログインを全部止めない)。
 - `/numbers/[id]` の非メンバーアクセスは404(403にしない=存在秘匿)。
-- 卒業者対応: adminがアカウント削除。合言葉は代替わりで変更(admin画面に注記)。
+- 卒業者対応: adminがOB/OGへ移行(§3.6)。代替わりでは3役が管理画面で役割を付け替え、招待URLを作り直す。
 
 ### 13.3 バックアップ
 - **ワークフローの見本は `docs/ops/backup.yml`**(v1.36.1)。ops リポジトリの `.github/workflows/` に置いて使う(本体では動かさない)。書き出すのは `public` と `auth`(ログインの情報も戻せるように)。
@@ -2282,11 +2463,13 @@ VTIMEZONE: TZID=Asia/Tokyo (+0900固定, STANDARDのみ)
 - **0030(v1.51)は別に確かめる。** 画面が `generation_periods` を読み、表が無ければ折衝の ③ は「この月の対象期」(v1.9)のまま、④ 公開の期間の欄と管理画面の「対象期」の欄は出さない。0030 を流せば、コードを変えずに期間の画面に変わる。
   - **0030 は 0020〜0029 より先に流してよい**(独立している)。ただし**コード(v1.51)を出してから**流す。前のコードの「この月の対象期」は、0030 のトリガが値を期間から入れ直すので効かなくなる。
 
+- **0032 以降(v1.52〜)も別に確かめる。** 新しい列・表・関数を読むところは、無いエラー(`lib/schema-errors.ts`)を受けて前の動きに戻す。0032 が無い間は、公式練のメモは見るだけ(書けるのは折衝・3役で、書いた人は出ない)。
+
 ## 14. セットアップ手順(初回)
 0. GitHubでprivateリポジトリを作成し、`SPEC.md` をコミット。Next.jsプロジェクトを初期化。
 1. Supabaseプロジェクト作成 → SQL Editorで `0001_init.sql` 実行。
 2. Auth設定: "Allow new users to sign up" OFF / "Confirm email" OFF。
-4. 合言葉初期値の投入: ローカルスクリプト `scripts/set-passphrase.ts`(service roleで3種をbcrypt化しupsert)を用意して実行。
+4. 最初の3役: ローカルスクリプト `scripts/set-role.ts`(`npm run set-role -- <ユーザーID> admin`。service role で `profiles.role` を更新)。v1.68 で合言葉の投入(`set-passphrase`)はやめた。
 5. `.env.local` 設定(§2.1)→ `npm run dev` で起動確認。
 6. VercelでGitHubリポジトリをimport(自動デプロイ有効化)、環境変数設定、cron設定。
 7. 動作確認: サインアップ→admin昇格(管理者パスワード)→折衝フロー一巡。
@@ -2303,7 +2486,7 @@ Supabase が未設定の手元の環境では、`npm run dev` → `http://localh
 ### 14.2 デモ用の DB と見本のデータ(v1.34)
 デモ(`finalflash-portal-demo`)は**本番とは別の Supabase プロジェクト**につなぐ。中身は架空の見本だけで、実在の部員の名前は使わない。
 - `npm run seed:demo` が `.env.local` の `DEMO_DATABASE_URL`(そのデモ用 DB の接続文字列)につなぎ、①マイグレーションを番号順に流し(流したものは `seed_meta.applied_migrations` に記録し、二度は流さない)、②見本のデータを入れ直す。**本番の DB には向けない**(接続先のホスト名に `DEMO_DATABASE_URL` 以外を使わない。`--yes` を付けないと消す前に確かめる)。
-- 合言葉3種と管理者のログインは、実行のたびに乱数で作り、**`demo-credentials.local.md`(git に入れない)**に書き出す。チャットや画面には出さない。
+- 管理者と**レビュー用の一般部員**(`25HIPHOPレビュー`、サークル生。v1.68)のログインは、実行のたびに乱数で作り、**`demo-credentials.local.md`(git に入れない)**に書き出す。チャットや画面には出さない。0039 を流した DB には2週間の招待URLも作り、同じファイルに `/join/…` を書く。
 - 見本の中身(過去のコマ割り表と部員の分かれ方に合わせる):
   - 部員 約170人。現役 22〜25期(1年生が一番多い。25期 48人・24期 42人・23期 36人・22期 28人)と OB/OG(21期 16人)。1ジャンの人数はジャンルで差を付ける(HIPHOP が一番多く、KRUMP が一番少ない)。約4割が2ジャン、そのうち3割ほどが3ジャンを持つ。役職は折衝 3人・3役 3人。
   - 練習: 前月から3か月先まで。平日は月・水・木の夕方(7号館 スタジオ101・講堂は 90分×2、フレスコは 70分×3)、土日はフレスコで 90分×5、火・金は取らない。取れる部屋は日によってまちまち。コマの割り振りは日程調整の計算(§6.8.3)で作り(1ジャンルあたりのコマ数は既定より2つ少なくして、空きのコマも残す)、来月までは公開済み・再来月は下書き。
@@ -2313,7 +2496,7 @@ Supabase が未設定の手元の環境では、`npm run dev` → `http://localh
 ## 15. 開発フェーズと受け入れ基準
 
 **Phase 1: 認証+①閲覧+購読URL(最小価値)**
-- [ ] 合言葉なしで登録できない/合言葉ありで登録・ログインできる
+- [ ] 招待URLなしで登録できない/招待URLから登録・パスキーでログインできる
 - [ ] 手投入したslotsが①グリッドに正しく表示される(列=部屋グループ、行=日付×時間)
 - [ ] 購読URLをGoogle/Appleカレンダーに登録すると自分の公式練だけが表示される
 - [ ] 他人のトークンURLでは他人の予定が出る=自分のURLは自分の予定のみ(手動確認)
@@ -2335,7 +2518,7 @@ Supabase が未設定の手元の環境では、`npm run dev` → `http://localh
 - [ ] owner がメンバー追加/削除、日程CRUDできる。メンバー脱退で当人のicsから消える
 - [ ] 出欠登録(欠席/遅刻+時刻/早退+時刻)ができ、参加者一覧と他メンバーのお知らせに反映される
 - [ ] ナンバー練の出欠状況が非メンバーから見えない(SQLレベルで0件)
-- [ ] admin のユーザー管理・合言葉変更・パスワード再設定が動く
+- [ ] admin のユーザー管理・招待URL・パスワード再設定が動く
 - [ ] admin が卒業者をOBへ移行でき、当人はタブ①が消えタブ②③のみになる。ナンバー所属と購読URLは維持される
 - [ ] admin が1ジャン/期を修正するとusernameが自動更新され、過去の申請・出欠・ナンバー所属が保持される
 - [ ] cron keep-alive とバックアップが稼働

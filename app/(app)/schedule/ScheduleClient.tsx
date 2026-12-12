@@ -5,8 +5,11 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 
 import { CheckMark } from "@/components/motion/CheckMark";
 import { RollingNumber } from "@/components/motion/RollingNumber";
+import { RulesButton } from "@/components/RulesSheet";
+import { SlotExplainSheet } from "@/components/SlotExplainSheet";
 import { ErrorMessage, GroupHeader, Segmented, groupClass, primaryButtonClass } from "@/components/ui";
 import { GENRE_COLORS, ROOM_BY_ID, type GenreCode } from "@/lib/constants";
+import { explainSlot } from "@/lib/scheduling/explain";
 import learned from "@/lib/scheduling/learned.json";
 import { measure, type PlanMetrics } from "@/lib/scheduling/metrics";
 import { DEFAULT_SETTINGS, answerKey, defaultPerGenre, isBigRoom } from "@/lib/scheduling/plan";
@@ -147,22 +150,31 @@ export function ScheduleAnswerClient({
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-4 py-3">
       <h1 className="text-[28px] font-bold leading-tight">{roundTitle(round)}</h1>
-      <DeadlineCard round={round} answered={answeredCount} total={allKeys.length} />
+      <DeadlineCard
+        round={round}
+        accepting={accepting}
+        answered={answeredCount}
+        total={allKeys.length}
+        counts={countAnswers(allKeys, mine)}
+      />
       <ErrorMessage>{saveError}</ErrorMessage>
       {accepting ? null : (
         <p className="rounded-2xl bg-[var(--cell)] px-4 py-3 text-center text-[15px] text-[var(--muted)]">
-          受付は終わりました
+          受付は終わりました。下はあなたの回答です。直したいときは折衝に伝えてください。
         </p>
       )}
 
-      <BulkCard
-        onApply={(weekdays, mark) =>
-          setMany(
-            keysOf(weekdays.length ? slots.filter((s) => weekdays.includes(getWeekday(s.date))) : slots),
-            mark,
-          )
-        }
-      />
+      {/* 受付中は何度でも直せる。押すたびに保存される (v1.44) */}
+      {accepting ? (
+        <BulkCard
+          onApply={(weekdays, mark) =>
+            setMany(
+              keysOf(weekdays.length ? slots.filter((s) => weekdays.includes(getWeekday(s.date))) : slots),
+              mark,
+            )
+          }
+        />
+      ) : null}
 
       <ul className="space-y-2">
         {slots.map(({ date, ranges }) => {
@@ -187,8 +199,9 @@ export function ScheduleAnswerClient({
                       type="button"
                       // 押すたびに ○ → △ → × → 未回答 (v1.40)
                       onClick={() => setMany([key], NEXT_ANSWER[value])}
+                      disabled={!accepting}
                       aria-label={`${formatDateLabel(date)} ${start}〜${end} ${ANSWER_WORD[value]}`}
-                      className="flex h-12 items-center justify-between gap-2 rounded-xl bg-[var(--fill)] pl-3 pr-1.5 transition-transform active:scale-[0.97]"
+                      className="flex h-12 items-center justify-between gap-2 rounded-xl bg-[var(--fill)] pl-3 pr-1.5 transition-transform active:scale-[0.97] disabled:active:scale-100"
                     >
                       <span className="text-[14px] tabular-nums">
                         {start}〜{end}
@@ -218,14 +231,25 @@ export function ScheduleAnswerClient({
  * 締切と回答の進み具合 (v1.33.1)。状態のチップを並べる代わりに、
  * 一番気にすること (あと何日・どこまで答えたか) を大きく1枚で見せる
  */
+function countAnswers(keys: AnswerKey[], mine: Partial<Record<AnswerKey, Answer>>): Record<Answer | "none", number> {
+  const counts = { ok: 0, maybe: 0, no: 0, none: 0 };
+  for (const key of keys) counts[mine[key] ?? "none"] += 1;
+  return counts;
+}
+
 function DeadlineCard({
   round,
+  accepting,
   answered,
   total,
+  counts,
 }: {
   round: ScheduleRound;
+  accepting: boolean;
   answered: number;
   total: number;
+  /** 自分の回答の内訳 (v1.68)。答えたあとでも、どう答えたかがひと目で分かるように */
+  counts: Record<Answer | "none", number>;
 }) {
   const days = daysBetween(todayInTokyo(), round.deadline);
   const done = total > 0 && answered === total;
@@ -234,7 +258,7 @@ function DeadlineCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[34px] font-bold leading-none tabular-nums">
-            {days <= 0 ? "今日まで" : `あと${days}日`}
+            {!accepting ? "受付終了" : days <= 0 ? "今日まで" : `あと${days}日`}
           </p>
           <p className="mt-1.5 text-[15px] text-[var(--muted)] tabular-nums">
             {formatDateLabel(round.deadline)} 23:59 締切
@@ -247,7 +271,7 @@ function DeadlineCard({
         >
           {/* 全部答えた瞬間にチェックが描かれる (§12「動き」/ v1.36) */}
           {done ? <CheckMark size={16} className="text-white/30" /> : null}
-          {done ? "回答済み" : "受付中"}
+          {done ? "回答済み" : accepting ? "受付中" : "締切"}
         </span>
       </div>
       <div
@@ -263,9 +287,22 @@ function DeadlineCard({
           style={{ width: `${total ? (answered / total) * 100 : 0}%` }}
         />
       </div>
-      <p className="mt-1.5 text-[13px] text-[var(--muted)] tabular-nums">
-        <RollingNumber value={answered} />/{total}コマ
-      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--muted)] tabular-nums">
+        <span>
+          <RollingNumber value={answered} />/{total}コマ
+        </span>
+        {/* 自分の回答の内訳 (v1.68) */}
+        <span className="ml-auto flex items-center gap-2.5" aria-label={(["ok", "maybe", "no", "none"] as const).map((k) => `${ANSWER_WORD[k]} ${counts[k]}`).join("、")}>
+          {(["ok", "maybe", "no", "none"] as const).map((k) => (
+            <span key={k} className="flex items-center gap-1" aria-hidden>
+              <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${ANSWER_STYLE[k].className}`}>
+                {ANSWER_STYLE[k].label}
+              </span>
+              {counts[k]}
+            </span>
+          ))}
+        </span>
+      </div>
     </section>
   );
 }
@@ -519,23 +556,28 @@ export function PlanPanel({
   return (
     <div className="space-y-4">
       {showStats ? (
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
-        {round.id ? (
-          <Stat
-            label="締切"
-            sub={formatDateLabel(round.deadline)}
-            value={(() => {
-              const days = daysBetween(todayInTokyo(), round.deadline);
-              return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
-            })()}
-          />
-        ) : (
-          // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
-          <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
-        )}
-        <Stat label="予約したコマ" value={`${total}`} />
-      </div>
+        <>
+          <div className="flex justify-end">
+            <RulesButton />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="回答した人" value={`${answered}/${input.members.length}`} />
+            {round.id ? (
+              <Stat
+                label="締切"
+                sub={formatDateLabel(round.deadline)}
+                value={(() => {
+                  const days = daysBetween(todayInTokyo(), round.deadline);
+                  return days < 0 ? "締切済み" : days === 0 ? "今日" : `あと${days}日`;
+                })()}
+              />
+            ) : (
+              // 日程調整をしていない月 (v1.45)。全員 ○ として割り振る
+              <Stat label="日程調整" value="なし" sub="全員 ○ で計算" />
+            )}
+            <Stat label="予約したコマ" value={`${total}`} />
+          </div>
+        </>
       ) : null}
 
       <section className={`${groupClass} space-y-4 p-4`}>
@@ -836,6 +878,7 @@ function ResultView({
   /** 案を下書きにする月 */
   month: string;
 }) {
+  const [inspectId, setInspectId] = useState<string | null>(null);
   const genreCode = new Map(input.genres.map((g) => [g.id, g.code]));
   const byCandidate = new Map(result.assignments.map((a) => [a.candidateId, a]));
   const dates = [...new Set(input.candidates.map((c) => c.date))].sort();
@@ -847,6 +890,12 @@ function ResultView({
     result.assignments.filter(
       (a) => a.genreId === genreId && isBigRoom(settings, byIdAll.get(a.candidateId)!.roomId),
     ).length;
+  const mainCount = (genreId: number) =>
+    input.members.filter((m) => m.genres[0] === genreId).length;
+  const explanation = useMemo(
+    () => (inspectId ? explainSlot(input, settings, result, inspectId) : null),
+    [inspectId, input, settings, result],
+  );
 
   if (result.status === "infeasible" || result.status === "error") {
     return <ErrorMessage>{result.message ?? "計算できませんでした"}</ErrorMessage>;
@@ -880,7 +929,7 @@ function ResultView({
                   {g.slots}コマ・平均{g.slots ? (g.expected / g.slots).toFixed(1) : "0"}人
                 </span>
                 <span className="block text-[11px] opacity-90 tabular-nums">
-                  広い部屋 {bigCount(g.genreId)}回
+                  広い部屋 {bigCount(g.genreId)}回・1ジャン{mainCount(g.genreId)}人
                 </span>
               </li>
             );
@@ -905,8 +954,13 @@ function ResultView({
           byCandidate={byCandidate}
           genreCode={genreCode}
           maybeWeight={settings.maybeWeight}
+          onInspect={setInspectId}
         />
       ))}
+
+      {explanation ? (
+        <SlotExplainSheet explanation={explanation} onClose={() => setInspectId(null)} />
+      ) : null}
     </div>
   );
 }
@@ -991,12 +1045,14 @@ function DateGrid({
   byCandidate,
   genreCode,
   maybeWeight,
+  onInspect,
 }: {
   date: string;
   candidates: Candidate[];
   byCandidate: Map<string, PlanResult["assignments"][number]>;
   genreCode: Map<number, string>;
   maybeWeight: number;
+  onInspect: (candidateId: string) => void;
 }) {
   const sections = [...new Set(candidates.map((c) => c.section))];
   return (
@@ -1027,11 +1083,19 @@ function DateGrid({
                       {rooms.map((roomId) => {
                         const c = list.find((x) => x.roomId === roomId && `${x.startTime}〜${x.endTime}` === range);
                         if (!c) return <td key={roomId} />;
+                        const roomName = (ROOM_BY_ID.get(roomId)?.name ?? "?").replace(/[(（][^)）]*[)）]$/, "");
                         const a = byCandidate.get(c.id);
                         if (!a) {
                           return (
-                            <td key={roomId} className="px-1 py-1 text-center text-[var(--muted)]">
-                              ○
+                            <td key={roomId} className="p-0.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => onInspect(c.id)}
+                                aria-label={`${roomName} ${range} 空きの比較を見る`}
+                                className="w-full cursor-pointer rounded-md px-1 py-1.5 text-[var(--muted)] transition-transform hover:bg-[var(--fill)] active:scale-[0.98]"
+                              >
+                                ○
+                              </button>
                             </td>
                           );
                         }
@@ -1039,8 +1103,13 @@ function DateGrid({
                         const color = GENRE_COLORS[code as GenreCode];
                         return (
                           <td key={roomId} className="p-0.5">
-                            <div
-                              className={`rounded-md px-1 py-0.5 text-center leading-tight ${a.belowMin ? "ring-2 ring-[var(--danger-solid)]" : ""}`}
+                            <button
+                              type="button"
+                              onClick={() => onInspect(c.id)}
+                              aria-label={`${roomName} ${range} ${code}の比較を見る`}
+                              className={`w-full cursor-pointer rounded-md px-1 py-0.5 text-center leading-tight transition-transform active:scale-[0.98] ${
+                                a.belowMin ? "ring-2 ring-[var(--danger-solid)]" : ""
+                              }`}
                               style={{ backgroundColor: color?.bg, color: color?.fg }}
                             >
                               <span className="block font-bold">{code}</span>
@@ -1050,7 +1119,7 @@ function DateGrid({
                               {a.lostToOverlap > 0 ? (
                                 <span className="block text-[10px]">重なり −{a.lostToOverlap}</span>
                               ) : null}
-                            </div>
+                            </button>
                           </td>
                         );
                       })}

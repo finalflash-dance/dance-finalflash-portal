@@ -4,11 +4,15 @@ import type { DayBlock } from "@/components/DayGrid";
 import { SetupNotice } from "@/components/SetupNotice";
 import { canUseCoordinator } from "@/lib/auth/guard";
 import { getCurrentProfile } from "@/lib/auth/session";
+import {
+  claimVisibleNote,
+  type ClaimGenreOption,
+} from "@/lib/claims";
 import { GENRE_BY_ID, isActiveMember } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import { getMyEvents, getMyGenreIds } from "@/lib/events";
 import { isMissingRelation } from "@/lib/schema-errors";
-import { getOpenRound } from "@/lib/scheduling/live";
+import { getMyRound } from "@/lib/scheduling/live";
 import { selectAll } from "@/lib/supabase/select-all";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -19,14 +23,14 @@ import {
   startOfMonth,
   todayInTokyo,
 } from "@/lib/time";
-import type { DateString, SlotStatus } from "@/lib/types";
+import type { ClaimUsageType, DateString, MyEvent, SlotStatus } from "@/lib/types";
 
 import { CalendarHome, type KeysSummary, type UpcomingDeadline } from "./CalendarHome";
 
 /**
  * ホーム (SPEC.md §6.7.13 / v1.31)
  *
- * **開いてすぐ見たいものだけ**を置く: 近い締切 / 今日自主練できる部屋 /
+ * **開いてすぐ見たいものだけ**を置く: 近い締切 / 今日空いている部屋 /
  * 鍵まわりの入口 / 1週間の帯 + 選んだ日の予定 (開いた直後は今日)。鍵のボードは /keys、お知らせはベルへ移した。
  *
  * 週の帯は横に滑らせて前後の週へ行けるので、**表示中の月の前後1か月ぶん**をまとめて取る。
@@ -44,6 +48,10 @@ type ClaimRow = {
   start_time: string;
   end_time: string;
   purpose: string | null;
+  usage_type?: ClaimUsageType | null;
+  genre_id?: number | null;
+  number_id?: string | null;
+  numbers?: { name: string } | null;
   profiles: { username: string } | null;
 };
 
@@ -60,7 +68,11 @@ type SlotRow = {
   claims: ClaimRow[] | null;
 };
 
-const SLOT_COLUMNS =
+const SLOT_COLUMNS_V2 =
+  "id, date, start_time, end_time, room_id, status, genre_id, target_generations, note," +
+  " claims(id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), profiles(username))";
+
+const SLOT_COLUMNS_V1 =
   "id, date, start_time, end_time, room_id, status, genre_id, target_generations, note," +
   " claims(id, user_id, start_time, end_time, purpose, profiles(username))";
 
@@ -70,31 +82,59 @@ async function readPublishedSlots(
   from: DateString,
   to: DateString,
 ) {
-  const months: { start: DateString; end: DateString }[] = [];
-  for (let month = startOfMonth(from); month <= to; month = addMonths(month, 1)) {
-    const end = endOfMonth(month);
-    months.push({ start: month < from ? from : month, end: end > to ? to : end });
-  }
-  const results = await Promise.all(
-    months.map(({ start, end }) =>
-      selectAll((rowFrom, rowTo) =>
-        supabase
-          .from("slots")
-          .select(SLOT_COLUMNS)
-          .eq("published", true)
-          .gte("date", start)
-          .lte("date", end)
-          .order("date")
-          .order("start_time")
-          .order("id")
-          .range(rowFrom, rowTo),
+  const fetchWithColumns = async (columns: string) => {
+    const months: { start: DateString; end: DateString }[] = [];
+    for (let month = startOfMonth(from); month <= to; month = addMonths(month, 1)) {
+      const end = endOfMonth(month);
+      months.push({ start: month < from ? from : month, end: end > to ? to : end });
+    }
+    const results = await Promise.all(
+      months.map(({ start, end }) =>
+        selectAll((rowFrom, rowTo) =>
+          supabase
+            .from("slots")
+            .select(columns)
+            .eq("published", true)
+            .gte("date", start)
+            .lte("date", end)
+            .order("date")
+            .order("start_time")
+            .order("id")
+            .range(rowFrom, rowTo),
+        ),
       ),
-    ),
-  );
-  return {
-    data: results.flatMap((r) => r.data) as unknown[],
-    error: results.find((r) => r.error)?.error ?? null,
+    );
+    return {
+      data: results.flatMap((r) => r.data) as unknown[],
+      error: results.find((r) => r.error)?.error ?? null,
+    };
   };
+
+  const v2 = await fetchWithColumns(SLOT_COLUMNS_V2);
+  if (isMissingRelation(v2.error)) {
+    const v1 = await fetchWithColumns(SLOT_COLUMNS_V1);
+    return { ...v1, v2: false };
+  }
+  return { ...v2, v2: true };
+}
+
+async function readTodaySlots(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  today: DateString,
+) {
+  const v2 = await supabase
+    .from("slots")
+    .select(SLOT_COLUMNS_V2)
+    .eq("published", true)
+    .eq("date", today);
+  if (isMissingRelation(v2.error)) {
+    return supabase
+      .from("slots")
+      .select(SLOT_COLUMNS_V1)
+      .eq("published", true)
+      .eq("date", today);
+  }
+  return v2;
 }
 
 export default async function HomePage({
@@ -121,6 +161,7 @@ export default async function HomePage({
   const todayInRange = today >= rangeStart && today <= rangeEnd;
 
   const isOb = profile.role === "ob";
+  const isAdmin = profile.role === "admin";
   const supabase = await createClient();
   // OB は全体の練習・鍵・締切を持たない (§3.6)。空の結果で埋めて形だけ揃える
   const none = Promise.resolve({ data: [] as unknown[], error: null });
@@ -144,11 +185,9 @@ export default async function HomePage({
     isOb ? Promise.resolve([]) : getMyGenreIds(supabase, profile),
     // **月ごとに分けて並行で読み、それぞれ1000行ごとに読み足す** (v1.50.2)。
     // 5か月ぶんを1回で読むと、Supabase の1000行の上限で黙って欠けていた
-    isOb ? none : readPublishedSlots(supabase, rangeStart, rangeEnd),
-    // 「今日自主練できる部屋」は常に今日。範囲に今日が入っていれば取らない
-    isOb || todayInRange
-      ? none
-      : supabase.from("slots").select(SLOT_COLUMNS).eq("published", true).eq("date", today),
+    isOb ? Promise.resolve({ data: [] as unknown[], error: null, v2: false }) : readPublishedSlots(supabase, rangeStart, rangeEnd),
+    // 「今日空いている部屋」は常に今日。範囲に今日が入っていれば取らない
+    isOb || todayInRange ? none : readTodaySlots(supabase, today),
     // 鍵の入口に出す要約だけ (開いている部屋の数)。ボード本体は /keys
     isOb
       ? none
@@ -173,11 +212,6 @@ export default async function HomePage({
           .order("due_date", { ascending: true }),
   ]);
 
-  const blocksByDate = toBlocksByDate([
-    ...((rangeSlotsResult.data ?? []) as SlotRow[]),
-    ...((todaySlotsResult.data ?? []) as SlotRow[]),
-  ]);
-
   const numbers = (
     (numberResult.data ?? []) as unknown as {
       numbers: { id: string; name: string } | null;
@@ -185,6 +219,54 @@ export default async function HomePage({
   )
     .map((row) => row.numbers)
     .filter((number): number is { id: string; name: string } => number !== null);
+
+  // 3役だけ (v1.68)。参加していない進行中のナンバーと、その練習 (範囲内)。
+  // ホームの絞り込みで選んだぶんだけ出す。RLS 0033 で 3役は全件読める
+  const { otherNumbers, otherNumberEvents } =
+    isAdmin && !isOb
+      ? await loadOtherNumbers(
+          supabase,
+          new Set(numbers.map((n) => n.id)),
+          today,
+          addDays(rangeStart, -1),
+          rangeEnd,
+        )
+      : { otherNumbers: [], otherNumberEvents: [] };
+
+  const snapshotMap = new Map<string, string>();
+  if (isAdmin && !isOb && rangeSlotsResult.v2) {
+    const snapRes = await selectAll((rowFrom, rowTo) =>
+      supabase
+        .from("claim_number_snapshots")
+        .select("claim_id, number_name")
+        .order("claim_id")
+        .range(rowFrom, rowTo),
+    );
+    if (!snapRes.error) {
+      for (const row of snapRes.data as { claim_id: string; number_name: string }[]) {
+        snapshotMap.set(row.claim_id, row.number_name);
+      }
+    }
+  }
+
+  const blocksByDate = toBlocksByDate(
+    [
+      ...((rangeSlotsResult.data ?? []) as SlotRow[]),
+      ...((todaySlotsResult.data ?? []) as SlotRow[]),
+    ],
+    {
+      currentUserId: profile.user_id,
+      isAdmin,
+      myGenreIdSet: new Set(genreIds),
+      myNumberIdSet: new Set(numbers.map((n) => n.id)),
+      snapshotMap,
+    },
+  );
+
+  const myGenres: ClaimGenreOption[] = genreIds.flatMap((id) => {
+    const g = GENRE_BY_ID.get(id);
+    return g ? [{ id: g.id, code: g.code }] : [];
+  });
 
   const upcomingDeadlines: UpcomingDeadline[] = (
     (deadlineResult.data ?? []) as {
@@ -259,7 +341,7 @@ export default async function HomePage({
       <CalendarHome
         key={selectedDate}
         // 日程調整の回 (デモ環境で試せる。§6.8.4 / v1.35)。OB には出さない
-        scheduleRound={isActiveMember(profile.role) ? await getOpenRound(today, profile.user_id) : null}
+        scheduleRound={isActiveMember(profile.role) ? await getMyRound(today, profile.user_id) : null}
         rangeStart={rangeStart}
         rangeEnd={rangeEnd}
         initialDate={selectedDate}
@@ -267,6 +349,7 @@ export default async function HomePage({
         events={events}
         blocksByDate={blocksByDate}
         numbers={numbers}
+        myGenres={myGenres}
         genreCodes={genreIds.flatMap((id) => {
           const code = GENRE_BY_ID.get(id)?.code;
           return code ? [code as string] : [];
@@ -275,14 +358,25 @@ export default async function HomePage({
         currentUserId={profile.user_id}
         upcomingDeadlines={upcomingDeadlines}
         keysSummary={keysSummary}
-        staffHref={canUseCoordinator(profile) ? "/coordinator" : null}
+        staffHref={canUseCoordinator(profile) ? "/staff" : null}
+        otherNumbers={otherNumbers}
+        otherNumberEvents={otherNumberEvents}
       />
     </main>
   );
 }
 
 /** コマを日付ごとにまとめる。クライアントは選んだ日で引くだけで済む */
-function toBlocksByDate(rows: SlotRow[]): Record<DateString, DayBlock[]> {
+function toBlocksByDate(
+  rows: SlotRow[],
+  viewer: {
+    currentUserId: string;
+    isAdmin: boolean;
+    myGenreIdSet: Set<number>;
+    myNumberIdSet: Set<string>;
+    snapshotMap: Map<string, string>;
+  },
+): Record<DateString, DayBlock[]> {
   const byDate: Record<DateString, DayBlock[]> = {};
   const seen = new Set<string>();
   for (const row of rows) {
@@ -299,15 +393,142 @@ function toBlocksByDate(rows: SlotRow[]): Record<DateString, DayBlock[]> {
         : null,
       targetGenerations: row.target_generations,
       note: row.note,
-      claims: (row.claims ?? []).map((claim) => ({
-        id: claim.id,
-        userId: claim.user_id,
-        username: claim.profiles?.username ?? "(不明)",
-        startTime: normalizeTime(claim.start_time),
-        endTime: normalizeTime(claim.end_time),
-        purpose: claim.purpose,
-      })),
+      claims: (row.claims ?? []).map((claim) => {
+        const usageType: ClaimUsageType = claim.usage_type ?? "legacy";
+        const isMine = claim.user_id === viewer.currentUserId;
+        const username = claim.profiles?.username ?? "(不明)";
+        const startTime = normalizeTime(claim.start_time);
+        const endTime = normalizeTime(claim.end_time);
+
+        if (usageType === "number") {
+          const isMember =
+            claim.number_id != null && viewer.myNumberIdSet.has(claim.number_id);
+          const canSee = viewer.isAdmin || isMember;
+          const numberMasked = !canSee;
+          return {
+            id: claim.id,
+            userId: claim.user_id,
+            username,
+            startTime,
+            endTime,
+            usageType,
+            genreId: null,
+            genreCode: null,
+            numberId: canSee ? (claim.number_id ?? null) : null,
+            numberName: canSee
+              ? (claim.numbers?.name ?? viewer.snapshotMap.get(claim.id) ?? null)
+              : null,
+            numberMasked,
+            isMine,
+            isParticipant: isMember,
+            purpose: claimVisibleNote({
+              usageType,
+              numberMasked,
+              purpose: claim.purpose,
+            }),
+          };
+        }
+
+        if (usageType === "genre") {
+          const genreId = claim.genre_id ?? null;
+          return {
+            id: claim.id,
+            userId: claim.user_id,
+            username,
+            startTime,
+            endTime,
+            usageType,
+            genreId,
+            genreCode: genreId != null ? (GENRE_BY_ID.get(genreId)?.code ?? null) : null,
+            numberId: null,
+            numberName: null,
+            numberMasked: false,
+            isMine,
+            isParticipant: genreId != null && viewer.myGenreIdSet.has(genreId),
+            purpose: claim.purpose,
+          };
+        }
+
+        return {
+          id: claim.id,
+          userId: claim.user_id,
+          username,
+          startTime,
+          endTime,
+          usageType: "legacy",
+          genreId: null,
+          genreCode: null,
+          numberId: null,
+          numberName: null,
+          numberMasked: false,
+          isMine,
+          isParticipant: isMine,
+          purpose: claim.purpose,
+        };
+      }),
     });
   }
   return byDate;
+}
+
+/**
+ * 3役のホームの絞り込みに出す、参加していない進行中のナンバーとその練習 (SPEC.md §6.7.13 / v1.68)。
+ * 本番の日が過ぎたナンバーは出さない (本番の日の列 0038 が無い DB では全部出す)。
+ * 読めなくてもホームは出し続ける (空で返す)
+ */
+async function loadOtherNumbers(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  mine: Set<string>,
+  today: DateString,
+  from: DateString,
+  to: DateString,
+): Promise<{ otherNumbers: { id: string; name: string }[]; otherNumberEvents: MyEvent[] }> {
+  let numbersResult = await supabase
+    .from("numbers")
+    .select("id, name, performance_date")
+    .order("created_at");
+  if (numbersResult.error && isMissingRelation(numbersResult.error)) {
+    numbersResult = (await supabase.from("numbers").select("id, name").order("created_at")) as typeof numbersResult;
+  }
+  if (numbersResult.error) return { otherNumbers: [], otherNumberEvents: [] };
+  const otherNumbers = (
+    (numbersResult.data ?? []) as { id: string; name: string; performance_date?: string | null }[]
+  )
+    .filter((row) => !mine.has(row.id))
+    .filter((row) => !row.performance_date || row.performance_date >= today)
+    .map((row) => ({ id: row.id, name: row.name }));
+  if (otherNumbers.length === 0) return { otherNumbers, otherNumberEvents: [] };
+
+  const nameById = new Map(otherNumbers.map((n) => [n.id, n.name]));
+  const { data, error } = await supabase
+    .from("number_events")
+    .select("id, number_id, date, start_time, end_time, place, note")
+    .in("number_id", [...nameById.keys()])
+    .gte("date", from)
+    .lte("date", to);
+  if (error) return { otherNumbers, otherNumberEvents: [] };
+  const otherNumberEvents: MyEvent[] = (
+    (data ?? []) as {
+      id: string;
+      number_id: string;
+      date: DateString;
+      start_time: string;
+      end_time: string;
+      place: string;
+      note: string | null;
+    }[]
+  ).map((row) => ({
+    kind: "number",
+    sourceId: row.id,
+    sourceIds: [row.id],
+    date: row.date,
+    startTime: normalizeTime(row.start_time),
+    endTime: normalizeTime(row.end_time),
+    title: nameById.get(row.number_id) ?? "ナンバー練",
+    location: row.place,
+    numberId: row.number_id,
+    genreCode: null,
+    note: row.note,
+  }));
+  return { otherNumbers, otherNumberEvents };
 }

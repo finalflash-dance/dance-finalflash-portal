@@ -10,12 +10,11 @@ import { PageTransition } from "@/components/PageTransition";
 import { PullToRefresh } from "@/components/PullToRefresh";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { SettingsButton } from "@/components/SettingsButton";
-import { StaffNav } from "@/components/StaffNav";
 import { SwipeTabs } from "@/components/SwipeTabs";
 import { TabBar } from "@/components/TabBar";
 import { Tour } from "@/components/Tour";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { ROLE_LABELS, isActiveMember, isCoordinatorOrAbove } from "@/lib/constants";
+import { ROLE_LABELS, isActiveMember } from "@/lib/constants";
 import { VAPID_PUBLIC_KEY, hasSupabaseEnv } from "@/lib/env";
 import { RoleProvider } from "@/lib/role";
 import { RoomsProvider } from "@/lib/rooms";
@@ -63,9 +62,7 @@ export default async function AppLayout({
     // DB が 0020〜0029 まで済んでいるか (v1.49)。済んでいなければ新しい表を使う機能を隠す
     hasSchemaV2(),
   ]);
-  // Google でログインしたが、まだ登録 (期・ジャンル・合言葉) を終えていない人 (§3.7 / v1.34)。
-  // アプリの画面には入れず、登録の続きへ送る
-  if (hasSupabaseEnv() && !profile) redirect("/welcome");
+  if (hasSupabaseEnv() && !profile) redirect("/login?error=profile");
 
   // Supabase 未設定 (セットアップ前) は member 相当で表示する
   const role: Role = profile?.role ?? "member";
@@ -95,11 +92,6 @@ export default async function AppLayout({
         </div>
       </header>
 
-      {/* 運営の画面 (折衝・割り振り・イベント・管理者) の切り替え (v1.39)。
-          デモ (Supabase 未設定) では全部見せる */}
-      {isCoordinatorOrAbove(role) || !hasSupabaseEnv() ? (
-        <StaffNav showAdmin={role === "admin" || !hasSupabaseEnv()} showEvents={schemaV2} />
-      ) : null}
 
       {/* 閲覧のみ (v1.30) に書き込みのボタンを出さないため、ロールを配る */}
       <RoleProvider role={role}>

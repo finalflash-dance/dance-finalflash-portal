@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { closeSettings } from "@/components/SettingsButton";
+import { cameByReturn, isTabPath, markReturnNavigation, noteArrival } from "@/lib/back-navigation";
 
 /**
  * ヘッダー左上の戻るボタン (SPEC §6.7.13 / v1.31.8 → v1.31.9)。
@@ -16,9 +17,23 @@ import { closeSettings } from "@/components/SettingsButton";
  *
  * どこへ戻るかは画面で決まる。タブの画面 (ホーム・ナンバー) では出さない。
  */
+/** 折衝の手順の画面 (?step=) から、折衝の最初の画面へ戻すときに送る (v1.67) */
+export const COORDINATOR_OVERVIEW_EVENT = "coordinator-overview";
+
+/** 運営のまとめ (/staff。v1.67) から開く画面。戻ると運営のまとめへ */
+function isStaffChildPath(path: string): boolean {
+  return (
+    path === "/manage" ||
+    path.startsWith("/admin") ||
+    path.startsWith("/coordinator") ||
+    path === "/invites" ||
+    path === "/staff/numbers"
+  );
+}
+
+/** 運営のまとめそのもの。ホームからも設定からも入るので、入る前の画面へ戻る */
 function isStaffPath(pathname: string): boolean {
-  const path = pathname.replace(/^\/demo(?=\/)/, "");
-  return path === "/manage" || path.startsWith("/admin") || path.startsWith("/coordinator");
+  return pathname.replace(/^\/demo(?=\/)/, "") === "/staff";
 }
 
 export function backTarget(pathname: string): { href: string; label: string } | null {
@@ -30,6 +45,9 @@ export function backTarget(pathname: string): { href: string; label: string } | 
   }
   // 日程調整はホーム (メンバー) からも設定 (折衝・3役) からも来るので、来た画面へ戻る
   if (path === "/schedule" || path === "/schedule/plan") return { href: "/", label: "戻る" };
+  // 練習場所の使用記録はホームの行からも運営のまとめからも来る (v1.68。戻るが無く、ホームに戻れなかった)
+  if (path === "/history") return { href: "/", label: "戻る" };
+  if (isStaffChildPath(path)) return { href: "/staff", label: "運営" };
   if (isStaffPath(pathname)) {
     return { href: "/settings", label: "設定" };
   }
@@ -57,6 +75,7 @@ const BACK_TO_PREVIOUS = [
   "/notifications",
   "/schedule",
   "/schedule/plan",
+  "/history",
 ];
 
 /**
@@ -66,18 +85,32 @@ const BACK_TO_PREVIOUS = [
  */
 let inAppNavigations = -1;
 
+/** 1つ前に開いていた画面 (v1.68。運営のまとめから開いた画面を「入る前の画面」と取り違えないため) */
+let previousPath: string | null = null;
+
+function isStaffArea(bare: string): boolean {
+  return bare === "/staff" || isStaffChildPath(bare);
+}
+
+/** 丸いガラスの ‹ だけ (v1.67。Figma「UI案 v4」。行き先の名前は読み上げにだけ渡す) */
 const CLASS_NAME =
-  "glass glass-press inline-flex h-11 items-center justify-center gap-1 rounded-full px-3.5 text-[16px] font-semibold leading-none text-[var(--tint)]";
+  "glass glass-press grid h-11 w-11 place-items-center rounded-full text-[var(--foreground)]";
 
 export function BackButton() {
   const pathname = usePathname();
   const router = useRouter();
   useEffect(() => {
     inAppNavigations += 1;
-    if (!isStaffPath(pathname)) {
-      const clean = pathname.replace(/^\/demo(?=\/)/, "");
+    noteArrival(pathname);
+    const bare = pathname.replace(/^\/demo(?=\/)/, "");
+    const prev = previousPath;
+    previousPath = bare;
+    // 運営のまとめ (とその中の画面) から開いた画面は「入る前の画面」にしない (v1.68)。
+    // 使用記録を運営のまとめから開いて戻ると、運営のまとめの戻るが使用記録を指し、
+    // 使用記録の戻る (来た画面へ) と行き来が止まらなかった
+    if (!isStaffArea(bare) && (isTabPath(bare) || !(prev !== null && isStaffArea(prev)))) {
       staffReturn.href = `${pathname}${window.location.search}`;
-      staffReturn.label = clean === "/settings" ? "設定" : "戻る";
+      staffReturn.label = bare === "/settings" ? "設定" : "戻る";
     }
   }, [pathname]);
   const baseTarget = backTarget(pathname);
@@ -86,26 +119,34 @@ export function BackButton() {
 
   const content = (
     <>
-      <svg viewBox="0 0 10 18" width="9" height="16" aria-hidden className="shrink-0">
+      <svg viewBox="0 0 10 18" width="10" height="17" aria-hidden className="mr-0.5 shrink-0">
         <path
           d="M8.5 1.5L1.5 9l7 7.5"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
       </svg>
-      {/* 矢印のぶん左が重く見えるので、文字を少しだけ右に寄せない (余白は左右同じ) */}
-      <span>{target.label}</span>
+      <span className="sr-only">{target.label}へ戻る</span>
     </>
   );
 
-  if (BACK_TO_PREVIOUS.includes(pathname.replace(/^\/demo(?=\/)/, ""))) {
+  // ナンバーの画面はナンバータブ・ホームのカレンダー・運営の進行中のナンバーから開くので、来た画面へ戻す (v1.68)
+  const barePath = pathname.replace(/^\/demo(?=\/)/, "");
+  if (BACK_TO_PREVIOUS.includes(barePath) || barePath.startsWith("/numbers/")) {
     return (
       <button
         type="button"
-        onClick={() => (inAppNavigations > 0 ? router.back() : router.push(target.href))}
+        onClick={() => {
+          // 戻るとして push で着いた画面で router.back() すると、送ってきた画面へ戻って行き来が止まらない (v1.68)
+          if (inAppNavigations > 0 && !cameByReturn()) router.back();
+          else {
+            markReturnNavigation(target.href);
+            router.push(target.href);
+          }
+        }}
         className={CLASS_NAME}
         data-header-action="back"
         data-header-label={target.label}
@@ -132,6 +173,16 @@ export function BackButton() {
     <Link
       href={target.href}
       prefetch
+      onClick={(event) => {
+        // 折衝の手順の画面では、運営のまとめではなく「◯月の練習」へ戻す
+        const bare = pathname.replace(/^\/demo(?=\/)/, "");
+        if (bare === "/coordinator" && new URLSearchParams(window.location.search).has("step")) {
+          event.preventDefault();
+          window.dispatchEvent(new Event(COORDINATOR_OVERVIEW_EVENT));
+          return;
+        }
+        markReturnNavigation(target.href);
+      }}
       className={CLASS_NAME}
       data-header-action="back"
       data-header-label={target.label}

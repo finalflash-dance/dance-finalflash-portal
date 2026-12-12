@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   MESSAGE_MAX_LENGTH,
-  toBoardMessages,
+  readBoardMessages,
   type BoardMessage,
+  type BoardScope,
 } from "@/lib/board-messages";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useCanWrite } from "@/lib/role";
+import { useRoomById, useRooms } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
 import { formatAsTokyoDateTime, formatAsTokyoTime } from "@/lib/time";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
@@ -31,6 +33,12 @@ import { useLiveRefresh } from "@/lib/use-live-refresh";
 
 /** ボードと同じ間隔で見直す (§6.1.1) */
 const POLL_INTERVAL_MS = 15_000;
+
+/** 窓の中の定型文 (v1.59)。押すと下書きに入る */
+const PRESETS: Record<BoardScope, string[]> = {
+  room: ["警備室に返却済", "次の団体へ引継", "戸締り・空調確認済"],
+  club_key: ["部室に置きました", "持ち帰ります", "練習場所へ持っていきます"],
+};
 
 /**
  * キーボードが出ている間の「見えている範囲」を返す (v1.29.4)
@@ -83,15 +91,25 @@ export function BoardMessages({
   scope,
   date,
   initialMessages,
+  initialRoomTags = false,
   currentUserId,
+  onHistoryChange,
 }: {
-  scope: "room" | "club_key";
+  scope: BoardScope;
   /** scope='room' のときの対象日。club_key は日付を持たない */
   date: string | null;
   initialMessages: BoardMessage[];
+  /** 部屋タグを付けられるか (マイグレーション 0035 適用後。v1.59) */
+  initialRoomTags?: boolean;
   currentUserId: string;
+  /** 部屋付きの連絡を足した・消したとき。下の「これまでの記録」を読み直す */
+  onHistoryChange?: () => void;
 }) {
   const [messages, setMessages] = useState(initialMessages);
+  const [roomTags, setRoomTags] = useState(initialRoomTags);
+  const [roomId, setRoomId] = useState<number>();
+  const rooms = useRooms();
+  const roomById = useRoomById();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -102,24 +120,22 @@ export function BoardMessages({
   const visibleArea = useVisibleArea(open);
 
   const refresh = useCallback(async () => {
-    const supabase = createClient();
-    let query = supabase
-      .from("board_messages")
-      .select("id, body, user_id, created_at, profiles(username)")
-      .eq("scope", scope)
-      .order("created_at", { ascending: true });
-    query = date === null ? query.is("date", null) : query.eq("date", date);
-
-    const { data, error: fetchError } = await query;
-    if (fetchError) {
-      setError(dbErrorMessage("連絡を取得できませんでした", fetchError));
+    const result = await readBoardMessages(createClient(), scope, date);
+    if (result.error) {
+      setError(dbErrorMessage("連絡を取得できませんでした", result.error));
       return;
     }
     setError(null);
-    setMessages(toBoardMessages(data));
+    setRoomTags(result.roomTags);
+    setMessages(result.messages);
   }, [scope, date]);
 
   useLiveRefresh(refresh, POLL_INTERVAL_MS);
+
+  // 定型文で入れたときも欄の高さを合わせる
+  useEffect(() => {
+    if (inputRef.current) autosize(inputRef.current);
+  }, [draft]);
 
   // 開いたら最新の連絡まで送る。古い順に並べているので、下が今の話
   useEffect(() => {
@@ -148,7 +164,7 @@ export function BoardMessages({
     const res = await fetch("/api/board-messages", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ scope, body }),
+      body: JSON.stringify({ scope, body, roomId: roomTags ? roomId : undefined }),
     });
     setPending(false);
 
@@ -160,12 +176,15 @@ export function BoardMessages({
       return;
     }
     setDraft("");
+    const tagged = roomTags && roomId !== undefined;
+    setRoomId(undefined);
     // 伸ばした高さも戻す。戻さないと空欄のまま数行ぶん空く
     if (inputRef.current) {
       inputRef.current.style.height = "auto";
       inputRef.current.focus();
     }
     await refresh();
+    if (tagged) onHistoryChange?.();
   }
 
   async function remove(message: BoardMessage) {
@@ -184,6 +203,7 @@ export function BoardMessages({
       return;
     }
     await refresh();
+    if (message.roomId != null) onHistoryChange?.();
   }
 
   const latest = messages.at(-1) ?? null;
@@ -291,6 +311,11 @@ export function BoardMessages({
                               : "var(--bubble-bg)",
                           }}
                         >
+                          {message.roomId != null && roomById.get(message.roomId) ? (
+                            <span className="block text-[12px] font-semibold text-[var(--tint)]">
+                              #{roomById.get(message.roomId)?.name}
+                            </span>
+                          ) : null}
                           {message.body}
                         </p>
                         <span className="shrink-0 pb-0.5 text-[10px] text-[var(--muted)]">
@@ -323,6 +348,38 @@ export function BoardMessages({
               入れ忘れると「書き込む」が押しにくいままになる
             */}
             <div className="safe-bottom space-y-1.5 border-t border-[var(--border)] px-3 py-2">
+              {/* 部屋タグと定型文は書ける人だけ。押すと下の欄に入る (v1.59) */}
+              {canWrite && roomTags && rooms.length > 0 ? (
+                <div role="group" aria-label="連絡の部屋タグ" className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {rooms.map((room) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      aria-pressed={roomId === room.id}
+                      disabled={pending}
+                      onClick={() => setRoomId(roomId === room.id ? undefined : room.id)}
+                      className="min-h-8 shrink-0 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--muted)] aria-pressed:bg-[var(--tint-solid)] aria-pressed:text-white"
+                    >
+                      #{room.name}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {canWrite ? (
+                <div role="group" aria-label="定型文" className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {PRESETS[scope].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={pending || draft.trimEnd().length + (draft.trim() ? 1 : 0) + preset.length > MESSAGE_MAX_LENGTH}
+                      onClick={() => setDraft((text) => (text.trimEnd() ? `${text.trimEnd()}\n${preset}` : preset))}
+                      className="min-h-8 shrink-0 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--tint)] disabled:opacity-40"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="flex items-end justify-end gap-2">
                 {/*
                   **1行で始めて、打つぶんだけ伸ばす** (v1.29.3)。

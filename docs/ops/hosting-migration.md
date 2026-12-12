@@ -19,7 +19,6 @@
 | GitHub | `finalflash2026` の Owner に共用アカウントを入れる | 担当者は個人で Member (書き込み)。先輩が唯一の Owner なら、共用アカウントを Owner に足してもらう |
 | Vercel (Hobby) | 共用アカウント | Hobby は1人しか入れないので、共用アカウントでログインする |
 | Supabase | 共用アカウントで組織を作る | 担当者は個人で組織に招待 (無料でも人数の上限なし) |
-| Google Cloud (Google ログインの OAuth クライアント) | 共用アカウントでプロジェクトを作る、または今のプロジェクトに Owner で足してもらう | 担当者は個人で招待 |
 | バックアップ | 共用アカウントの**非公開**リポジトリ `dance-finalflash-ops` | GitHub と同じ |
 
 ## 2. 先輩にお願いすること
@@ -29,7 +28,6 @@
 3. 今の設定の値を引き継ぐ (チャットに貼らず、会って渡すかパスワード管理の共有で)
    - `SUPABASE_SERVICE_ROLE_KEY`・`CRON_SECRET`
    - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`・`VAPID_PRIVATE_KEY`・`VAPID_SUBJECT` (**同じ鍵を使う**。変えると今通知を受け取っている人に届かなくなる)
-   - Google ログインの OAuth クライアント (Google Cloud のプロジェクト)
 4. Vercel の使用量 (Usage) の画面を見せてもらう (無料枠に収まるかの確認)
 5. 独自ドメインを使っているか
 
@@ -44,7 +42,7 @@
 
 ### 3-B. 移せなかったとき (書き出して入れ直す)
 
-1. 先輩に、本番の DB を `pg_dump` で書き出してもらう (`auth` スキーマを含める。パスワードのハッシュと Google の紐づけが残るので、部員はそのままログインできる)
+1. 先輩に、本番の DB を `pg_dump` で書き出してもらう (`auth` スキーマを含める。認証データが残るので、部員はそのままログインできる)
 2. サークルの組織に新しいプロジェクトを作り、書き出したものを入れる
 3. URL とキーが変わるので、4. の環境変数を新しい値にする
 4. Supabase の Authentication → URL Configuration と Providers → Google を、今の本番と同じに設定する
@@ -61,10 +59,9 @@
    | `APP_BASE_URL` | 新しい URL (例 `https://ff-calendar.vercel.app`) |
    | `CRON_SECRET` | 今の本番と同じ |
    | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`・`VAPID_PRIVATE_KEY`・`VAPID_SUBJECT` | 今の本番と同じ |
-   | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`・`NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID` | Google Cloud の OAuth クライアント |
 
 3. Region は `hnd1` (vercel.json で指定済み)。毎朝の Cron 2本は Hobby の「1日1回」に収まっている
-4. Google Cloud の OAuth クライアントの「承認済みの JavaScript 生成元」に新しい URL を足す。Supabase の Authentication → URL Configuration の Site URL と Redirect URLs も新しい URL に
+4. Supabase の Authentication → Passkeys で RP ID と Origins を確認し、Authentication → URL Configuration の Site URL と Redirect URLs を新しい URL に
 5. デプロイして、部員には案内せずに動作を確かめる (ログイン・空き申請・出欠・通知・購読 ics)
 
 ## 5. 大規模アップデートの DB の変更 (移行と同じ日にしない)

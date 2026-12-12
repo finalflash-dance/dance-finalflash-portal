@@ -113,12 +113,19 @@ export interface Slot {
 
 // ---------- 第3層: 空き申請 ----------
 
+export type ClaimUsageType = "genre" | "number" | "legacy";
+
 export interface Claim {
   id: string;
   slot_id: string;
   user_id: string;
+  date?: DateString;
+  room_id?: number;
   start_time: TimeString;
   end_time: TimeString;
+  usage_type?: ClaimUsageType;
+  genre_id?: number | null;
+  number_id?: string | null;
   purpose: string | null;
   created_at: string;
 }
@@ -172,13 +179,19 @@ export interface NotificationRow {
 export interface Attendance {
   id: string;
   user_id: string;
-  /** 公式練の出欠。number_event_id とは排他 */
+  /** 公式練の出欠 */
   slot_id: string | null;
-  /** ナンバー練の出欠。slot_id とは排他 */
+  /** ナンバー練の出欠 */
   number_event_id: string | null;
+  /** スタ練の出欠 (0013) */
+  genre_practice_id?: string | null;
+  /** 空き申請(ジャンル練・ナンバー練)の出欠 (0034) */
+  claim_id?: string | null;
   status: AttendanceStatus;
   /** late=到着予定時刻 / leave_early=退出予定時刻 */
   time_value: TimeString | null;
+  /** 遅刻・欠席・早退の理由 (0024) */
+  reason?: string | null;
   updated_at: string;
 }
 
@@ -237,10 +250,19 @@ export interface MyEvent {
    */
   numberId: string | null;
   /**
-   * kind='genre' のときのジャンルコード。ラベルカレンダーのマスに出す短い
-   * 表示 (§6.4-4) と色の割り当てに使う。それ以外は null。
+   * kind='genre' / 'studio' / 'claim'(ジャンル練) のときのジャンルコード。
+   * ラベルカレンダーのマスに出す短い表示 (§6.4-4) と色の割り当てに使う。それ以外は null。
    */
   genreCode: string | null;
+  /**
+   * kind='claim' のときの用途 (v1.58)。ジャンル練なら対象ジャンルの色と出欠、
+   * ナンバー練なら参加メンバーのナンバー色と出欠へ繋ぐ。
+   */
+  claimUsageType?: ClaimUsageType;
+  /** kind='claim' のときの申請者 user_id (本人の取り消しボタン表示に使う) */
+  claimOwnerId?: string;
+  /** kind='claim' (usageType='genre') のときのジャンル ID */
+  genreId?: number | null;
   /**
    * 終日の予定 (v1.30)。時刻の無いサークルイベントと締切。
    * startTime/endTime は 00:00/24:00 が入っているが、表示と ics では使わない。
@@ -258,8 +280,8 @@ export interface MyEvent {
   /** 締切の時刻。null は「その日中」 */
   dueTime?: TimeString | null;
   /**
-   * メモ (持ち物・集合場所など。v1.32.5)。イベント・締切・スタ練・ナンバー練だけ。
-   * 公式練のコマの note は折衝の作業用なので入れない
+   * メモ (持ち物・集合場所など。v1.32.5)。
+   * 公式練のコマのメモも入れる (v1.52。現役の誰でも書ける。書いた人は出欠の窓で出す)
    */
   note?: string | null;
 }

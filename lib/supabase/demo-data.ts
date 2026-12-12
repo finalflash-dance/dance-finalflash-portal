@@ -127,6 +127,12 @@ export function demoRows(table: string): Row[] {
       { id: 1, room_id: 1, is_unlocked: true, created_at: ago(53 * 60), ...who("21HIPHOPじろう") },
     ];
   }
+  if (table === "room_key_history") {
+    return [
+      { id: "message-demo", room_id: 6, created_at: ago(0), body: "控室136は開けていないけど、鍵はリハ室にいる人が持ってます", username: "23LOCKはなこ" },
+      ...demoRows("room_status_logs"),
+    ];
+  }
   if (table === "club_key_holders") {
     return [
       { id: "k1", user_id: "u3", taken_at: ago(3 * 60), profiles: { username: "21HIPHOPじろう" } },

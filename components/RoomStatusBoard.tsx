@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BoardMessages } from "@/components/BoardMessages";
+import { KeysHistory } from "@/components/KeysHistory";
 import { Sheet } from "@/components/Sheet";
 import type { BoardMessage } from "@/lib/board-messages";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -53,6 +54,7 @@ export function RoomStatusBoard({
   roomIds,
   initialRows,
   initialMessages,
+  initialRoomTags,
   currentUserId,
   carriedRows = [],
 }: {
@@ -62,12 +64,17 @@ export function RoomStatusBoard({
   initialRows: RoomStatusRow[];
   /** 今日の連絡 (§6.1.3 / v1.27) */
   initialMessages: BoardMessage[];
+  /** 連絡に部屋タグを付けられるか (0035 適用後。v1.59) */
+  initialRoomTags?: boolean;
   currentUserId: string;
   /** 前日に「開いている」のまま終わり、今日まだ報告の無い部屋 (v1.50.4) */
   carriedRows?: RoomStatusRow[];
 }) {
   const allRooms = useRooms();
   const [rows, setRows] = useState(initialRows);
+  /** 下の「これまでの記録」を読み直す合図 (v1.59) */
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const updateHistory = useCallback(() => setHistoryRevision((revision) => revision + 1), []);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [pendingRoomId, setPendingRoomId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +133,7 @@ export function RoomStatusBoard({
       return;
     }
     await refresh();
+    updateHistory();
     setPendingRoomId(null);
     // 押し間違いは8秒以内なら戻せる (v1.50.4)。通知はサーバーがそのあいだ待つ
     if (!undo) {
@@ -136,27 +144,43 @@ export function RoomStatusBoard({
     }
   }
 
-  const rooms = allRooms.filter((room) => roomIds.includes(room.id));
+  const byRoomId = new Map(rows.map((row) => [row.room_id, row]));
+  // 今日の予定の部屋に、今日だれかが報告した部屋と前日から開いたままの部屋を足す (v1.51.2)
+  const rooms = allRooms.filter(
+    (room) =>
+      roomIds.includes(room.id) ||
+      byRoomId.has(room.id) ||
+      carriedRows.some((row) => row.room_id === room.id),
+  );
+
+  const messagesBox = (
+    <BoardMessages
+      scope="room"
+      date={today}
+      initialMessages={initialMessages}
+      initialRoomTags={initialRoomTags}
+      currentUserId={currentUserId}
+      onHistoryChange={updateHistory}
+    />
+  );
+  // 下の記録は v1.59 の形のまま (開け閉めと部屋付きの連絡を時刻順に)
+  const history = <KeysHistory kind="room" revision={historyRevision} />;
 
   if (rooms.length === 0) {
     return (
+      <>
       <section className="rounded-2xl bg-[var(--cell)] p-3" data-tour="room-board">
         <h2 className="text-[17px] font-bold">{formatDateLabel(today)}</h2>
         <p className="mt-1 text-[15px] text-[var(--muted)]">
           今日使う練習場所はありません
         </p>
         {/* 予約が無い日でも連絡は残せる (鍵の受け渡しなど) */}
-        <BoardMessages
-          scope="room"
-          date={today}
-          initialMessages={initialMessages}
-          currentUserId={currentUserId}
-        />
+        {messagesBox}
       </section>
+      {history}
+      </>
     );
   }
-
-  const byRoomId = new Map(rows.map((row) => [row.room_id, row]));
 
   return (
     /*
@@ -169,6 +193,7 @@ export function RoomStatusBoard({
      * v1.31.11: 見やすく作り直した。○× と 10px の凡例では読み取りにくかったので、
      * 状態は「開いている / 閉まっている」と言葉で出し、カードを大きくした
      */
+    <>
     <section className="rounded-2xl bg-[var(--cell)] p-3" data-tour="room-board">
       <header className="flex items-center justify-between gap-2">
         <h2 className="text-[17px] font-bold">{formatDateLabel(today)}</h2>
@@ -276,13 +301,10 @@ export function RoomStatusBoard({
       ) : null}
 
       {/* ○×では表せない状況を書き残す欄 (§6.1.3)。中身は窓の中 */}
-      <BoardMessages
-        scope="room"
-        date={today}
-        initialMessages={initialMessages}
-        currentUserId={currentUserId}
-      />
+      {messagesBox}
     </section>
+    {history}
+    </>
   );
 }
 

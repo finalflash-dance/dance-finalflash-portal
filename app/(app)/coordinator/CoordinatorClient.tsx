@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { COORDINATOR_OVERVIEW_EVENT } from "@/components/BackButton";
+import { RulesButton } from "@/components/RulesSheet";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { buildAvailability } from "@/lib/scheduling/availability";
 import type { ScheduleRound } from "@/lib/scheduling/round";
@@ -11,6 +13,7 @@ import type { DateString } from "@/lib/types";
 
 import { ImportStep } from "./ImportStep";
 import { MonthNav } from "./MonthNav";
+import { CoordinatorOverview, type OverviewTarget } from "./Overview";
 import { PublishStep } from "./PublishStep";
 import { AutoAllocate, RoundStep, isAccepting, useMonthPlan } from "./RoundPanel";
 import { SlotStep } from "./SlotStep";
@@ -19,25 +22,54 @@ import { useMonthReservations } from "./useMonthReservations";
 /**
  * 折衝の画面 (SPEC.md §6.2 / v1.47)
  *
- * 仕事の順に ① 予約 → ② 日程調整 → ③ 割り振り → ④ 公開。
- * **月は一番上で1つだけ選び、4つの手順で共有する。** 手順のボタンにはその月の状態を数で出す。
+ * 仕事の順に ① 予約入力 → ② 希望募集 → ③ 希望集計 → ④ 自動割り振り → ⑤ 確認・手直し → ⑥ 予定へ反映 (v1.53)。
+ * 画面は4つ (予約・日程調整・割り振り・公開) のまま、②③と④⑤は同じ画面を開く。
+ * **月は一番上で1つだけ選び、全部の手順で共有する。** 手順のボタンにはその月の状態と済んだ印を出す。
  *
  * **この画面だけは PC を前提に組む** (v1.28)。③の表は画面幅をそのまま使い、
  * ほかの手順は縦に読む画面なので幅を抑える。
  */
 type Step = "import" | "round" | "allocate" | "publish";
 
-const STEPS: { id: Step; label: string }[] = [
-  { id: "import", label: "予約" },
-  { id: "round", label: "日程調整" },
-  { id: "allocate", label: "割り振り" },
-  { id: "publish", label: "公開" },
-];
+/** 手順の画面の見出し (v1.67。Figma D3 は「割り振り」) */
+const STEP_TITLES: Record<Step, string> = {
+  import: "予約を入れる",
+  round: "希望を集める",
+  allocate: "割り振り",
+  publish: "公開する",
+};
 
-/** 前の URL (?step=slots・2・plan は割り振り) も読む */
-function stepFromParam(value: string | null): Step | null {
-  if (value === "slots" || value === "2" || value === "plan") return "allocate";
-  return STEPS.some((s) => s.id === value) ? (value as Step) : null;
+type FlowId = "import" | "recruit" | "tally" | "auto" | "review" | "publish";
+
+/** 開く手順 (v1.53)。②③は日程調整の画面、④⑤は割り振りの画面を開く */
+interface FlowStep {
+  id: FlowId;
+  view: Step;
+}
+
+/** URL の ?step= を手順と画面に直す (従来の slots・2・plan も読む) */
+function parseStepParam(value: string | null): { step: Step; flowId: FlowId; autoOpen: boolean } | null {
+  switch (value) {
+    case "import":
+      return { step: "import", flowId: "import", autoOpen: false };
+    case "round":
+    case "recruit":
+      return { step: "round", flowId: "recruit", autoOpen: false };
+    case "tally":
+      return { step: "round", flowId: "tally", autoOpen: false };
+    case "plan":
+    case "auto":
+      return { step: "allocate", flowId: "auto", autoOpen: true };
+    case "slots":
+    case "2":
+    case "allocate":
+    case "review":
+      return { step: "allocate", flowId: "review", autoOpen: false };
+    case "publish":
+      return { step: "publish", flowId: "publish", autoOpen: false };
+    default:
+      return null;
+  }
 }
 
 export interface CoordinatorPlan {
@@ -60,12 +92,15 @@ export function CoordinatorClient({
   openRoundMonth?: DateString | null;
 }) {
   const [step, setStep] = useState<Step>("import");
+  // 最初は「◯月の練習」(Figma D2)。手順を開くと ?step= を履歴に積み、戻ると最初の画面へ (v1.67)
+  const [overview, setOverview] = useState(true);
   // 日程調整の表は DB の 0028 から (v1.49)。済んでいない DB では手順から外す
   const schemaV2 = useSchemaV2();
-  const steps = schemaV2 ? STEPS : STEPS.filter((s) => s.id !== "round");
   const [month, setMonth] = useState<DateString>(() => startOfMonth(todayInTokyo()));
   const [autoOpen, setAutoOpen] = useState(false);
   const [slotRevision, setSlotRevision] = useState(0);
+  const [, setFlowId] = useState<FlowId | null>(null);
+  const [autoKey, setAutoKey] = useState(0);
 
   // ?month=…&step=… で来たらその月・手順から (割り振りの案を下書きにしたあと等)
   useEffect(() => {
@@ -74,13 +109,43 @@ export function CoordinatorClient({
     const rawStep = params.get("step");
     if (target && /^\d{4}-\d{2}-01$/.test(target)) {
       setMonth(target as DateString);
-    } else if (rawStep === "plan" && (openRoundMonth ?? plan?.round.month)) {
+    } else if ((rawStep === "plan" || rawStep === "auto") && (openRoundMonth ?? plan?.round.month)) {
       setMonth((openRoundMonth ?? plan?.round.month) as DateString);
     }
-    const fromUrl = stepFromParam(rawStep);
-    if (fromUrl) setStep(fromUrl === "round" && !schemaV2 ? "allocate" : fromUrl);
-    if (rawStep === "plan") setAutoOpen(true);
+    const parsed = parseStepParam(rawStep);
+    if (parsed) {
+      setOverview(false);
+      if (parsed.step === "round" && !schemaV2) {
+        setStep("allocate");
+        setFlowId("auto");
+        setAutoOpen(false);
+      } else {
+        setStep(parsed.step);
+        setFlowId(parsed.flowId);
+        setAutoOpen(parsed.autoOpen);
+        if (parsed.step === "allocate") setAutoKey((k) => k + 1);
+      }
+    }
   }, [plan?.round.month, openRoundMonth, schemaV2]);
+
+  useEffect(() => {
+    function backToOverview() {
+      if (new URLSearchParams(window.location.search).has("step")) {
+        window.history.replaceState(window.history.state, "", window.location.pathname);
+      }
+      setOverview(true);
+      window.scrollTo({ top: 0 });
+    }
+    function onPop() {
+      if (!new URLSearchParams(window.location.search).has("step")) backToOverview();
+    }
+    window.addEventListener("popstate", onPop);
+    window.addEventListener(COORDINATOR_OVERVIEW_EVENT, backToOverview);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener(COORDINATOR_OVERVIEW_EVENT, backToOverview);
+    };
+  }, []);
 
   // 見本の回答 (見ている人の回答は端末に保存している。v1.35)
   const [demoInput, setDemoInput] = useState(plan?.input);
@@ -108,65 +173,74 @@ export function CoordinatorClient({
     void reloadReservations();
   }, [step, slotRevision, reloadReservations]);
 
-  const status = useMemo(() => {
-    const slots = reservations.reservations.flatMap((r) => r.slots);
-    const genreSlots = slots.filter((s) => s.status === "genre").length;
-    const drafts = slots.filter((s) => !s.published).length;
-    const round = monthPlan.round;
-    return {
-      import: reservations.reservations.length ? `${reservations.reservations.length}枠` : "なし",
-      round: round
-        ? isAccepting(round)
-          ? `${round.answeredCount}/${round.memberCount}人`
-          : "締切済み"
-        : "なし",
-      allocate: genreSlots ? `${genreSlots}コマ` : "—",
-      publish: drafts ? `下書き ${drafts}` : slots.length ? "公開済み" : "—",
-    } satisfies Record<Step, string>;
-  }, [reservations.reservations, monthPlan.round]);
+  function goFlow(target: Pick<FlowStep, "id" | "view">) {
+    if (overview) {
+      window.history.pushState(window.history.state, "", `${window.location.pathname}?step=${target.id}`);
+      setOverview(false);
+      window.scrollTo({ top: 0 });
+    }
+    setFlowId(target.id);
+    setStep(target.view);
+    if (target.id === "auto") {
+      setAutoOpen(true);
+      setAutoKey((k) => k + 1);
+    } else if (target.id === "review") {
+      setAutoOpen(false);
+      setAutoKey((k) => k + 1);
+    }
+  }
 
   const wide = step === "allocate";
 
+  if (overview) {
+    const slots = reservations.reservations.flatMap((r) => r.slots);
+    const genreSlots = slots.filter((s) => s.status === "genre").length;
+    const drafts = slots.filter((s) => !s.published).length;
+    const views: Record<OverviewTarget, Step> = {
+      import: "import",
+      recruit: "round",
+      auto: "allocate",
+      review: "allocate",
+      publish: "publish",
+    };
+    return (
+      <main className="mx-auto w-full max-w-[1600px] px-4 pb-4 pt-2">
+        <CoordinatorOverview
+          month={month}
+          onMonthChange={setMonth}
+          round={monthPlan.round}
+          loading={monthPlan.loading}
+          accepting={isAccepting(monthPlan.round)}
+          showRound={schemaV2}
+          demo={Boolean(demo)}
+          slotCount={slots.length}
+          genreSlots={genreSlots}
+          drafts={drafts}
+          reflected={slots.length > 0 && drafts === 0}
+          onOpen={(target) => goFlow({ id: target, view: views[target] })}
+          onRoundChanged={monthPlan.reload}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4">
-      <h1 className="sr-only">折衝</h1>
-      <div className="mx-auto max-w-3xl space-y-3">
-        <MonthNav month={month} onChange={setMonth} />
-        <nav
-          aria-label="折衝の手順"
-          className={`grid gap-1.5 ${steps.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}
-          data-tour="coord-steps"
-        >
-          {steps.map((s, index) => {
-            const on = step === s.id;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                aria-current={on ? "step" : undefined}
-                onClick={() => setStep(s.id)}
-                className={`rounded-2xl px-3 py-2.5 text-left transition-[background-color,box-shadow] ${
-                  on ? "bg-[var(--background)] shadow-[0_0_0_2px_var(--tint)]" : "bg-[var(--cell)] active:opacity-70"
-                }`}
-              >
-                <span className="flex items-center gap-1.5 text-[15px] font-semibold">
-                  <span
-                    aria-hidden
-                    className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${
-                      on ? "bg-[var(--tint-solid)] text-white" : "bg-[var(--fill)] text-[var(--muted)]"
-                    }`}
-                  >
-                    {index + 1}
-                  </span>
-                  {s.label}
-                </span>
-                <span className="mt-0.5 block truncate text-[13px] text-[var(--muted)] tabular-nums">
-                  {status[s.id]}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
+      {step === "publish" ? (
+        <h1 className="sr-only">折衝</h1>
+      ) : (
+        <h1 className="mx-auto max-w-3xl text-[34px] font-bold leading-tight">
+          {STEP_TITLES[step]}
+        </h1>
+      )}
+      {/* 手順の切り替えは最初の画面の「流れ」へ (v1.67)。ここには月と決まりだけ */}
+      <div className={`mx-auto max-w-3xl space-y-3 ${step === "publish" ? "hidden" : ""}`}>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <MonthNav month={month} onChange={setMonth} />
+          </div>
+          <RulesButton />
+        </div>
       </div>
 
       <div className={wide ? "" : "mx-auto max-w-3xl"} data-tour="coord-body">
@@ -176,30 +250,50 @@ export function CoordinatorClient({
               setMonth(imported);
               void monthPlan.reload();
             }}
-            onNext={() => setStep(schemaV2 ? "round" : "allocate")}
-            nextLabel={schemaV2 ? "日程調整へ" : "割り振りへ"}
+            onNext={() => {
+              if (schemaV2) {
+                setFlowId("recruit");
+                setStep("round");
+              } else {
+                setFlowId("auto");
+                setStep("allocate");
+                setAutoOpen(true);
+                setAutoKey((k) => k + 1);
+              }
+            }}
+            nextLabel={schemaV2 ? "② 希望募集へ" : "④ 自動割り振りへ"}
           />
         ) : step === "round" ? (
           <RoundStep
             month={month}
             plan={monthPlan}
             demo={Boolean(demo)}
-            onNext={() => setStep("allocate")}
-            onImport={() => setStep("import")}
+            onNext={() => {
+              setFlowId("auto");
+              setStep("allocate");
+              setAutoOpen(true);
+              setAutoKey((k) => k + 1);
+            }}
+            onImport={() => {
+              setFlowId("import");
+              setStep("import");
+            }}
           />
         ) : step === "allocate" ? (
           <SlotStep
             key={`${month}-${slotRevision}`}
             month={month}
             availability={availability}
+            onPublish={() => goFlow({ id: "publish", view: "publish" })}
             header={
               <AutoAllocate
-                key={month}
+                key={`${month}-${autoKey}`}
                 month={month}
                 plan={monthPlan}
                 initialOpen={autoOpen}
                 onDrafted={() => {
                   setAutoOpen(false);
+                  setFlowId("review");
                   setSlotRevision((r) => r + 1);
                   window.scrollTo({ top: 0 });
                 }}
@@ -210,7 +304,10 @@ export function CoordinatorClient({
           <PublishStep
             month={month}
             isAdmin={isAdmin}
+            availability={availability}
+            audience={monthPlan.round?.memberCount ?? monthPlan.input?.members.length ?? null}
             onPublished={() => void reloadReservations()}
+            onBack={() => goFlow({ id: "review", view: "allocate" })}
           />
         )}
       </div>

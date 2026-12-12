@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { clearHomeSnapshot } from "@/lib/home-cache";
 
 /** ログインしていない画面 (ここに来たら前回の内容を消す) */
-const SIGNED_OUT_PATHS = ["/login", "/signup", "/welcome"];
+const SIGNED_OUT_PATHS = ["/login", "/signup", "/recover"];
 /** これより長く離れていたら、戻ったときに取り直す */
 const STALE_AFTER_MS = 60_000;
 
@@ -20,7 +20,7 @@ const STALE_AFTER_MS = 60_000;
 export function ResumeRefresh() {
   const router = useRouter();
   const pathname = usePathname();
-  const signedOut = SIGNED_OUT_PATHS.includes(pathname);
+  const signedOut = SIGNED_OUT_PATHS.includes(pathname) || pathname.startsWith("/join/");
 
   useEffect(() => {
     if (signedOut) clearHomeSnapshot();

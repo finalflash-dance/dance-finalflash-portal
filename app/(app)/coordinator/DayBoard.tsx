@@ -1,5 +1,6 @@
 "use client";
 
+import { slotFaceStyle } from "@/lib/event-style";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -23,7 +24,8 @@ import {
   type PeriodTable,
   type SlotPeriod,
 } from "@/lib/slot-grid";
-import { formatDateLabel, formatTimeRange } from "@/lib/time";
+import { packLanes } from "@/lib/lanes";
+import { formatDateLabel, formatTimeRange, fromMinutes, toMinutes } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 import type { Brush, PaintTarget } from "./SlotGrid";
@@ -54,6 +56,8 @@ export function DayBoard({
   onPaint: (targets: PaintTarget[], brush: Brush) => void;
 }) {
   const [editing, setEditing] = useState<PaintTarget | null>(null);
+  // 時間: 1日を縦の時間軸に置き、同じ時間のコマは横に並べる / 場所: 建物と部屋の表 (v1.65)
+  const [view, setView] = useState<"time" | "place">("time");
 
   const sections = useMemo(() => groupRoomsBySection(rooms), [rooms]);
   const sectionNames = sections.map((group) => group.section);
@@ -106,6 +110,47 @@ export function DayBoard({
         })}
       </div>
 
+      <div role="tablist" aria-label="割り振りの見せ方" className="relative grid w-full max-w-xs grid-cols-2 rounded-[9px] bg-[var(--fill)] p-0.5">
+        <span
+          aria-hidden
+          className="glass-thumb absolute bottom-0.5 top-0.5 rounded-[7px] transition-transform duration-[320ms] ease-[var(--ease-smooth)]"
+          style={{ left: 2, width: "calc((100% - 4px) / 2)", transform: `translateX(${view === "time" ? 0 : 100}%)` }}
+        />
+        {(["time", "place"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => setView(key)}
+            className={`relative z-10 h-8 text-[14px] ${view === key ? "font-semibold" : "font-medium"}`}
+          >
+            {key === "time" ? "時間" : "場所"}
+          </button>
+        ))}
+      </div>
+
+      {view === "time" ? (
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          {days.map((day) => (
+            <DayTimeCard
+              key={day.date}
+              date={day.date}
+              entries={day.blocks.flatMap((block) =>
+                block.rooms.flatMap((room) =>
+                  block.periods.flatMap((period) => {
+                    const cell = block.cellOf(room, period);
+                    return cell && cell.kind !== "none" ? [{ room, period, cell }] : [];
+                  }),
+                ),
+              )}
+              availability={availability}
+              disabled={disabled}
+              onSelect={(entry) => setEditing({ date: day.date, room: entry.room, period: entry.period, cell: entry.cell })}
+            />
+          ))}
+        </div>
+      ) : (
       <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {days.map((day) => (
           <section key={day.date} className="space-y-2 rounded-2xl bg-[var(--cell)] p-3" aria-label={formatDateLabel(day.date)}>
@@ -167,6 +212,7 @@ export function DayBoard({
           </section>
         ))}
       </div>
+      )}
 
       {editing ? (
         <SlotSheet
@@ -181,6 +227,119 @@ export function DayBoard({
         />
       ) : null}
     </div>
+  );
+}
+
+/** 1時間の高さ (px) */
+const HOUR_PX = 52;
+
+interface TimeEntry {
+  room: Room;
+  period: SlotPeriod;
+  cell: GridCell;
+}
+
+/**
+ * 1日を縦の時間軸で見るカード (Figma D3 / v1.65)。
+ * 同じ時間のコマは横に並べ、一部だけ重なるコマは列をずらして見せる
+ */
+function DayTimeCard({
+  date,
+  entries,
+  availability,
+  disabled,
+  onSelect,
+}: {
+  date: DateString;
+  entries: TimeEntry[];
+  availability: AvailabilityLookup | null;
+  disabled: boolean;
+  onSelect: (entry: TimeEntry) => void;
+}) {
+  const spans = entries.map((entry) => ({
+    entry,
+    start: toMinutes(entry.period.startTime),
+    end: toMinutes(entry.period.endTime),
+  }));
+  const axisStart = Math.floor(Math.min(...spans.map((s) => s.start)) / 60) * 60;
+  const axisEnd = Math.ceil(Math.max(...spans.map((s) => s.end)) / 60) * 60;
+  const hours: number[] = [];
+  for (let m = axisStart; m <= axisEnd; m += 60) hours.push(m);
+  const placed = packLanes(spans);
+  const px = (minutes: number) => (minutes * HOUR_PX) / 60;
+
+  return (
+    <section aria-label={formatDateLabel(date)} className="rise-in">
+      <h3 className="px-4 pb-1.5 text-[13px] text-[var(--muted)] tabular-nums">{formatDateLabel(date)}</h3>
+      <div className="rounded-2xl bg-[var(--cell)] py-3 pr-3">
+        <div className="relative" style={{ height: px(axisEnd - axisStart) }}>
+          {hours.map((m) => (
+            <div key={m} className="absolute inset-x-0 flex items-center" style={{ top: px(m - axisStart) }}>
+              <span className="w-12 shrink-0 -translate-y-1/2 pr-2 text-right text-[11px] tabular-nums text-[var(--muted)]">
+                {fromMinutes(m)}
+              </span>
+              <span className="h-px flex-1 bg-[var(--separator)]" />
+            </div>
+          ))}
+          <div className="absolute bottom-0 left-12 right-0 top-0">
+            {placed.map(({ item, lane, lanes }) => {
+              const { entry } = item;
+              const { cell, room, period } = entry;
+              const genre = cell.kind === "genre" && cell.slot?.genreId != null ? GENRE_BY_ID.get(cell.slot.genreId) : null;
+              const people =
+                availability && genre ? availability(date, period.startTime, period.endTime, genre.id) : null;
+              const can = editable(cell) && !disabled;
+              const name =
+                cell.kind === "genre"
+                  ? genre?.code ?? "公式練"
+                  : cell.kind === "open"
+                    ? "空き"
+                    : cell.kind === "unavailable"
+                      ? "使用不可"
+                      : cell.kind === "unassigned"
+                        ? "未割当"
+                        : "直しが要るコマ";
+              const style =
+                cell.kind === "genre"
+                  ? slotFaceStyle((genre ? GENRE_COLORS[genre.code as GenreCode] : SLOT_OPEN_COLOR).bg, cell.slot?.published ?? false)
+                  : cell.kind === "unavailable"
+                    ? { backgroundColor: SLOT_UNAVAILABLE_COLOR.bg, color: SLOT_UNAVAILABLE_COLOR.fg }
+                    : cell.kind === "open"
+                      ? { backgroundColor: SLOT_OPEN_COLOR.bg, color: SLOT_OPEN_COLOR.fg }
+                      : cell.kind === "unassigned"
+                        ? { border: "1.5px dashed var(--border)", color: "var(--muted)" }
+                        : { border: "1.5px solid var(--danger-fg)", color: "var(--danger-fg)" };
+              const few = people !== null && people.total > 0 && people.ok / people.total < 0.5;
+              return (
+                <button
+                  key={`${room.id}-${period.position}`}
+                  type="button"
+                  disabled={!can}
+                  onClick={() => onSelect(entry)}
+                  aria-label={`${formatDateLabel(date)} ${formatTimeRange(period.startTime, period.endTime)} ${room.name} ${name}${people ? ` 出られる人${people.ok}人 / ${people.total}人` : ""}`}
+                  className="absolute overflow-hidden rounded-lg px-1.5 py-1 text-left leading-tight transition-transform active:scale-[0.97] disabled:active:scale-100"
+                  style={{
+                    top: px(item.start - axisStart) + 1,
+                    height: Math.max(px(item.end - item.start) - 2, 22),
+                    left: `calc(${(lane / lanes) * 100}% + 2px)`,
+                    width: `calc(${100 / lanes}% - 4px)`,
+                    ...style,
+                  }}
+                >
+                  <span className="block truncate text-[13px] font-bold">{name}</span>
+                  <span className="block truncate text-[11px] opacity-80">{shortRoomName(room.name)}</span>
+                  {people ? (
+                    <span className={`block truncate text-[11px] tabular-nums ${few ? "font-bold text-[var(--danger-fg)]" : "opacity-80"}`}>
+                      {people.ok}人
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -217,8 +376,9 @@ function Chip({
         disabled={!can}
         onClick={onClick}
         aria-label={`${label} ${genre?.code ?? "公式練"}${people ? ` ○${people.ok}人 △${people.maybe}人 / ${people.total}人` : ""}${cell.slot?.published ? "" : " 下書き"}`}
-        className={`${base} ${cell.slot?.published ? "" : "outline-dashed outline-1 -outline-offset-2 outline-white/60"}`}
-        style={{ backgroundColor: color.bg, color: color.fg }}
+        className={base}
+        // 薄いジャンル色の地 (v1.68 で線はやめた)。下書きは地をうすく
+        style={slotFaceStyle(color.bg, cell.slot?.published ?? false)}
       >
         <span className="truncate">{genre?.code ?? "公式練"}</span>
         {people ? (
@@ -288,13 +448,14 @@ function SlotSheet({
   const tool = "h-11 flex-1 rounded-xl bg-[var(--fill)] text-[15px] font-semibold active:opacity-70";
 
   return (
-    <div data-no-swipe className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center">
+    // 画面の中央に浮かぶ窓 (v1.65 / UI v4)。下はほとんど透けない
+    <div data-no-swipe className="backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
       <button type="button" aria-label="閉じる" className="absolute inset-0 h-full w-full cursor-default" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="slot-sheet-title"
-        className="sheet-in safe-bottom relative z-10 flex max-h-[88dvh] w-full max-w-md flex-col rounded-t-[22px] bg-[var(--background)] sm:rounded-[22px]"
+        className="dialog-pop dialog-float relative z-10 flex max-h-[84dvh] w-full max-w-md flex-col rounded-[26px]"
       >
         <header className="flex items-start gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0 flex-1">

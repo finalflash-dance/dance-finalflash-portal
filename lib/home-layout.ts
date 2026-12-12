@@ -14,15 +14,18 @@ export interface HomeLayout {
 
 export const HOME_SECTION_LABELS: Record<HomeSection, string> = {
   deadlines: "近い締切",
-  freeRooms: "今日自主練できる部屋",
-  keys: "練習場所の鍵・部室の鍵・連絡",
+  freeRooms: "今日空いている部屋",
+  keys: "練習場所・部室の鍵・使用記録",
   calendar: "カレンダー・選んだ日の予定",
   staff: "運営の画面",
 };
 
-/** 既定はカレンダーが一番上 (v1.31.8)、運営の画面が一番下 (v1.43) */
+/**
+ * 既定はカレンダーが一番上 (v1.31.8)、運営の画面が一番下 (v1.43)。
+ * 練習場所・部室の鍵は今日空いている部屋より上 (v1.65)
+ */
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
-  order: ["calendar", "deadlines", "freeRooms", "keys", "staff"],
+  order: ["calendar", "deadlines", "keys", "freeRooms", "staff"],
   hidden: [],
 };
 
