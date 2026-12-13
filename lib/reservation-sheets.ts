@@ -113,7 +113,7 @@ export function moveSheet(
   return ordered.map((sheet, i) => ({ id: sheet.id, sort_order: i }));
 }
 
-/** 全画面の見出し。「フレスコ 1月の予約表」 */
+/** 予約表の窓の見出し。「フレスコ 1月の予約表」 */
 export function sheetViewerTitle(sections: readonly string[], month: DateString): string {
   const monthNumber = Number(month.slice(5, 7));
   const place = sections.join("・");

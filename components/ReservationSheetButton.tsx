@@ -18,8 +18,7 @@ import type { DateString } from "@/lib/types";
 /**
  * 施設の予約表 (SPEC.md §6.11 / v1.70)
  *
- * コマの窓に置くボタンと、押すと開く全画面。職員に見せるための画面なので、
- * 黒い地に画像だけを大きく出す。その月・その所在の画像が無ければ何も出さない
+ * コマの窓に置くボタンと、押すと開く中央の窓 (v1.71 で全画面から変更)。その月・その所在の画像が無ければ何も出さない
  * (0040 が無い DB でも読めないだけで、ボタンが出ないだけになる)。
  */
 export function ReservationSheetButton({
@@ -93,7 +92,10 @@ export function ReservationSheetButton({
   );
 }
 
-/** 黒い地の全画面。画像を縦に並べ、押すと2倍に拡大する */
+/**
+ * 画面の中央に浮かぶガラスの窓 (v1.71)。画像を縦に並べ、押すと2倍に拡大する。
+ * バツか、窓の外側を押すと閉じる
+ */
 export function ReservationSheetViewer({
   sheets,
   title,
@@ -150,71 +152,88 @@ export function ReservationSheetViewer({
   }, [onClose]);
 
   return (
+    // 画面の中央に浮かぶガラスの窓 (v1.71)。外側を押すか、バツで閉じる
     <div
       data-no-swipe
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-[70] flex flex-col bg-black text-white"
+      className="backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-[max(env(safe-area-inset-top),12px)]"
     >
-      <header className="flex shrink-0 items-center gap-3 px-4 pb-3 pt-[max(env(safe-area-inset-top),12px)]">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="閉じる"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 active:bg-white/25"
-        >
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
-            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-        </button>
-        <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{title}</h2>
-      </header>
+      <button
+        type="button"
+        aria-label="閉じる"
+        tabIndex={-1}
+        className="absolute inset-0 h-full w-full cursor-default"
+        onClick={(e) => {
+          // 下の出欠の窓まで閉じないよう、ここで止める
+          e.stopPropagation();
+          onClose();
+        }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className="dialog-pop glass relative z-10 flex max-h-[86dvh] w-full max-w-xl flex-col overflow-hidden rounded-[28px]"
+      >
+        <header className="flex shrink-0 items-center gap-3 px-5 pb-3 pt-4">
+          <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="閉じる"
+            className="glass glass-press grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--muted)]"
+          >
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden>
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </header>
 
-      <div className="safe-bottom min-h-0 flex-1 overflow-auto">
-        {urls === null ? (
-          <p className="px-5 py-10 text-center text-[15px] text-white/70">読み込み中</p>
-        ) : failed ? (
-          <p role="alert" className="px-5 py-10 text-center text-[15px] text-white/80">
-            予約表を読み込めませんでした。通信を確かめてから開き直してください。
-          </p>
-        ) : (
-          <div className="mx-auto flex max-w-3xl flex-col gap-3 pb-6">
-            {sheets.map((sheet, index) => {
-              const url = urls[sheet.path];
-              const isZoomed = zoomed === sheet.id;
-              const label = `${title} ${index + 1}枚目${sheet.caption ? ` ${sheet.caption}` : ""}`;
-              return (
-                <figure key={sheet.id} className={isZoomed ? "overflow-x-auto" : ""}>
-                  {sheet.caption ? (
-                    <figcaption className="px-4 pb-1 text-[13px] text-white/70">{sheet.caption}</figcaption>
-                  ) : null}
-                  {url ? (
-                    <button
-                      type="button"
-                      onClick={() => setZoomed(isZoomed ? null : sheet.id)}
-                      aria-label={isZoomed ? `${label}を元の大きさに戻す` : `${label}を拡大する`}
-                      className="block cursor-zoom-in"
-                      style={{ width: isZoomed ? "200%" : "100%" }}
-                    >
-                      {/* 署名付きURLの画像なので next/image の最適化は通さない */}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={url}
-                        alt={label}
-                        width={sheet.width ?? undefined}
-                        height={sheet.height ?? undefined}
-                        className="block h-auto w-full"
-                      />
-                    </button>
-                  ) : (
-                    <p className="px-5 py-6 text-center text-[14px] text-white/70">{label}を読み込めませんでした</p>
-                  )}
-                </figure>
-              );
-            })}
-          </div>
-        )}
+        <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+          {urls === null ? (
+            <p className="px-5 py-10 text-center text-[15px] text-[var(--muted)]">読み込み中</p>
+          ) : failed ? (
+            <p role="alert" className="px-5 py-10 text-center text-[15px] text-[var(--muted)]">
+              予約表を読み込めませんでした。通信を確かめてから開き直してください。
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {sheets.map((sheet, index) => {
+                const url = urls[sheet.path];
+                const isZoomed = zoomed === sheet.id;
+                const label = `${title} ${index + 1}枚目${sheet.caption ? ` ${sheet.caption}` : ""}`;
+                return (
+                  <figure key={sheet.id} className={`rounded-2xl bg-white ${isZoomed ? "overflow-x-auto" : "overflow-hidden"}`}>
+                    {sheet.caption ? (
+                      <figcaption className="px-3 pb-1 pt-2 text-[13px] text-[var(--muted)]">{sheet.caption}</figcaption>
+                    ) : null}
+                    {url ? (
+                      <button
+                        type="button"
+                        onClick={() => setZoomed(isZoomed ? null : sheet.id)}
+                        aria-label={isZoomed ? `${label}を元の大きさに戻す` : `${label}を拡大する`}
+                        className="block cursor-zoom-in"
+                        style={{ width: isZoomed ? "200%" : "100%" }}
+                      >
+                        {/* 署名付きURLの画像なので next/image の最適化は通さない */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={label}
+                          width={sheet.width ?? undefined}
+                          height={sheet.height ?? undefined}
+                          className="block h-auto w-full"
+                        />
+                      </button>
+                    ) : (
+                      <p className="px-5 py-6 text-center text-[14px] text-[var(--muted)]">{label}を読み込めませんでした</p>
+                    )}
+                  </figure>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
