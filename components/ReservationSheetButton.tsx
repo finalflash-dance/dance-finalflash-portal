@@ -94,7 +94,7 @@ export function ReservationSheetButton({
 
 /**
  * 画面の中央に浮かぶガラスの窓 (v1.71)。画像を縦に並べ、押すと2倍に拡大する。
- * バツか、窓の外側を押すと閉じる
+ * 窓の外側を押すと閉じる (バツは置かない。v1.71.1)
  */
 export function ReservationSheetViewer({
   sheets,
@@ -152,7 +152,7 @@ export function ReservationSheetViewer({
   }, [onClose]);
 
   return (
-    // 画面の中央に浮かぶガラスの窓 (v1.71)。外側を押すか、バツで閉じる
+    // 画面の中央に浮かぶガラスの窓 (v1.71)。外側を押すと閉じる (バツは置かない。v1.71.1)
     <div
       data-no-swipe
       className="backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-[max(env(safe-area-inset-top),12px)]"
@@ -175,18 +175,8 @@ export function ReservationSheetViewer({
         onClick={(e) => e.stopPropagation()}
         className="dialog-pop glass relative z-10 flex max-h-[86dvh] w-full max-w-xl flex-col overflow-hidden rounded-[28px]"
       >
-        <header className="flex shrink-0 items-center gap-3 px-5 pb-3 pt-4">
+        <header className="flex shrink-0 items-center px-5 pb-3 pt-4">
           <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="閉じる"
-            className="glass glass-press grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--muted)]"
-          >
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden>
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-            </svg>
-          </button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
