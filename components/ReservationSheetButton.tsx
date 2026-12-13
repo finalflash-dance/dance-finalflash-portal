@@ -202,8 +202,8 @@ export function ReservationSheetViewer({
                         type="button"
                         onClick={() => setZoomed(isZoomed ? null : sheet.id)}
                         aria-label={isZoomed ? `${label}を元の大きさに戻す` : `${label}を拡大する`}
-                        className="block cursor-zoom-in"
-                        style={{ width: isZoomed ? "200%" : "100%" }}
+                        className={`block ${isZoomed ? "cursor-zoom-out" : "w-full cursor-zoom-in"}`}
+                        style={isZoomed ? { width: "200%" } : undefined}
                       >
                         {/* 署名付きURLの画像なので next/image の最適化は通さない */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -212,7 +212,12 @@ export function ReservationSheetViewer({
                           alt={label}
                           width={sheet.width ?? undefined}
                           height={sheet.height ?? undefined}
-                          className="block h-auto w-full"
+                          // 拡大していないときは1枚がまるごと窓に収まるように縮める (v1.71.2)
+                          className={
+                            isZoomed
+                              ? "block h-auto w-full"
+                              : "mx-auto block h-auto max-h-[calc(86dvh-88px)] w-auto max-w-full object-contain"
+                          }
                         />
                       </button>
                     ) : (
