@@ -8,9 +8,11 @@ import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
 import {
   RESERVATION_SHEET_BUCKET,
+  RESERVATION_SHEET_COLUMNS,
   RESERVATION_SHEET_URL_SECONDS,
   fitWithin,
   moveSheet,
+  sheetDateLabel,
   sheetPath,
   sheetViewerTitle,
   sortSheets,
@@ -19,6 +21,7 @@ import {
 import { useRoomSections } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
+import { endOfMonth } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { DateString } from "@/lib/types";
 
@@ -27,6 +30,7 @@ import type { DateString } from "@/lib/types";
  *
  * 職員に見せる施設の予約一覧のスクショを、月ごとに置く。
  * 1枚に学内の複数の所在が写ることがあるので、所在は複数選べる。
+ * 学内の一覧は1か月が何枚にも分かれるので、写っている日 (から・まで) も持てる (v1.72)。
  * 送る前に長辺1600pxの JPEG に縮める (Storage の無料枠に収めるため。§5.3)。
  */
 export function ReservationSheetsSection({ month }: { month: DateString }) {
@@ -37,16 +41,20 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
   const [missing, setMissing] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ReservationSheet | null>(null);
   const monthNumber = Number(month.slice(5, 7));
+  const monthEnd = endOfMonth(month);
+  const datesBackwards = dateFrom !== "" && dateTo !== "" && dateFrom > dateTo;
 
   const load = useCallback(async () => {
     const supabase = createClient();
     const { data, error: loadError } = await supabase
       .from("reservation_sheets")
-      .select("id, month, sections, path, caption, sort_order, width, height, created_at")
+      .select(RESERVATION_SHEET_COLUMNS)
       .eq("month", month);
     if (loadError) {
       if (isMissingRelation(loadError)) setMissing(true);
@@ -112,6 +120,8 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
           sort_order: order,
           width: image.width,
           height: image.height,
+          date_from: dateFrom || null,
+          date_to: dateTo || null,
           uploaded_by: auth.user?.id ?? null,
         });
         if (insertError) {
@@ -133,6 +143,8 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
     if (added > 0) {
       showToast(`予約表を${added}枚追加しました`);
       setFiles([]);
+      setDateFrom("");
+      setDateTo("");
       if (fileInput.current) fileInput.current.value = "";
     }
     await load();
@@ -177,7 +189,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
     await load();
   }
 
-  const canUpload = files.length > 0 && picked.length > 0 && !pending;
+  const canUpload = files.length > 0 && picked.length > 0 && !datesBackwards && !pending;
 
   return (
     <section className="mt-6" aria-labelledby="reservation-sheets-title">
@@ -208,7 +220,10 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
                   </button>
                   <div className="min-w-0 flex-1">
                     <p className="text-[15px] font-semibold tabular-nums">{index + 1}枚目</p>
-                    <p className="truncate text-[13px] text-[var(--muted)]">{sheet.sections.join("・")}</p>
+                    <p className="truncate text-[13px] text-[var(--muted)]">
+                      {sheet.sections.join("・")}
+                      <span className="tabular-nums"> ・ {sheetDateLabel(sheet)}</span>
+                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <IconButton
@@ -278,6 +293,38 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
               })}
             </div>
           </fieldset>
+          <fieldset>
+            <legend className="text-[15px] font-semibold">写っている日</legend>
+            <p className="mt-1 text-[13px] text-[var(--muted)]">
+              その日の予定にだけ出します。空けておくと{monthNumber}月のどの日にも出します。
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="写っている最初の日"
+                value={dateFrom}
+                min={month}
+                max={monthEnd}
+                disabled={pending}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className={datePill}
+              />
+              <span className="text-[15px] text-[var(--muted)]">〜</span>
+              <input
+                type="date"
+                aria-label="写っている最後の日"
+                value={dateTo}
+                min={dateFrom || month}
+                max={monthEnd}
+                disabled={pending}
+                onChange={(e) => setDateTo(e.target.value)}
+                className={datePill}
+              />
+            </div>
+            {datesBackwards ? (
+              <p className="mt-1 text-[13px] text-[var(--danger-fg)]">最後の日を最初の日より後にしてください</p>
+            ) : null}
+          </fieldset>
           <ErrorMessage>{error}</ErrorMessage>
           <button type="button" onClick={() => void upload()} disabled={!canUpload} className={buttonClass}>
             {pending ? "送っています…" : files.length > 1 ? `${files.length}枚を追加` : "追加"}
@@ -295,6 +342,8 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
     </section>
   );
 }
+
+const datePill = "rounded-[8px] bg-[var(--fill)] px-2.5 py-1.5 text-[16px] tabular-nums outline-none";
 
 function IconButton({
   label,
