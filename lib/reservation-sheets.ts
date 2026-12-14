@@ -24,7 +24,34 @@ export interface ReservationSheet {
   sort_order: number;
   width: number | null;
   height: number | null;
+  /** 写っている最初の日・最後の日 (v1.72)。null はその月のどの日にも出す */
+  date_from: DateString | null;
+  date_to: DateString | null;
   created_at: string;
+}
+
+/** 表から読む列 (v1.72 で写っている日を足した) */
+export const RESERVATION_SHEET_COLUMNS =
+  "id, month, sections, path, caption, sort_order, width, height, date_from, date_to, created_at";
+
+/** その日の予定に出す画像か (v1.72)。写っている日が無い画像は月のどの日にも出す */
+export function sheetCoversDate(
+  sheet: Pick<ReservationSheet, "date_from" | "date_to">,
+  date: DateString,
+): boolean {
+  if (sheet.date_from && date < sheet.date_from) return false;
+  if (sheet.date_to && date > sheet.date_to) return false;
+  return true;
+}
+
+/** 一覧に出す「写っている日」。「1/6〜1/11」「1/21」「1/6から」「月全体」 */
+export function sheetDateLabel(sheet: Pick<ReservationSheet, "date_from" | "date_to">): string {
+  const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const { date_from: from, date_to: to } = sheet;
+  if (from && to) return from === to ? short(from) : `${short(from)}〜${short(to)}`;
+  if (from) return `${short(from)}から`;
+  if (to) return `${short(to)}まで`;
+  return "月全体";
 }
 
 /**

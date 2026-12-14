@@ -5,6 +5,8 @@ import {
   fitWithin,
   moveSheet,
   sectionsForLocation,
+  sheetCoversDate,
+  sheetDateLabel,
   sheetPath,
   sheetsForSections,
   sheetViewerTitle,
@@ -49,6 +51,8 @@ const sheet = (id: string, sections: string[], sort_order: number, created_at = 
   sort_order,
   width: null,
   height: null,
+  date_from: null,
+  date_to: null,
   created_at,
 });
 
@@ -76,4 +80,22 @@ test("長辺を収め、小さい画像は大きくしない", () => {
 test("見出し", () => {
   assert.equal(sheetViewerTitle(["フレスコ"], "2027-01-01"), "フレスコ 1月の予約表");
   assert.equal(sheetViewerTitle(["7号館", "講堂"], "2027-12-01"), "7号館・講堂 12月の予約表");
+});
+
+test("写っている日が入る画像だけを予定に出す (v1.72)", () => {
+  const range = { date_from: "2027-01-06", date_to: "2027-01-11" };
+  assert.equal(sheetCoversDate(range, "2027-01-06"), true);
+  assert.equal(sheetCoversDate(range, "2027-01-11"), true);
+  assert.equal(sheetCoversDate(range, "2027-01-05"), false);
+  assert.equal(sheetCoversDate(range, "2027-01-12"), false);
+  assert.equal(sheetCoversDate({ date_from: null, date_to: null }, "2027-01-31"), true);
+  assert.equal(sheetCoversDate({ date_from: "2027-01-30", date_to: null }, "2027-01-31"), true);
+  assert.equal(sheetCoversDate({ date_from: null, date_to: "2027-01-05" }, "2027-01-06"), false);
+});
+
+test("写っている日の表示 (v1.72)", () => {
+  assert.equal(sheetDateLabel({ date_from: "2027-01-06", date_to: "2027-01-11" }), "1/6〜1/11");
+  assert.equal(sheetDateLabel({ date_from: "2027-01-21", date_to: "2027-01-21" }), "1/21");
+  assert.equal(sheetDateLabel({ date_from: "2027-01-30", date_to: null }), "1/30から");
+  assert.equal(sheetDateLabel({ date_from: null, date_to: null }), "月全体");
 });

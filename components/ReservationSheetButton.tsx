@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   RESERVATION_SHEET_BUCKET,
+  RESERVATION_SHEET_COLUMNS,
   RESERVATION_SHEET_URL_SECONDS,
   sectionsForLocation,
+  sheetCoversDate,
   sortSheets,
   sheetViewerTitle,
   type ReservationSheet,
@@ -18,7 +20,8 @@ import type { DateString } from "@/lib/types";
 /**
  * 施設の予約表 (SPEC.md §6.11 / v1.70)
  *
- * コマの窓に置くボタンと、押すと開く中央の窓 (v1.71 で全画面から変更)。その月・その所在の画像が無ければ何も出さない
+ * コマの窓に置くボタンと、押すと開く中央の窓 (v1.71 で全画面から変更)。その日・その所在の画像が無ければ何も出さない
+ * (v1.72 から、写っている日を持つ画像はその日が入るときだけ出す)
  * (0040 が無い DB でも読めないだけで、ボタンが出ないだけになる)。
  */
 export function ReservationSheetButton({
@@ -52,18 +55,19 @@ export function ReservationSheetButton({
     const supabase = createClient();
     void supabase
       .from("reservation_sheets")
-      .select("id, month, sections, path, caption, sort_order, width, height, created_at")
+      .select(RESERVATION_SHEET_COLUMNS)
       .eq("month", month)
       .overlaps("sections", wanted)
       .then(({ data, error }) => {
         if (cancelled) return;
-        // 表が無い DB (0040 の前) や読めないときは、ボタンを出さないだけにする
-        setSheets(error ? [] : sortSheets((data ?? []) as ReservationSheet[]));
+        // 表が無い DB (0040・0041 の前) や読めないときは、ボタンを出さないだけにする
+        const list = error ? [] : ((data ?? []) as ReservationSheet[]);
+        setSheets(sortSheets(list.filter((sheet) => sheetCoversDate(sheet, date))));
       });
     return () => {
       cancelled = true;
     };
-  }, [month, sectionKey]);
+  }, [date, month, sectionKey]);
 
   if (sheets.length === 0) return null;
 
