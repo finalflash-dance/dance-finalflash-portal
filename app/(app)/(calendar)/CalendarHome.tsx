@@ -120,6 +120,22 @@ const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers
 
 type DayView = "list" | "time" | "rooms";
 
+/**
+ * 端末に残した表示の選び方 (月表示・一覧/時間/部屋・絞り込み・並び) を、1度読んだら覚えておく (v1.73)。
+ * 以前は描いたあとで毎回読み直していたので、ホームに戻るたび・月を大きく動かして読み直すたびに
+ * 週の帯 → 月表示、一覧 → 部屋と一瞬で切り替わり、画面がガタついた (Haru「カレンダーを切り替えるときに一瞬ガタってなる」)。
+ * 最初の読み込みだけはサーバーの描画とそろえるため描いたあとで読む。2回目からはこれで最初から同じ形に描く。
+ */
+let homePrefsMemo: {
+  monthOpen: boolean;
+  dayView: DayView;
+  filter: Filter;
+  layout: HomeLayout;
+} | null = null;
+
+/** 描く前 (画面に出る前) に読む。サーバーでは何もしない */
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export function CalendarHome({
   rangeStart,
   rangeEnd,
@@ -203,27 +219,30 @@ export function CalendarHome({
   }, []);
   /** 日を変えた向き。中身を滑らせて入れ替えるのに使う */
   const [direction, setDirection] = useState<"left" | "right" | null>(null);
-  const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
-  const [dayView, setDayView] = useState<DayView>("list");
+  const [filter, setFilter] = useState<Filter>(() => homePrefsMemo?.filter ?? DEFAULT_FILTER);
+  const [dayView, setDayView] = useState<DayView>(() => {
+    const view = homePrefsMemo?.dayView ?? "list";
+    return view === "rooms" && isOb ? "list" : view;
+  });
   /** 表示のしかたを変えた向き。日を変えた向き (direction) とは別に持つ */
   const [viewDirection, setViewDirection] = useState<"left" | "right" | null>(null);
   // 読み直し (端に近づいたとき。v1.35) で作り直されても、月表示を開いたままにする
-  const [monthOpen, setMonthOpenState] = useState(false);
-  // サーバーの描画とそろえるため、端末の記憶は描いたあとで読む
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem(MONTH_OPEN_KEY) === "1") setMonthOpenState(true);
-    } catch {}
-  }, []);
+  const [monthOpen, setMonthOpenState] = useState(() => homePrefsMemo?.monthOpen ?? false);
+  /**
+   * 週の帯 ↔ 月表示を動かして切り替えるか。端末の記憶を当てはめる間は動かさない
+   * (開いたままの月表示が、ホームに来るたびに伸びて見えていた。v1.73)
+   */
+  const [collapseAnimated, setCollapseAnimated] = useState(() => homePrefsMemo !== null);
   const setMonthOpen = (update: (open: boolean) => boolean) =>
     setMonthOpenState((open) => {
       const next = update(open);
       try {
         sessionStorage.setItem(MONTH_OPEN_KEY, next ? "1" : "0");
       } catch {}
+      if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, monthOpen: next };
       return next;
     });
-  const [layout, setLayout] = useState<HomeLayout>(DEFAULT_HOME_LAYOUT);
+  const [layout, setLayout] = useState<HomeLayout>(() => homePrefsMemo?.layout ?? DEFAULT_HOME_LAYOUT);
   const [selected, setSelected] = useState<MyEvent | null>(null);
   const roomById = useRoomById();
   const [claiming, setClaiming] = useState<{
@@ -232,27 +251,51 @@ export function CalendarHome({
     range: TimeRange;
   } | null>(null);
 
-  // 端末に保存した選択は、描画後に読む (サーバーでは読めないため)
-  useEffect(() => {
+  // 端末に保存した選択は、描画後・画面に出る前に読む (サーバーでは読めないため)。
+  // 2回目からは homePrefsMemo で最初から同じ形に描いているので、設定で並びを変えたときなどの差だけが直る (v1.73)
+  useBeforePaint(() => {
+    let monthOpenSaved = false;
+    let filterSaved: Filter = DEFAULT_FILTER;
+    let viewSaved: DayView = "list";
     try {
+      monthOpenSaved = sessionStorage.getItem(MONTH_OPEN_KEY) === "1";
       const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) ?? "null");
       if (saved && Array.isArray(saved.genres)) {
-        setFilter({
+        filterSaved = {
           genres: saved.genres,
           free: Boolean(saved.free),
           claims: Boolean(saved.claims),
           numbers: Array.isArray(saved.numbers) ? saved.numbers : [],
-        });
+        };
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
-      if (view === "time" || (view === "rooms" && !isOb)) setDayView(view);
+      if (view === "time" || view === "rooms") viewSaved = view;
     } catch {}
+    const layoutSaved = readHomeLayout();
+    homePrefsMemo = {
+      monthOpen: monthOpenSaved,
+      dayView: viewSaved,
+      filter: filterSaved,
+      layout: layoutSaved,
+    };
+    setMonthOpenState(monthOpenSaved);
+    setFilter(filterSaved);
+    setDayView(viewSaved === "rooms" && isOb ? "list" : viewSaved);
+    setLayout(layoutSaved);
+    // 当てはめた形が描かれてから、切り替えの動きを付ける
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCollapseAnimated(true)),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [isOb]);
 
   // ホームの並びも端末に保存してある。設定で変えたら同じタブでも追いかける
   useEffect(() => {
-    const load = () => setLayout(readHomeLayout());
-    load();
+    const load = () => {
+      const next = readHomeLayout();
+      if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, layout: next };
+      setLayout(next);
+    };
     window.addEventListener(HOME_LAYOUT_EVENT, load);
     window.addEventListener("storage", load);
     return () => {
@@ -263,6 +306,7 @@ export function CalendarHome({
 
   function changeFilter(next: Filter) {
     setFilter(next);
+    if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, filter: next };
     try {
       localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(next));
     } catch {}
@@ -275,6 +319,7 @@ export function CalendarHome({
       setViewDirection(order.indexOf(view) > order.indexOf(dayView) ? "right" : "left");
     }
     setDayView(view);
+    if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, dayView: view };
     try {
       localStorage.setItem(VIEW_STORAGE_KEY, view);
     } catch {}
@@ -451,7 +496,7 @@ export function CalendarHome({
           */}
           {/* 2つの箱を1つにまとめる。閉じている方にも space-y の隙間が付き、帯と予定の間が空いた */}
           <div>
-            <Collapse open={!monthOpen}>
+            <Collapse open={!monthOpen} animated={collapseAnimated}>
               <WeekStrip
                 rangeStart={rangeStart}
                 rangeEnd={rangeEnd}
@@ -462,7 +507,7 @@ export function CalendarHome({
                 todayColor={todayColor}
               />
             </Collapse>
-            <Collapse open={monthOpen}>
+            <Collapse open={monthOpen} animated={collapseAnimated}>
               <LabelCalendar
                 basePath="/"
                 monthAnchor={startOfMonth(selectedDate)}
@@ -1132,10 +1177,23 @@ function CalendarHeader({
 }
 
 /** 高さをなめらかに伸び縮みさせる箱 (grid-template-rows 0fr ↔ 1fr) */
-function Collapse({ open, children }: { open: boolean; children: React.ReactNode }) {
+function Collapse({
+  open,
+  animated = true,
+  children,
+}: {
+  open: boolean;
+  /** false の間は動かさずに切り替える (端末の記憶を当てはめるとき) */
+  animated?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div
-      className="grid transition-[grid-template-rows,opacity] duration-[320ms] ease-[var(--ease-smooth)]"
+      className={`grid ${
+        animated
+          ? "transition-[grid-template-rows,opacity] duration-[320ms] ease-[var(--ease-smooth)]"
+          : ""
+      }`}
       style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}
       aria-hidden={!open}
       inert={!open}
