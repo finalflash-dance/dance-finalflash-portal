@@ -439,7 +439,11 @@ export function ClaimSheet({
             </div>
 
             <div className="mt-4 flex gap-4">
-              <TimeBar blocks={roomBlocks} />
+              <TimeBar
+                blocks={roomBlocks}
+                available={range}
+                selected={{ startTime, endTime }}
+              />
 
               <div className="flex-1 space-y-3">
                 <p className="text-[13px] text-[var(--muted)]">
@@ -636,7 +640,20 @@ function Row({ label, value }: { label: string; value: string }) {
  * その部屋の当日タイムバー (SPEC §6.1-1)。
  * 公式練・使用不可・申請済は塞がった表示にして、空きの位置を把握しやすくする。
  */
-function TimeBar({ blocks }: { blocks: DayBlock[] }) {
+/**
+ * 部屋のその日の帯 (v1.73 で、選べる範囲と選んでいる時間を重ねて見せる。
+ * Haru「左のバーに使用可能時間と実際にどのくらい指定しているか連動して見れるように」)。
+ * 選べる範囲は点線の枠、ダイヤルで選んだ開始〜終了は濃い色の帯で、ダイヤルを回すと一緒に動く。
+ */
+function TimeBar({
+  blocks,
+  available,
+  selected,
+}: {
+  blocks: DayBlock[];
+  available: { startTime: string; endTime: string };
+  selected: { startTime: string; endTime: string };
+}) {
   const dayStart = toMinutes(DAY_START_TIME);
   const dayEnd = toMinutes(DAY_END_TIME);
   const scale = BAR_HEIGHT / (dayEnd - dayStart);
@@ -673,27 +690,77 @@ function TimeBar({ blocks }: { blocks: DayBlock[] }) {
     ];
   });
 
+  const hourMarks: number[] = [];
+  for (let m = Math.ceil(dayStart / 60) * 60; m <= dayEnd; m += 60) hourMarks.push(m);
+  const top = (minutes: number) => (minutes - dayStart) * scale;
+  const availStart = toMinutes(available.startTime);
+  const availEnd = toMinutes(available.endTime);
+  const selStart = toMinutes(selected.startTime);
+  const selEnd = toMinutes(selected.endTime);
+  const selValid = selEnd > selStart;
+
   return (
     <div className="shrink-0" aria-hidden>
-      <div
-        className="relative w-10 rounded border border-[var(--border)] bg-[var(--surface)]"
-        style={{ height: BAR_HEIGHT }}
-      >
-        {bars.map((bar) => (
+      <div className="flex">
+        {/* 時刻の目盛り (2時間おきに数字) */}
+        <div className="relative w-6 text-[10px] tabular-nums text-[var(--muted)]" style={{ height: BAR_HEIGHT }}>
+          {hourMarks
+            .filter((m) => (m / 60) % 2 === 1 || m === dayStart)
+            .map((m) => (
+              <span
+                key={m}
+                className="absolute right-1 -translate-y-1/2 leading-none"
+                style={{ top: top(m) }}
+              >
+                {m / 60}
+              </span>
+            ))}
+        </div>
+        <div
+          className="relative w-11 overflow-hidden rounded border border-[var(--border)] bg-[var(--surface)]"
+          style={{ height: BAR_HEIGHT }}
+        >
+          {bars.map((bar) => (
+            <div
+              key={bar.key}
+              className="absolute inset-x-0"
+              style={{
+                top: top(bar.start),
+                height: (bar.end - bar.start) * scale,
+                backgroundColor: bar.color,
+              }}
+            />
+          ))}
+          {hourMarks.map((m) => (
+            <div
+              key={`tick-${m}`}
+              className="absolute inset-x-0 border-t border-[var(--border)] opacity-60"
+              style={{ top: top(m) }}
+            />
+          ))}
+          {/* 選べる範囲 */}
           <div
-            key={bar.key}
-            className="absolute inset-x-0"
-            style={{
-              top: (bar.start - dayStart) * scale,
-              height: (bar.end - bar.start) * scale,
-              backgroundColor: bar.color,
-            }}
+            className="absolute inset-x-0.5 rounded-sm border-2 border-dashed border-[var(--tint)]"
+            style={{ top: top(availStart), height: Math.max(2, (availEnd - availStart) * scale) }}
           />
-        ))}
+          {/* 選んでいる開始〜終了 */}
+          {selValid ? (
+            <div
+              className="absolute inset-x-1.5 rounded-sm bg-[var(--primary)] transition-[top,height] duration-150"
+              style={{ top: top(selStart), height: Math.max(3, (selEnd - selStart) * scale) }}
+            />
+          ) : null}
+        </div>
       </div>
-      <div className="mt-1 flex flex-col text-[10px] text-[var(--muted)]">
-        <span>{DAY_START_TIME}</span>
-        <span>〜{DAY_END_TIME}</span>
+      <div className="mt-1 space-y-0.5 pl-6 text-[10px] leading-tight tabular-nums text-[var(--muted)]">
+        <p>
+          <span className="mr-0.5 inline-block h-2 w-2 rounded-[2px] border border-dashed border-[var(--tint)] align-middle" />
+          {available.startTime}〜{available.endTime}
+        </p>
+        <p className="font-semibold text-[var(--primary)]">
+          <span className="mr-0.5 inline-block h-2 w-2 rounded-[2px] bg-[var(--primary)] align-middle" />
+          {selected.startTime}〜{selected.endTime}
+        </p>
       </div>
     </div>
   );
