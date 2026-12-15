@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
+import { TimeWheel } from "@/components/TimeWheel";
 import type { DayBlock } from "@/components/DayGrid";
 import {
   ErrorMessage,
@@ -71,6 +72,7 @@ export function ClaimSheet({
   currentUserId,
   myGenres,
   myNumbers,
+  initialUsageType = "genre",
   onClose,
 }: {
   date: DateString;
@@ -86,6 +88,8 @@ export function ClaimSheet({
   myGenres?: ClaimGenreOption[];
   /** 参加中のナンバー一覧。未指定時はシート内で取得する */
   myNumbers?: ClaimNumberOption[];
+  /** 空きコマの窓で押したボタン (ジャンル練・ナンバー練。v1.73) */
+  initialUsageType?: "genre" | "number";
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -94,7 +98,7 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
-  const [usageType, setUsageType] = useState<"genre" | "number">("genre");
+  const [usageType, setUsageType] = useState<"genre" | "number">(initialUsageType);
 
   const [fetchedGenres, setFetchedGenres] = useState<ClaimGenreOption[]>(
     () => myGenres ?? [],
@@ -442,37 +446,21 @@ export function ClaimSheet({
                   選べる範囲: {formatTimeRange(range.startTime, range.endTime)}
                 </p>
 
-                <label className="block">
-                  <span className="text-[15px] font-medium">開始</span>
-                  <select
-                    className={inputClass}
+                {/* 開始・終了は指で回すダイヤル (v1.73。Haru「開始と終了の時刻選ぶの大変」) */}
+                <div className="grid grid-cols-2 gap-2">
+                  <TimeWheel
+                    label="開始"
+                    options={options.slice(0, -1)}
                     value={startTime}
-                    onChange={(e) => changeStartTime(e.target.value)}
-                  >
-                    {options.slice(0, -1).map((time) => (
-                      <option key={time} value={time}>
-                        {time}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-[15px] font-medium">終了</span>
-                  <select
-                    className={inputClass}
+                    onChange={changeStartTime}
+                  />
+                  <TimeWheel
+                    label="終了"
+                    options={options.filter((time) => toMinutes(time) > toMinutes(startTime))}
                     value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                  >
-                    {options
-                      .filter((time) => toMinutes(time) > toMinutes(startTime))
-                      .map((time) => (
-                        <option key={time} value={time}>
-                          {time}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                    onChange={setEndTime}
+                  />
+                </div>
 
                 {usageType === "genre" ? (
                   <div>
