@@ -436,7 +436,7 @@ export function ClaimSheet({
               />
             </div>
 
-            <div className="mt-4 flex gap-4">
+            <div className="mt-4 flex gap-3">
               <TimeBar
                 blocks={roomBlocks}
                 available={range}
@@ -678,20 +678,20 @@ function TimeBar({
     <div className="shrink-0 rounded-2xl bg-[var(--cell)] py-2 pr-1.5" aria-hidden>
       <div className="flex" style={{ height: BAR_HEIGHT }}>
         {/* 時間軸 (ホームの部屋の表と同じ「18:00」) */}
-        <div className="relative w-10 shrink-0">
+        <div className="relative w-9 shrink-0">
           {hourMarks
             .filter((m) => (m - dayStart) % labelEvery === 0)
             .map((m) => (
               <span
                 key={m}
-                className="absolute right-1.5 -translate-y-1/2 text-[11px] leading-none tabular-nums text-[var(--muted)]"
+                className="absolute right-1 -translate-y-1/2 text-[11px] leading-none tabular-nums text-[var(--muted)]"
                 style={{ top: top(m) }}
               >
                 {fromMinutes(m)}
               </span>
             ))}
         </div>
-        <div className="relative w-14">
+        <div className="relative w-[68px]">
           {hourMarks.map((m) => (
             <div
               key={`line-${m}`}
