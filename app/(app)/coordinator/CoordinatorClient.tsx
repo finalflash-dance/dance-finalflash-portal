@@ -12,6 +12,7 @@ import { startOfMonth, todayInTokyo } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 import { ImportStep } from "./ImportStep";
+import { ReservationSheetsSection } from "./ReservationSheetsSection";
 import { MonthNav } from "./MonthNav";
 import { CoordinatorOverview, type OverviewTarget } from "./Overview";
 import { PublishStep } from "./PublishStep";
@@ -263,7 +264,10 @@ export function CoordinatorClient({
             }}
             nextLabel={schemaV2 ? "② 希望募集へ" : "④ 自動割り振りへ"}
           />
-        ) : step === "round" ? (
+        ) : null}
+        {/* 職員に見せる予約表の画像 (v1.70。§6.11)。予約を入れるのと同じ画面に置く */}
+        {step === "import" ? <ReservationSheetsSection month={month} /> : null}
+        {step === "import" ? null : step === "round" ? (
           <RoundStep
             month={month}
             plan={monthPlan}

@@ -12,6 +12,7 @@ import {
   type AttendanceRow,
   type Participant,
 } from "@/lib/attendance";
+import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { SlotNoteSection } from "@/components/SlotNoteSection";
 import { GroupHeader } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
@@ -379,6 +380,8 @@ export function AttendanceSheet({
               <span className="truncate">{location}</span>
             </p>
           ) : null}
+          {/* 職員に見せる施設の予約表 (v1.70。§6.11)。その月の画像が無ければ出ない */}
+          <ReservationSheetButton date={date} location={location} />
         </header>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-6">
