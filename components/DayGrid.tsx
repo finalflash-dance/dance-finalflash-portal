@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ClaimSheet } from "@/components/ClaimSheet";
+import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { confirmAction } from "@/lib/confirm";
 import {
   GENRE_BY_ID,
@@ -121,6 +122,7 @@ export function DayGrid({
   const [claiming, setClaiming] = useState<{
     slot: DayBlock;
     range: { startTime: string; endTime: string };
+    usageType: "genre" | "number";
   } | null>(null);
 
   const sections = useRoomSections();
@@ -275,9 +277,9 @@ export function DayGrid({
           date={date}
           currentUserId={currentUserId}
           onClose={() => setSelected(null)}
-          onClaim={(slot, range) => {
+          onClaim={(slot, range, usageType) => {
             setSelected(null);
-            setClaiming({ slot, range });
+            setClaiming({ slot, range, usageType });
           }}
         />
       ) : null}
@@ -287,6 +289,7 @@ export function DayGrid({
           date={date}
           slot={claiming.slot}
           initialRange={claiming.range}
+          initialUsageType={claiming.usageType}
           roomBlocks={blocks.filter((b) => b.roomId === claiming.slot.roomId)}
           currentUserId={currentUserId}
           myGenres={myGenres}
@@ -466,6 +469,7 @@ function DetailModal({
   onClaim: (
     slot: DayBlock,
     range: { startTime: string; endTime: string },
+    usageType: "genre" | "number",
   ) => void;
 }) {
   const router = useRouter();
@@ -591,21 +595,34 @@ function DetailModal({
           </p>
         ) : null}
 
+        {/* 職員に見せる施設の予約表を一番上に (v1.73。Haru「予約表を見るボタンを上に」) */}
+        {room ? <ReservationSheetButton date={date} sections={[room.section]} /> : null}
+
         <div className="mt-5 space-y-2">
-          {canClaim ? (
-            <button
-              type="button"
-              onClick={() =>
-                onClaim(drawable.slot, {
-                  startTime: drawable.startTime,
-                  endTime: drawable.endTime,
-                })
-              }
-              className="w-full rounded-lg bg-[var(--primary)] py-3 text-sm font-bold text-[var(--primary-fg)]"
-            >
-              この時間帯を申請する
-            </button>
-          ) : null}
+          {/* 用途ごとに申請のボタンを分ける (v1.73)。押すと用途を選んだ状態で申請の窓が開く */}
+          {canClaim
+            ? (
+                [
+                  { usageType: "genre", label: "ジャンル練を申請する" },
+                  { usageType: "number", label: "ナンバー練を申請する" },
+                ] as const
+              ).map(({ usageType, label }) => (
+                <button
+                  key={usageType}
+                  type="button"
+                  onClick={() =>
+                    onClaim(
+                      drawable.slot,
+                      { startTime: drawable.startTime, endTime: drawable.endTime },
+                      usageType,
+                    )
+                  }
+                  className="w-full rounded-lg bg-[var(--primary)] py-3 text-sm font-bold text-[var(--primary-fg)]"
+                >
+                  {label}
+                </button>
+              ))
+            : null}
 
           {canCancel ? (
             <button
