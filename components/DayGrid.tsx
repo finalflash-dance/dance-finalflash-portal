@@ -85,7 +85,7 @@ const DETAIL_BLOCK_HEIGHT = 64;
 const LABEL_MIN_HEIGHT = 16;
 
 /** グリッド上に描く1ブロック。slot そのものか、空きコマを分割した区間 */
-type Drawable = {
+export type Drawable = {
   key: string;
   roomId: number;
   startTime: string;
@@ -305,7 +305,7 @@ export function DayGrid({
  * slot を描画単位に展開する。
  * 空きコマだけは splitOpenSlot() で「申請済み」「空き」に割る (SPEC §6.1)。
  */
-function toDrawables(slot: DayBlock): Drawable[] {
+export function toDrawables(slot: DayBlock): Drawable[] {
   if (slot.status !== "open") {
     return [
       {
