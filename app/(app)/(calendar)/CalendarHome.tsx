@@ -658,6 +658,7 @@ export function CalendarHome({
           endTime={selected.endTime}
           location={selected.location}
           note={selected.note}
+          color={eventColor(selected).bg}
           currentUserId={currentUserId}
           onClose={() => setSelected(null)}
         />
