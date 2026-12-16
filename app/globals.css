@@ -295,14 +295,16 @@
     animation: none;
   }
 }
-/* 押したときにガラスが少し縮んで明るくなる (iOS 26 のボタンと同じ手触り) */
+/*
+ * 押したときにガラスが少し縮んで明るくなる (iOS 26 のボタンと同じ手触り)。
+ * 縮むのは components/motion/PressFeedback.tsx が全ボタン共通で付ける (v1.75)。
+ * ここでは明るさだけ
+ */
 .glass-press {
-  transition:
-    transform 0.24s var(--ease-spring),
-    filter 0.2s ease-out;
+  transition: filter 0.2s ease-out;
 }
-.glass-press:active {
-  transform: scale(0.92);
+.glass-press:active,
+.glass-press[data-pressed] {
   filter: brightness(1.08);
 }
 /* ぼかしが効かない環境では、地を濃くして読めるようにする */
@@ -404,27 +406,14 @@
 .view-in-left {
   animation: view-in-from-left 0.32s var(--ease-smooth);
 }
+/* 予定を滑らせて日を変えたときの入り方は DaySwipe がばねで付ける (v1.75) */
+
 /*
- * 予定を滑らせて日を変えたとき (v1.39)。指で送り出した続きとして、
- * 反対側から入ってくる (components/motion/DaySwipe.tsx)
+ * 一覧の行を押したとき (v1.75)。:active は iPhone で短いタップだと出ないので、
+ * PressFeedback が押している間だけ付ける印でも地を沈ませる
  */
-@keyframes day-in-from-right {
-  from {
-    opacity: 0.2;
-    transform: translate3d(42%, 0, 0);
-  }
-}
-@keyframes day-in-from-left {
-  from {
-    opacity: 0.2;
-    transform: translate3d(-42%, 0, 0);
-  }
-}
-.day-in-right {
-  animation: day-in-from-right 0.32s var(--ease-smooth);
-}
-.day-in-left {
-  animation: day-in-from-left 0.32s var(--ease-smooth);
+[data-pressed="row"] {
+  background-color: var(--fill);
 }
 /* 選んだ日の丸。小さい所からふくらむ (v1.39) */
 @keyframes select-pop {
@@ -548,8 +537,6 @@
   .toast-in,
   .toast-out,
   .rise-in,
-  .day-in-right,
-  .day-in-left,
   .select-pop {
     animation: none;
   }
@@ -571,6 +558,8 @@
 }
 
 body {
+  /* iPhone の灰色の四角い押した跡を消す。押した手応えは PressFeedback が付ける (v1.75) */
+  -webkit-tap-highlight-color: transparent;
   background: var(--background);
   color: var(--foreground);
   font-family:

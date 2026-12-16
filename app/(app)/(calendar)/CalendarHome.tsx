@@ -325,7 +325,7 @@ export function CalendarHome({
     } catch {}
   }
 
-  /** DaySwipe から日を変えたか (入ってくる動きを変える) */
+  /** DaySwipe から日を変えたか (そのときは入ってくる動きも DaySwipe が付ける) */
   const swiped = useRef(false);
   const swipedClass = useRef(false);
 
@@ -546,11 +546,13 @@ export function CalendarHome({
                 ? "view-in-right"
                 : viewDirection === "left"
                   ? "view-in-left"
-                  : direction === "right"
-                    ? swipedClass.current ? "day-in-right" : "page-in-right"
-                    : direction === "left"
-                      ? swipedClass.current ? "day-in-left" : "page-in-left"
-                      : ""
+                  : swipedClass.current
+                    ? "" // 滑らせて変えたときは DaySwipe が勢いのまま入れる (v1.75)
+                    : direction === "right"
+                      ? "page-in-right"
+                      : direction === "left"
+                        ? "page-in-left"
+                        : ""
             }
           >
             {dayView === "rooms" && !isOb ? (
