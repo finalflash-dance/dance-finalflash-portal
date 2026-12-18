@@ -65,6 +65,8 @@ export function LabelCalendar({
   const cells: (DateString | null)[] = [
     ...Array.from({ length: leading }, () => null),
     ...Array.from({ length: total }, (_, i) => formatDate(year, month, i + 1)),
+    // いつも6週ぶん並べる (v1.73)。5週の月と6週の月で高さが変わり、月を切り替えると下がガタついた
+    ...Array.from({ length: 42 - leading - total }, () => null),
   ];
 
   const href = (date: DateString) =>
@@ -152,7 +154,7 @@ export function LabelCalendar({
         ))}
 
         {cells.map((date, index) => {
-          if (!date) return <div key={`blank-${index}`} />;
+          if (!date) return <div key={`blank-${index}`} aria-hidden className="min-h-14" />;
 
           const isSelected = date === selectedDate;
           const isToday = date === today;

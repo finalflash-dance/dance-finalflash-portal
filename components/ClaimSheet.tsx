@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
-import type { DayBlock } from "@/components/DayGrid";
+import { TimeWheel } from "@/components/TimeWheel";
+import { toDrawables, type DayBlock } from "@/components/DayGrid";
 import {
   ErrorMessage,
   Segmented,
@@ -24,10 +25,6 @@ import {
 import {
   GENRE_BY_ID,
   GENRE_COLORS,
-  SLOT_CLAIMED_COLOR,
-  SLOT_OPEN_COLOR,
-  SLOT_UNAVAILABLE_COLOR,
-  type GenreCode,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useRoomById } from "@/lib/rooms";
@@ -39,8 +36,10 @@ import {
   DAY_START_TIME,
   formatDateLabel,
   formatTimeRange,
+  fromMinutes,
   toMinutes,
 } from "@/lib/time";
+import { eventBlockStyle } from "@/lib/event-style";
 import { showToast } from "@/lib/toast";
 import type { DateString } from "@/lib/types";
 
@@ -71,6 +70,7 @@ export function ClaimSheet({
   currentUserId,
   myGenres,
   myNumbers,
+  initialUsageType = "genre",
   onClose,
 }: {
   date: DateString;
@@ -86,6 +86,8 @@ export function ClaimSheet({
   myGenres?: ClaimGenreOption[];
   /** 参加中のナンバー一覧。未指定時はシート内で取得する */
   myNumbers?: ClaimNumberOption[];
+  /** 空きコマの窓で押したボタン (ジャンル練・ナンバー練。v1.73) */
+  initialUsageType?: "genre" | "number";
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -94,7 +96,7 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
-  const [usageType, setUsageType] = useState<"genre" | "number">("genre");
+  const [usageType, setUsageType] = useState<"genre" | "number">(initialUsageType);
 
   const [fetchedGenres, setFetchedGenres] = useState<ClaimGenreOption[]>(
     () => myGenres ?? [],
@@ -434,45 +436,34 @@ export function ClaimSheet({
               />
             </div>
 
-            <div className="mt-4 flex gap-4">
-              <TimeBar blocks={roomBlocks} />
+            <div className="mt-4 flex gap-3">
+              <TimeBar
+                blocks={roomBlocks}
+                available={range}
+                selected={{ startTime, endTime }}
+                selectedLabel={usageType === "genre" ? "ジャンル練" : "ナンバー練"}
+              />
 
               <div className="flex-1 space-y-3">
                 <p className="text-[13px] text-[var(--muted)]">
                   選べる範囲: {formatTimeRange(range.startTime, range.endTime)}
                 </p>
 
-                <label className="block">
-                  <span className="text-[15px] font-medium">開始</span>
-                  <select
-                    className={inputClass}
+                {/* 開始・終了は指で回すダイヤル (v1.73。Haru「開始と終了の時刻選ぶの大変」) */}
+                <div className="grid grid-cols-2 gap-2">
+                  <TimeWheel
+                    label="開始"
+                    options={options.slice(0, -1)}
                     value={startTime}
-                    onChange={(e) => changeStartTime(e.target.value)}
-                  >
-                    {options.slice(0, -1).map((time) => (
-                      <option key={time} value={time}>
-                        {time}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-[15px] font-medium">終了</span>
-                  <select
-                    className={inputClass}
+                    onChange={changeStartTime}
+                  />
+                  <TimeWheel
+                    label="終了"
+                    options={options.filter((time) => toMinutes(time) > toMinutes(startTime))}
                     value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                  >
-                    {options
-                      .filter((time) => toMinutes(time) > toMinutes(startTime))
-                      .map((time) => (
-                        <option key={time} value={time}>
-                          {time}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                    onChange={setEndTime}
+                  />
+                </div>
 
                 {usageType === "genre" ? (
                   <div>
@@ -645,67 +636,106 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * その部屋の当日タイムバー (SPEC §6.1-1)。
- * 公式練・使用不可・申請済は塞がった表示にして、空きの位置を把握しやすくする。
+ * 部屋のその日の帯 (SPEC §6.1-1)。
+ * v1.73: 選べる範囲と選んでいる時間を重ね、ダイヤルと連動させる
+ * (Haru「左のバーに使用可能時間と実際にどのくらい指定しているか連動して見れるように」)。
+ * v1.73: 見た目をホームの部屋の表にそろえる (Haru「横の帯のUIが微妙だな。世界観は統一して」)。
+ * 地はカード色、時刻は「18:00」、1時間ごとの細い線、コマは角丸でジャンルの色、空きはうすく。
+ * 選んでいる開始〜終了は空きの上に濃い色のコマとして重ねる。
+ * 縦の範囲は、その部屋のコマと選べる範囲が入るぶんだけ (1時間単位) にして、細くなりすぎないようにする。
  */
-function TimeBar({ blocks }: { blocks: DayBlock[] }) {
-  const dayStart = toMinutes(DAY_START_TIME);
-  const dayEnd = toMinutes(DAY_END_TIME);
-  const scale = BAR_HEIGHT / (dayEnd - dayStart);
+function TimeBar({
+  blocks,
+  available,
+  selected,
+  selectedLabel,
+}: {
+  blocks: DayBlock[];
+  available: { startTime: string; endTime: string };
+  selected: { startTime: string; endTime: string };
+  selectedLabel: string;
+}) {
+  const starts = [...blocks.map((b) => toMinutes(b.startTime)), toMinutes(available.startTime)];
+  const ends = [...blocks.map((b) => toMinutes(b.endTime)), toMinutes(available.endTime)];
+  const dayStart = Math.max(toMinutes(DAY_START_TIME), Math.floor(Math.min(...starts) / 60) * 60);
+  const dayEnd = Math.min(toMinutes(DAY_END_TIME), Math.ceil(Math.max(...ends) / 60) * 60);
+  const span = Math.max(60, dayEnd - dayStart);
+  const scale = BAR_HEIGHT / span;
+  const top = (minutes: number) => (minutes - dayStart) * scale;
 
-  const bars = blocks.flatMap((block) => {
-    if (block.status !== "open") {
-      return [
-        {
-          key: block.id,
-          start: toMinutes(block.startTime),
-          end: toMinutes(block.endTime),
-          color:
-            block.status === "unavailable"
-              ? SLOT_UNAVAILABLE_COLOR.bg
-              : ((block.genreCode as GenreCode | null) &&
-                  GENRE_COLORS[block.genreCode as GenreCode]?.bg) ||
-                SLOT_UNAVAILABLE_COLOR.bg,
-        },
-      ];
-    }
-    return [
-      {
-        key: `${block.id}-open`,
-        start: toMinutes(block.startTime),
-        end: toMinutes(block.endTime),
-        color: SLOT_OPEN_COLOR.bg,
-      },
-      ...block.claims.map((claim) => ({
-        key: claim.id,
-        start: toMinutes(claim.startTime),
-        end: toMinutes(claim.endTime),
-        color: SLOT_CLAIMED_COLOR.bg,
-      })),
-    ];
-  });
+  // 時刻は1時間ごと。長い日 (6時間超) は2時間ごとにして詰まらないようにする
+  const labelEvery = span > 6 * 60 ? 120 : 60;
+  const hourMarks: number[] = [];
+  for (let m = dayStart; m <= dayEnd; m += 60) hourMarks.push(m);
+
+  const drawables = blocks.flatMap(toDrawables);
+  const selStart = toMinutes(selected.startTime);
+  const selEnd = toMinutes(selected.endTime);
+  const selValid = selEnd > selStart;
+  const selHeight = (selEnd - selStart) * scale;
 
   return (
-    <div className="shrink-0" aria-hidden>
-      <div
-        className="relative w-10 rounded border border-[var(--border)] bg-[var(--surface)]"
-        style={{ height: BAR_HEIGHT }}
-      >
-        {bars.map((bar) => (
-          <div
-            key={bar.key}
-            className="absolute inset-x-0"
-            style={{
-              top: (bar.start - dayStart) * scale,
-              height: (bar.end - bar.start) * scale,
-              backgroundColor: bar.color,
-            }}
-          />
-        ))}
-      </div>
-      <div className="mt-1 flex flex-col text-[10px] text-[var(--muted)]">
-        <span>{DAY_START_TIME}</span>
-        <span>〜{DAY_END_TIME}</span>
+    <div className="shrink-0 rounded-2xl bg-[var(--cell)] py-2 pr-1.5" aria-hidden>
+      <div className="flex" style={{ height: BAR_HEIGHT }}>
+        {/* 時間軸 (ホームの部屋の表と同じ「18:00」) */}
+        <div className="relative w-9 shrink-0">
+          {hourMarks
+            .filter((m) => (m - dayStart) % labelEvery === 0)
+            .map((m) => (
+              <span
+                key={m}
+                className="absolute right-1 -translate-y-1/2 text-[11px] leading-none tabular-nums text-[var(--muted)]"
+                style={{ top: top(m) }}
+              >
+                {fromMinutes(m)}
+              </span>
+            ))}
+        </div>
+        <div className="relative w-[68px]">
+          {hourMarks.map((m) => (
+            <div
+              key={`line-${m}`}
+              className="absolute inset-x-0 border-t border-[var(--separator)]"
+              style={{ top: top(m) }}
+            />
+          ))}
+          {drawables.map((drawable) => {
+            const start = Math.max(toMinutes(drawable.startTime), dayStart);
+            const end = Math.min(toMinutes(drawable.endTime), dayEnd);
+            if (end <= start) return null;
+            const height = (end - start) * scale;
+            return (
+              <div
+                key={drawable.key}
+                className="absolute inset-x-[2px] overflow-hidden rounded-[8px] px-1 py-0.5 text-[10px] font-bold leading-tight"
+                style={{
+                  top: top(start) + 1,
+                  height: height - 2,
+                  ...eventBlockStyle(drawable.color.bg, drawable.segment?.kind === "free"),
+                }}
+              >
+                {height >= 18 ? <span className="block truncate">{drawable.label}</span> : null}
+              </div>
+            );
+          })}
+          {/* 選んでいる開始〜終了。ダイヤルを回すと一緒に動く */}
+          {selValid ? (
+            <div
+              className="absolute inset-x-[2px] overflow-hidden rounded-[8px] bg-[var(--primary)] px-1 py-0.5 text-[10px] leading-tight text-[var(--primary-fg)] shadow-sm transition-[top,height] duration-150"
+              style={{ top: top(selStart) + 1, height: Math.max(4, selHeight - 2) }}
+            >
+              {selHeight >= 18 ? (
+                <span className="block truncate font-bold">{selectedLabel}</span>
+              ) : null}
+              {selHeight >= 44 ? (
+                <span className="block tabular-nums opacity-90">
+                  {selected.startTime}
+                  <span className="block">〜{selected.endTime}</span>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
