@@ -18,8 +18,17 @@ describe("normalizeHomeLayout", () => {
       order: ["keys", "calendar", "deadlines", "freeRooms"],
       hidden: ["freeRooms"],
     });
-    assert.deepEqual(result.order, ["keys", "calendar", "deadlines", "freeRooms", "staff"]);
+    assert.deepEqual(result.order, ["keys", "calendar", "events", "deadlines", "freeRooms", "staff"]);
     assert.deepEqual(result.hidden, ["freeRooms"]);
+  });
+
+  it("近いイベントの無い前の設定では、カレンダーのすぐ後ろに足す (v1.76)", () => {
+    const result = normalizeHomeLayout({
+      order: ["keys", "calendar", "deadlines", "freeRooms", "staff"],
+      hidden: [],
+    });
+    assert.deepEqual(result.order, ["keys", "calendar", "events", "deadlines", "freeRooms", "staff"]);
+    assert.equal(DEFAULT_HOME_LAYOUT.order[1], "events");
   });
 
   it("知らない欄は捨て、calendar は hidden に入れさせない", () => {

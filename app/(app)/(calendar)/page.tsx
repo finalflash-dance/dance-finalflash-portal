@@ -24,6 +24,7 @@ import {
   todayInTokyo,
 } from "@/lib/time";
 import type { ClaimUsageType, DateString, MyEvent, SlotStatus } from "@/lib/types";
+import { UPCOMING_EVENT_DAYS, sortUpcomingEvents, type UpcomingEvent } from "@/lib/upcoming-events";
 
 import { CalendarHome, type KeysSummary, type UpcomingDeadline } from "./CalendarHome";
 
@@ -175,6 +176,7 @@ export default async function HomePage({
     roomStatusResult,
     keyHolderResult,
     deadlineResult,
+    upcomingEventResult,
   ] = await Promise.all([
     getMyEvents(supabase, profile, rangeStart, rangeEnd),
     // 所属ナンバー (絞り込みと色の割り当て)。**user_id で必ず絞る** (§6.4 / v1.12)
@@ -210,6 +212,18 @@ export default async function HomePage({
           .gte("due_date", today)
           .lte("due_date", addDays(today, UPCOMING_DEADLINE_DAYS))
           .order("due_date", { ascending: true }),
+    // 近いイベント (v1.76)。今日まだ終わっていないものから60日先まで。
+    // OB は縦イベなど「OB/OGにも見せる」ものだけ (RLS でも絞られるが、クエリでも明示する。§6.7.1)
+    (() => {
+      let query = supabase
+        .from("circle_events")
+        .select("id, title, date, end_date, start_time, end_time, place, note")
+        .gte("end_date", today)
+        .lte("date", addDays(today, UPCOMING_EVENT_DAYS))
+        .order("date", { ascending: true });
+      if (isOb) query = query.eq("show_to_ob", true);
+      return query;
+    })(),
   ]);
 
   const numbers = (
@@ -288,6 +302,33 @@ export default async function HomePage({
     note: row.note,
   }));
 
+  // 0020 を流していない DB では表が無い (v1.49)。そのときは欄を出さないだけ
+  const upcomingEvents: UpcomingEvent[] = isMissingRelation(upcomingEventResult.error)
+    ? []
+    : sortUpcomingEvents(
+        (
+          (upcomingEventResult.data ?? []) as {
+            id: string;
+            title: string;
+            date: DateString;
+            end_date: DateString;
+            start_time: string | null;
+            end_time: string | null;
+            place: string;
+            note: string | null;
+          }[]
+        ).map((row) => ({
+          id: row.id,
+          title: row.title,
+          date: row.date,
+          endDate: row.end_date,
+          startTime: row.start_time ? normalizeTime(row.start_time) : null,
+          endTime: row.end_time ? normalizeTime(row.end_time) : null,
+          place: row.place,
+          note: row.note,
+        })),
+      );
+
   const keysSummary: KeysSummary | null = isOb
     ? null
     : {
@@ -357,6 +398,7 @@ export default async function HomePage({
         isOb={isOb}
         currentUserId={profile.user_id}
         upcomingDeadlines={upcomingDeadlines}
+        upcomingEvents={upcomingEvents}
         keysSummary={keysSummary}
         staffHref={canUseCoordinator(profile) ? "/staff" : null}
         otherNumbers={otherNumbers}

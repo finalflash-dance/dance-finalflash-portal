@@ -237,6 +237,13 @@ export function demoCalendar(isOb: boolean) {
           { id: "num-2", name: "縦イベ HIPHOP" },
         ],
     genreCodes: isOb ? [] : ["BREAK", "POP"],
+    // 近いイベント (v1.76)。OB は縦イベだけ
+    upcomingEvents: [
+      { id: "e5", title: "定例ミーティング", date: d(7), endDate: d(7), startTime: "12:15", endTime: "13:00", place: "部室", note: null },
+      { id: "e1", title: "秋合宿", date: d(10), endDate: d(12), startTime: null, endTime: null, place: "長野", note: "集合 新宿駅西口 8:00\n持ち物: 練習着・室内シューズ" },
+      { id: "e2", title: "縦イベ", date: d(15), endDate: d(15), startTime: "13:00", endTime: "18:00", place: "講堂", note: "タイテ\n13:00 開場\n13:30 BREAK\n14:00 HIPHOP\n15:00 縦イベナンバー" },
+      { id: "e3", title: "学祭", date: d(24), endDate: d(25), startTime: null, endTime: null, place: "キャンパス", note: null },
+    ].filter((e) => !isOb || e.id === "e2"),
     upcomingDeadlines: isOb
       ? []
       : [

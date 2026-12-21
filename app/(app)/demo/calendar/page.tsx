@@ -24,6 +24,7 @@ export default async function DemoCalendar({
         isOb={isOb}
         currentUserId={DEMO_USER_ID}
         upcomingDeadlines={data.upcomingDeadlines}
+        upcomingEvents={data.upcomingEvents}
         keysSummary={isOb ? null : { unlocked: 2, holder: "21HIPHOPじろう" }}
         keysHref="/demo/keys"
         staffHref={isOb ? null : "/demo/staff"}
