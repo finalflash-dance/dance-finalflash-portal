@@ -14,6 +14,13 @@ import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { saveHomeSnapshot } from "@/lib/home-cache";
+import {
+  UPCOMING_EVENTS_VISIBLE,
+  upcomingEventDateText,
+  upcomingEventToMyEvent,
+  upcomingEventWhen,
+  type UpcomingEvent,
+} from "@/lib/upcoming-events";
 import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { Sheet } from "@/components/Sheet";
 import {
@@ -33,6 +40,7 @@ import {
   type TimeRange,
 } from "@/lib/claims";
 import {
+  CIRCLE_EVENT_COLOR,
   GENRES,
   GENRE_COLORS,
   SLOT_CLAIMED_COLOR,
@@ -149,6 +157,7 @@ export function CalendarHome({
   isOb,
   currentUserId,
   upcomingDeadlines,
+  upcomingEvents = [],
   keysSummary,
   keysHref = "/keys",
   staffHref = null,
@@ -174,6 +183,8 @@ export function CalendarHome({
   isOb: boolean;
   currentUserId: string;
   upcomingDeadlines: UpcomingDeadline[];
+  /** 近いイベント (今日から60日先まで。v1.76)。OB は縦イベなど見せるものだけ */
+  upcomingEvents?: UpcomingEvent[];
   /** 鍵の入口の要約 (現役のみ。OB は null) */
   keysSummary: KeysSummary | null;
   /** 鍵の入口の行き先。デモ画面 (/demo) だけ差し替える */
@@ -195,12 +206,12 @@ export function CalendarHome({
     if (stale || keysHref !== "/keys") return; // デモの見本 (/demo) は残さない
     saveHomeSnapshot({
       rangeStart, rangeEnd, initialDate, today, events, blocksByDate, numbers, myGenres, genreCodes,
-      isOb, currentUserId, upcomingDeadlines, keysSummary, staffHref, scheduleRound,
+      isOb, currentUserId, upcomingDeadlines, upcomingEvents, keysSummary, staffHref, scheduleRound,
       otherNumbers, otherNumberEvents,
     });
     // 同じ描画の内容なので、どれかが変わったときだけ残し直せばよい
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stale, events, blocksByDate, upcomingDeadlines, keysSummary, staffHref]);
+  }, [stale, events, blocksByDate, upcomingDeadlines, upcomingEvents, keysSummary, staffHref]);
   const [selectedDate, setSelectedDate] = useState(initialDate);
   // 戻るで着いたとき、Next はアドレスを書き換える前の描画を出すことがある
   // (設定から戻ると 10/1 などになっていた。v1.69)。描いたあとでアドレスの日付に合わせ直す
@@ -427,6 +438,13 @@ export function CalendarHome({
 
   // 欄の中身。並びと表示/非表示は設定の「ホームの並び」で変える (v1.31.6)
   const sections: Record<HomeSection, React.ReactNode> = {
+    events: (
+      <EventsSection
+        today={today}
+        events={upcomingEvents}
+        onOpen={(event) => setSelected(upcomingEventToMyEvent(event))}
+      />
+    ),
     deadlines: isOb ? null : (
       <DeadlinesSection
         today={today}
@@ -801,6 +819,88 @@ function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: Date
       </span>
       <span aria-hidden className="text-[20px] opacity-80">›</span>
     </Link>
+  );
+}
+
+// ---------- 近いイベント (§6.7.1 / §6.7.13 / v1.76) ----------
+
+/**
+ * 近いイベント。カレンダーの日を選ばなくても、これからの縦イベ・合宿などが目に入るようにする
+ * (ダウ「カレンダーの下に…イベントも別に表示できたらあついかなって」)。
+ * 押すと詳細の窓が開き、メモ (詳細・タイテ) を改行のまま読める。
+ */
+function EventsSection({
+  today,
+  events,
+  onOpen,
+}: {
+  today: DateString;
+  events: UpcomingEvent[];
+  onOpen: (event: UpcomingEvent) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  if (events.length === 0) return null;
+  const visible = showAll ? events : events.slice(0, UPCOMING_EVENTS_VISIBLE);
+  const rest = events.length - visible.length;
+  return (
+    <section data-tour="events">
+      <GroupHeader>近いイベント</GroupHeader>
+      <ul className={groupClass}>
+        {visible.map((event) => {
+          const when = upcomingEventWhen(today, event);
+          const soon = when === "今日" || when === "明日" || when === "開催中";
+          const noteLine = event.note?.trim().split("\n")[0] ?? "";
+          return (
+            <li key={event.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(event)}
+                className="flex min-h-[56px] w-full items-stretch gap-2.5 px-4 py-2 text-left active:bg-[var(--fill)]"
+              >
+                <span
+                  className={`w-[46px] shrink-0 text-right text-[14px] leading-[20px] tabular-nums ${
+                    soon ? "font-semibold text-[var(--foreground)]" : "text-[var(--muted)]"
+                  }`}
+                >
+                  {when}
+                </span>
+                <span
+                  aria-hidden
+                  className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: CIRCLE_EVENT_COLOR.bg }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[16px] font-semibold leading-[20px]">
+                    {event.title}
+                  </span>
+                  <span className="block text-[14px] leading-[20px] text-[var(--muted)] tabular-nums">
+                    {upcomingEventDateText(event)}
+                    {event.place ? ` · ${event.place}` : ""}
+                  </span>
+                  {noteLine ? (
+                    <span className="block truncate text-[13px] leading-[18px] text-[var(--muted)]">
+                      {noteLine}
+                    </span>
+                  ) : null}
+                </span>
+                <span aria-hidden className="self-center shrink-0 text-[17px] text-[var(--muted)]">›</span>
+              </button>
+            </li>
+          );
+        })}
+        {rest > 0 ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className="flex min-h-[44px] w-full items-center justify-center px-4 text-[15px] text-[var(--tint)] active:bg-[var(--fill)]"
+            >
+              ほか{rest}件を見る
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </section>
   );
 }
 
