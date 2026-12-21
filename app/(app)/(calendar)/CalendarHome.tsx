@@ -858,7 +858,7 @@ function EventsSection({
                 className="flex min-h-[56px] w-full items-stretch gap-2.5 px-4 py-2 text-left active:bg-[var(--fill)]"
               >
                 <span
-                  className={`w-[46px] shrink-0 text-right text-[14px] leading-[20px] tabular-nums ${
+                  className={`w-[52px] shrink-0 whitespace-nowrap text-right text-[14px] leading-[20px] tabular-nums ${
                     soon ? "font-semibold text-[var(--foreground)]" : "text-[var(--muted)]"
                   }`}
                 >
@@ -970,7 +970,7 @@ function DeadlineRow({
     <>
       {/* 予定の一覧と同じ並び (v1.50): 左に残りの日数 → 名前と期限 */}
       <span
-        className={`w-[46px] shrink-0 text-right text-[14px] leading-[20px] tabular-nums ${
+        className={`w-[52px] shrink-0 whitespace-nowrap text-right text-[14px] leading-[20px] tabular-nums ${
           days <= 1 ? "font-semibold text-[var(--danger-solid)]" : "text-[var(--muted)]"
         }`}
       >
