@@ -311,6 +311,8 @@ export interface Deadline {
   url: string | null;
   note: string | null;
   important: boolean;
+  /** 過ぎたらジャンルの確認の窓を出す (0042)。列が無い DB では undefined */
+  ask_genre?: boolean;
   created_by: string;
   created_at: string;
   updated_at: string;
