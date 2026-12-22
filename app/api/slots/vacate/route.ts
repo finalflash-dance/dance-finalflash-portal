@@ -11,7 +11,7 @@ import { formatDateLabel, formatTimeRange, todayInTokyo } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 /**
- * POST /api/slots/vacate  (SPEC.md §6.4.2 / §8.16 / v1.80)
+ * POST /api/slots/vacate  (SPEC.md §6.4.2 / §8.16 / v1.81)
  *
  * 公開済みの公式練を**空き**に戻し、対象の人に中止のお知らせを配る。
  * 出欠の窓の「公式練をやめて空きにする」から呼ぶ。消すのではなく空きにするのは、

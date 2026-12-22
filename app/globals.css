@@ -99,7 +99,7 @@
    */
   --slot-open-bg: #f1f5f9;
   --slot-open-fg: #334155;
-  /* ホームの部屋の表の空き (v1.81)。白い地と見分けられる濃さ。文字 #334155 と 8:1 以上 */
+  /* ホームの部屋の表の空き (v1.82)。白い地と見分けられる濃さ。文字 #334155 と 8:1 以上 */
   --slot-free-bg: #e2e7ee;
   --slot-unavailable-bg: #cbd5e1;
   --slot-unavailable-fg: #475569;
@@ -718,7 +718,7 @@ h3 {
 .dialog-pop {
   animation: dialog-pop 0.32s var(--ease-spring);
 }
-/* 中央の小さな窓 (v1.81)。下から少し浮き上がって出る (Haru「下からホバーする感じは維持しつつ」) */
+/* 中央の小さな窓 (v1.82)。下から少し浮き上がって出る (Haru「下からホバーする感じは維持しつつ」) */
 @keyframes float-up {
   from {
     opacity: 0;

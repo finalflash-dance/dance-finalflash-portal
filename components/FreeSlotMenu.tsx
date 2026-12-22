@@ -16,7 +16,7 @@ import type { DateString } from "@/lib/types";
  * (Haru「空きコマの予約表を確認したいときにいちいち申請を押さないといけない…その空きコマを押した瞬間に、
  * そこに対応している予約表がポップアップとして見れるボタンを表示するようにしてほしい」)。
  *
- * v1.81 から画面の中央の窓にし、予約表のボタンを大きく、申請の2つは小さく横に並べる。
+ * v1.82 から画面の中央の窓にし、予約表のボタンを大きく、申請の2つは小さく横に並べる。
  */
 export function FreeSlotMenu({
   date,
@@ -54,7 +54,7 @@ export function FreeSlotMenu({
         </div>
       </dl>
 
-      {/* 職員に見せる施設の予約表を大きく一番上に (v1.81)。申請は下に小さく同じ大きさで並べる */}
+      {/* 職員に見せる施設の予約表を大きく一番上に (v1.82)。申請は下に小さく同じ大きさで並べる */}
       {room ? <ReservationSheetButton date={date} sections={[room.section]} prominent /> : null}
 
       {canWrite ? (

@@ -92,7 +92,7 @@ export type Drawable = {
   endTime: string;
   label: string;
   /**
-   * 細い列 (部屋が多い日) に出す短い名前 (v1.81)。公式練はジャンル名だけ (対象期は外す)。
+   * 細い列 (部屋が多い日) に出す短い名前 (v1.82)。公式練はジャンル名だけ (対象期は外す)。
    * 細い列では時刻をやめてこれだけを大きめに出す。時刻は左の目盛りで読める
    */
   shortLabel: string;
@@ -412,7 +412,7 @@ function GridBlock({
         top: (start - dayStart) * PX_PER_MINUTE + 1,
         height: height - 2,
         // 色を混ぜた地に濃い文字 (v1.51.2)。線は付けない (v1.68)。
-        // 空きは専用の灰色 (v1.81)。うすく混ぜると白い地とほとんど同じ色になり、
+        // 空きは専用の灰色 (v1.82)。うすく混ぜると白い地とほとんど同じ色になり、
         // 空きのコマが背景に溶けて見えなかった (Haru「灰色で背景と同化してみにくい」)
         ...(drawable.segment?.kind === "free"
           ? { backgroundColor: "var(--slot-free-bg)", color: "var(--slot-open-fg)" }
@@ -421,7 +421,7 @@ function GridBlock({
     >
       {height >= LABEL_MIN_HEIGHT ? (
         <>
-          {/* 細い列: 短い名前を折り返して出す (v1.81)。1文字ずつ切れてもよいので「何の練習か」を優先する
+          {/* 細い列: 短い名前を折り返して出す (v1.82)。1文字ずつ切れてもよいので「何の練習か」を優先する
               (Haru「潰れて何の練習か一目で分からなくなるのは改善しつつ見やすくしたい」) */}
           <span className="line-clamp-3 text-[12px] font-bold leading-[14px] [overflow-wrap:anywhere] @min-[104px]:hidden">
             {drawable.shortLabel}
@@ -460,7 +460,7 @@ function blockDetail(drawable: Drawable): string | null {
 }
 
 /**
- * 90 → 「90分」、120 → 「2時間」、750 → 「12時間30分」 (v1.81)。
+ * 90 → 「90分」、120 → 「2時間」、750 → 「12時間30分」 (v1.82)。
  * 練習のコマ (70分・90分・110分) は分のまま読む方が早いので2時間未満は分で出す。
  * それより長いと「750分」のように一目で長さが分からなくなっていた
  */
@@ -558,7 +558,7 @@ function DetailModal({
     router.refresh();
   }
 
-  // 画面の中央の窓 (v1.81。Haru「この画面の中央に…外側をタップしたら消えるようにしよう」)
+  // 画面の中央の窓 (v1.82。Haru「この画面の中央に…外側をタップしたら消えるようにしよう」)
   return (
     <CenterCard title={drawable.label} label="コマの詳細" onClose={onClose}>
         <dl className="mt-3 space-y-1.5 text-[15px]">
@@ -608,10 +608,10 @@ function DetailModal({
           </p>
         ) : null}
 
-        {/* 職員に見せる施設の予約表を大きく一番上に (v1.73 / v1.81。Haru「基本予約票が見えるボタンを大きくして」) */}
+        {/* 職員に見せる施設の予約表を大きく一番上に (v1.73 / v1.82。Haru「基本予約票が見えるボタンを大きくして」) */}
         {room ? <ReservationSheetButton date={date} sections={[room.section]} prominent={canClaim} /> : null}
 
-        {/* 用途ごとの申請は小さく同じ大きさで横に並べる (v1.81。左右いっぱいのボタンはやめる) */}
+        {/* 用途ごとの申請は小さく同じ大きさで横に並べる (v1.82。左右いっぱいのボタンはやめる) */}
         {canClaim ? (
           <div className="mt-3 grid grid-cols-2 gap-2">
             {(
