@@ -421,7 +421,7 @@ function GridBlock({
     >
       {height >= LABEL_MIN_HEIGHT ? (
         <>
-          {/* 細い列: 短い名前を折り返して出す (v1.83)。1文字ずつ切れてもよいので「何の練習か」を優先する
+          {/* 細い列: 短い名前を折り返して出す (v1.83。72px 以上なら時刻も添える)。1文字ずつ切れてもよいので「何の練習か」を優先する
               (Haru「潰れて何の練習か一目で分からなくなるのは改善しつつ見やすくしたい」) */}
           <span className="line-clamp-3 text-[12px] font-bold leading-[14px] [overflow-wrap:anywhere] @min-[104px]:hidden">
             {drawable.shortLabel}
@@ -432,7 +432,7 @@ function GridBlock({
         </>
       ) : null}
       {compact ? null : (
-        <span className="hidden tabular-nums opacity-80 @min-[104px]:block @min-[104px]:text-[12px]">
+        <span className="hidden tabular-nums opacity-80 @min-[72px]:block @min-[104px]:text-[12px]">
           {drawable.startTime}
           {/* 細い列は2行、広い列は1行に長さを添える */}
           <span className="block @min-[104px]:inline">〜{drawable.endTime}</span>
