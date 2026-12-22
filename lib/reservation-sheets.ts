@@ -5,6 +5,7 @@
  * 「どの月の・どの所在の画像か」だけを持つ。ここは画面から使う純粋な関数。
  */
 
+import { endOfMonth, startOfMonth } from "./time";
 import type { DateString } from "./types";
 
 export const RESERVATION_SHEET_BUCKET = "reservation-sheets";
@@ -145,4 +146,107 @@ export function sheetViewerTitle(sections: readonly string[], month: DateString)
   const monthNumber = Number(month.slice(5, 7));
   const place = sections.join("・");
   return `${place ? `${place} ` : ""}${monthNumber}月の予約表`;
+}
+
+// ---------- CSV と一緒に入れる (v1.80) ----------
+
+/** 1枚の画像を「どの月の・どの所在の・いつからいつまで」として登録するか */
+export interface SheetSpan {
+  month: DateString;
+  sections: string[];
+  /** 空文字はその月のどの日にも出す */
+  dateFrom: string;
+  dateTo: string;
+}
+
+export interface SheetSourceRow {
+  /** どの CSV の行か。手で足した行は null */
+  fileId: string | null;
+  /** CSV の image 列。何枚目のスクショか */
+  image: number | null;
+  /** 日付と部屋が決まっている行だけを渡す */
+  date: DateString;
+  section: string;
+}
+
+/**
+ * 予約の行から、何枚目の画像に何が写っているかを組み立てる。鍵は 1 からの枚数。
+ *
+ * - CSV が複数あるときは、2つ目の CSV の「1枚目」を、1つ目の最後の画像の次に数える
+ * - image 列の無い CSV は、1つで画像1枚とみなす
+ * - 月をまたぐ画像は月ごとに分ける (表は月ごとに持つ。§5.3)
+ */
+export function sheetSpansFromRows(
+  rows: readonly SheetSourceRow[],
+): Map<number, SheetSpan[]> {
+  const byFile = new Map<string, SheetSourceRow[]>();
+  for (const row of rows) {
+    if (row.fileId === null) continue;
+    const list = byFile.get(row.fileId);
+    if (list) list.push(row);
+    else byFile.set(row.fileId, [row]);
+  }
+
+  const result = new Map<number, SheetSpan[]>();
+  let offset = 0;
+  for (const list of byFile.values()) {
+    const numbered = list.some((row) => row.image !== null);
+    let last = 1;
+    for (const row of list) {
+      // 番号のある CSV で番号の抜けた行は、どの画像か決められないので使わない
+      if (numbered && row.image === null) continue;
+      const image = row.image ?? 1;
+      last = Math.max(last, image);
+      addToSpans(result, offset + image, row);
+    }
+    offset += last;
+  }
+  for (const spans of result.values()) {
+    spans.sort((a, b) => a.month.localeCompare(b.month));
+  }
+  return result;
+}
+
+function addToSpans(result: Map<number, SheetSpan[]>, image: number, row: SheetSourceRow) {
+  const month = startOfMonth(row.date);
+  const spans = result.get(image) ?? [];
+  result.set(image, spans);
+  const span = spans.find((s) => s.month === month);
+  if (!span) {
+    spans.push({ month, sections: [row.section], dateFrom: row.date, dateTo: row.date });
+    return;
+  }
+  if (!span.sections.includes(row.section)) span.sections.push(row.section);
+  if (row.date < span.dateFrom) span.dateFrom = row.date;
+  if (row.date > span.dateTo) span.dateTo = row.date;
+}
+
+/** 登録できる形か。所在が1つ以上あり、日がその月の中で前後していない */
+export function isSpanReady(span: SheetSpan): boolean {
+  const { month, dateFrom, dateTo } = span;
+  if (span.sections.length === 0) return false;
+  if (dateFrom && (dateFrom < month || dateFrom > endOfMonth(month))) return false;
+  if (dateTo && (dateTo < month || dateTo > endOfMonth(month))) return false;
+  return !(dateFrom && dateTo && dateFrom > dateTo);
+}
+
+/** どの画像にも写っていない予約の日 (重なりなし・日付順)。載せ忘れに気づくため */
+export function datesWithoutSheet(
+  rows: readonly Pick<SheetSourceRow, "date" | "section">[],
+  spans: readonly SheetSpan[],
+): DateString[] {
+  const missing = new Set<DateString>();
+  for (const row of rows) {
+    const covered = spans.some(
+      (span) =>
+        span.month === startOfMonth(row.date) &&
+        span.sections.includes(row.section) &&
+        sheetCoversDate(
+          { date_from: span.dateFrom || null, date_to: span.dateTo || null },
+          row.date,
+        ),
+    );
+    if (!covered) missing.add(row.date);
+  }
+  return [...missing].sort();
 }

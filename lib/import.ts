@@ -18,9 +18,11 @@
 import { isValidDateString, toMinutes } from "@/lib/time";
 import type { DateString, TimeString } from "@/lib/types";
 
-/** SPEC §9.2 のヘッダ。この4列ちょうどでなければファイル単位でエラー */
+/** SPEC §9.2 のヘッダ。この4列が揃っていなければファイル単位でエラー */
 export const CSV_HEADER = ["date", "start", "end", "room"] as const;
-export const CSV_HEADER_LINE = CSV_HEADER.join(",");
+/** 何枚目のスクショに写っていたか (v1.80)。無い CSV もそのまま受け取る */
+export const CSV_IMAGE_COLUMN = "image";
+export const CSV_HEADER_LINE = [...CSV_HEADER, CSV_IMAGE_COLUMN].join(",");
 
 /** SPEC §8.4: 1ファイル 2MB 以下 */
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -32,11 +34,12 @@ export const MAX_ROWS_PER_REQUEST = 1000;
 export const COORDINATOR_PROMPT = `添付は施設予約サイトの予約一覧のスクリーンショットです。
 予約1件を1行として、次の形式のCSVだけを出力してください(説明文なし)。
 
-date,start,end,room
+date,start,end,room,image
 規則:
 - date は YYYY-MM-DD。和暦「令和N年」は西暦に変換(令和8年=2026年)。
 - start / end は24時間表記 HH:MM のゼロ埋め。「13:00 〜 16:10」→ 13:00 と 16:10。
 - room は部屋名のみ(会館名「八王子市南大沢文化会館」等は除く)。
+- image はその予約が写っているスクリーンショットが何枚目か。添付した順に 1 から数える。
 - ヘッダ行・ページャ・予約以外の行は無視。読み取れない行は出力しない。`;
 
 // ---------- 部屋名の正規化 ----------
@@ -94,6 +97,8 @@ export interface ParsedRow {
   start: TimeString;
   end: TimeString;
   roomRaw: string;
+  /** 何枚目のスクショに写っていたか (v1.80)。書いていない・読めないときは null */
+  image: number | null;
   /** 行単位の不備。null なら妥当 */
   error: string | null;
 }
@@ -126,6 +131,17 @@ function findError(row: {
 }
 
 /**
+ * 「2」「２」「2枚目」を 2 にする。読めない値は null にするだけで、
+ * **行の不備にはしない** (予約そのものの登録には要らない列なので)。
+ */
+export function parseImageNumber(value: string | undefined): number | null {
+  const match = /^([1-9]\d?)(枚目)?$/.exec(
+    (value ?? "").normalize("NFKC").replace(/\s+/g, ""),
+  );
+  return match ? Number(match[1]) : null;
+}
+
+/**
  * 1行を検証する。**不備があっても値はそのまま返す**
  * (確認画面に元の入力を出して、その場で直せるようにするため)。
  */
@@ -134,6 +150,7 @@ export function validateRow(raw: {
   start?: string;
   end?: string;
   room?: string;
+  image?: string;
 }): ParsedRow {
   const row = {
     date: (raw.date ?? "").trim(),
@@ -147,6 +164,7 @@ export function validateRow(raw: {
     start: row.start,
     end: row.end,
     roomRaw: row.room,
+    image: parseImageNumber(raw.image),
     error: findError(row),
   };
 }

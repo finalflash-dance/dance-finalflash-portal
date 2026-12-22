@@ -102,6 +102,8 @@ export function CoordinatorClient({
   const [slotRevision, setSlotRevision] = useState(0);
   const [, setFlowId] = useState<FlowId | null>(null);
   const [autoKey, setAutoKey] = useState(0);
+  // CSV と一緒に予約表を入れたら、下の一覧を読み直す (v1.80)
+  const [sheetsKey, setSheetsKey] = useState(0);
 
   // ?month=…&step=… で来たらその月・手順から (割り振りの案を下書きにしたあと等)
   useEffect(() => {
@@ -251,6 +253,7 @@ export function CoordinatorClient({
               setMonth(imported);
               void monthPlan.reload();
             }}
+            onSheetsAdded={() => setSheetsKey((k) => k + 1)}
             onNext={() => {
               if (schemaV2) {
                 setFlowId("recruit");
@@ -266,7 +269,7 @@ export function CoordinatorClient({
           />
         ) : null}
         {/* 職員に見せる予約表の画像 (v1.70。§6.11)。予約を入れるのと同じ画面に置く */}
-        {step === "import" ? <ReservationSheetsSection month={month} /> : null}
+        {step === "import" ? <ReservationSheetsSection key={sheetsKey} month={month} /> : null}
         {step === "import" ? null : step === "round" ? (
           <RoundStep
             month={month}

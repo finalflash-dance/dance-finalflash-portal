@@ -10,20 +10,20 @@ import {
   RESERVATION_SHEET_BUCKET,
   RESERVATION_SHEET_COLUMNS,
   RESERVATION_SHEET_URL_SECONDS,
-  fitWithin,
   moveSheet,
   sheetDateLabel,
-  sheetPath,
   sheetViewerTitle,
   sortSheets,
   type ReservationSheet,
 } from "@/lib/reservation-sheets";
-import { useRoomSections } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import { endOfMonth } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { DateString } from "@/lib/types";
+
+import { SectionChips, datePillClass } from "./SheetFields";
+import { uploadSheet } from "./upload-sheet";
 
 /**
  * 予約表の画像 (SPEC.md §6.2 Step1-5 / §6.11 / v1.70)
@@ -34,7 +34,6 @@ import type { DateString } from "@/lib/types";
  * 送る前に長辺1600pxの JPEG に縮める (Storage の無料枠に収めるため。§5.3)。
  */
 export function ReservationSheetsSection({ month }: { month: DateString }) {
-  const sections = useRoomSections();
   const fileInput = useRef<HTMLInputElement>(null);
   const [sheets, setSheets] = useState<ReservationSheet[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -94,50 +93,14 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
     if (files.length === 0 || picked.length === 0) return;
     setPending(true);
     setError(null);
-    const supabase = createClient();
-    if (!("storage" in supabase)) {
-      setPending(false);
-      return;
-    }
-    const { data: auth } = await supabase.auth.getUser();
-    let order = (sheets ?? []).reduce((max, sheet) => Math.max(max, sheet.sort_order), -1);
     let added = 0;
     for (const file of files) {
-      try {
-        const image = await shrinkImage(file);
-        const id = crypto.randomUUID();
-        const path = sheetPath(month, id);
-        const { error: uploadError } = await supabase.storage
-          .from(RESERVATION_SHEET_BUCKET)
-          .upload(path, image.blob, { contentType: "image/jpeg", upsert: false });
-        if (uploadError) throw new Error(uploadError.message);
-        order += 1;
-        const { error: insertError } = await supabase.from("reservation_sheets").insert({
-          id,
-          month,
-          sections: picked,
-          path,
-          sort_order: order,
-          width: image.width,
-          height: image.height,
-          date_from: dateFrom || null,
-          date_to: dateTo || null,
-          uploaded_by: auth.user?.id ?? null,
-        });
-        if (insertError) {
-          // 表に入らなかった画像は、どこからも見えないので消しておく
-          await supabase.storage.from(RESERVATION_SHEET_BUCKET).remove([path]);
-          throw new Error(dbErrorMessage("予約表を登録できませんでした", insertError));
-        }
-        added += 1;
-      } catch (e) {
-        setError(
-          e instanceof Error && e.message.startsWith("予約表")
-            ? e.message
-            : `「${file.name}」を送れませんでした。画像のファイルか確かめてください。`,
-        );
+      const failed = await uploadSheet(file, [{ month, sections: picked, dateFrom, dateTo }]);
+      if (failed) {
+        setError(failed);
         break;
       }
+      added += 1;
     }
     setPending(false);
     if (added > 0) {
@@ -267,31 +230,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
           </label>
           <fieldset>
             <legend className="text-[15px] font-semibold">写っている所在</legend>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {sections.map(({ section }) => {
-                const on = picked.includes(section);
-                return (
-                  <label
-                    key={section}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] ${
-                      on ? "bg-[var(--tint)] text-white" : "bg-[var(--cell)]"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="sr-only"
-                      checked={on}
-                      onChange={() =>
-                        setPicked((now) =>
-                          now.includes(section) ? now.filter((s) => s !== section) : [...now, section],
-                        )
-                      }
-                    />
-                    {section}
-                  </label>
-                );
-              })}
-            </div>
+            <SectionChips picked={picked} onChange={setPicked} />
           </fieldset>
           <fieldset>
             <legend className="text-[15px] font-semibold">写っている日</legend>
@@ -307,7 +246,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
                 max={monthEnd}
                 disabled={pending}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className={datePill}
+                className={datePillClass}
               />
               <span className="text-[15px] text-[var(--muted)]">〜</span>
               <input
@@ -318,7 +257,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
                 max={monthEnd}
                 disabled={pending}
                 onChange={(e) => setDateTo(e.target.value)}
-                className={datePill}
+                className={datePillClass}
               />
             </div>
             {datesBackwards ? (
@@ -343,9 +282,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
   );
 }
 
-const datePill = "rounded-[8px] bg-[var(--fill)] px-2.5 py-1.5 text-[16px] tabular-nums outline-none";
-
-function IconButton({
+export function IconButton({
   label,
   d,
   onClick,
@@ -373,25 +310,4 @@ function IconButton({
       </svg>
     </button>
   );
-}
-
-/** 長辺1600pxの JPEG に縮める。小さい画像は大きくしない */
-async function shrinkImage(file: File): Promise<{ blob: Blob; width: number; height: number }> {
-  const bitmap = await createImageBitmap(file);
-  const size = fitWithin(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = size.width;
-  canvas.height = size.height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("canvas");
-  // 透明な PNG の地が黒くならないよう白で塗っておく
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, size.width, size.height);
-  context.drawImage(bitmap, 0, 0, size.width, size.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.85),
-  );
-  if (!blob) throw new Error("toBlob");
-  return { blob, ...size };
 }

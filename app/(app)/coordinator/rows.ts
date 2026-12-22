@@ -19,6 +19,8 @@ export interface Row {
   end: string;
   roomRaw: string;
   roomId: number | null;
+  /** 何枚目のスクショに写っていたか (v1.80)。手で足した行は null */
+  image: number | null;
 }
 
 /**
