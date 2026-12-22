@@ -122,9 +122,12 @@ export function DayGrid({
   onOpenGenre,
   onOpenClaim,
   onOpenFree,
+  hideEmpty = false,
 }: {
   date: DateString;
   blocks: DayBlock[];
+  /** 部屋の予約が無い日に「練習予定はありません」を出さない。表の上にほかの予定を出しているとき (v1.88) */
+  hideEmpty?: boolean;
   currentUserId: string;
   myGenres?: ClaimGenreOption[];
   myNumbers?: ClaimNumberOption[];
@@ -173,6 +176,7 @@ export function DayGrid({
   const drawables = blocks.flatMap(toDrawables);
 
   if (flatRooms.length === 0) {
+    if (hideEmpty) return null;
     return (
       <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-[15px] text-[var(--muted)]">
         {formatDateLabel(date)} の練習予定はありません

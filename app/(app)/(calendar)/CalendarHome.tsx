@@ -586,9 +586,27 @@ export function CalendarHome({
             }
           >
             {dayView === "rooms" && !isOb ? (
+              <>
+              {/* 部屋の表に入らない予定 (イベント・締切・ナンバー練・スタ練) を表の上に出す (v1.88。
+                  Haru「部屋だとこういった予定が見えないのを修正したい」) */}
+              <OutsideRoomsList
+                date={selectedDate}
+                entries={entries.filter((entry) => entry.date === selectedDate)}
+                otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
+                blocks={dayBlocks}
+                onSelect={setSelected}
+                onOpenNumber={(id) => router.push(`/numbers/${id}`)}
+              />
               <DayGrid
                 date={selectedDate}
                 blocks={dayBlocks}
+                hideEmpty={hasOutsideRoomEntries(
+                  [
+                    ...entries.filter((entry) => entry.date === selectedDate),
+                    ...otherNumberEntries.filter((entry) => entry.date === selectedDate),
+                  ],
+                  dayBlocks,
+                )}
                 currentUserId={currentUserId}
                 myGenres={myGenres}
                 myNumbers={numbers}
@@ -640,6 +658,7 @@ export function CalendarHome({
                   });
                 }}
               />
+              </>
             ) : (
               <DayContent
                 date={selectedDate}
@@ -2119,6 +2138,93 @@ function DayContent({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 部屋の表に描けない予定 (v1.88)。イベント・締切 (サークル全体のもの、終日や複数日も)、
+ * ナンバー練 (場所は自由に書く)、スタ練 (学外のスタジオ)。
+ * 部屋で申請したナンバー練は表に同じナンバーのコマが出るので、ここでは重ねて出さない
+ */
+function outsideRoomEntries(entries: Entry[], blocks: DayBlock[]): Entry[] {
+  const claimedNumbers = new Set(
+    blocks.flatMap((block) =>
+      block.claims
+        .filter((claim) => claim.usageType === "number" && claim.numberId)
+        .map((claim) => `${claim.numberId}|${claim.startTime}|${claim.endTime}`),
+    ),
+  );
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const event = entry.event;
+    if (event.kind !== "event" && event.kind !== "deadline" && event.kind !== "number" && event.kind !== "studio") {
+      return false;
+    }
+    if (
+      event.kind === "number" &&
+      claimedNumbers.has(`${event.numberId}|${entry.startTime}|${entry.endTime}`)
+    ) {
+      return false;
+    }
+    const key = `${event.kind}-${event.sourceId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function hasOutsideRoomEntries(entries: Entry[], blocks: DayBlock[]): boolean {
+  return outsideRoomEntries(entries, blocks).length > 0;
+}
+
+function OutsideRoomsList({
+  date,
+  entries,
+  otherNumbers,
+  blocks,
+  onSelect,
+  onOpenNumber,
+}: {
+  date: DateString;
+  entries: Entry[];
+  /** 3役が足した、参加していないナンバーの練習。押すと一覧と同じくナンバーの画面へ */
+  otherNumbers: Entry[];
+  blocks: DayBlock[];
+  onSelect: (event: MyEvent) => void;
+  onOpenNumber: (numberId: string) => void;
+}) {
+  const others = new Set(otherNumbers);
+  const list = sortEntries(outsideRoomEntries([...entries, ...otherNumbers], blocks));
+  if (list.length === 0) return null;
+  const rows: Row[] = list.map((entry) => {
+    const event = entry.event;
+    const note = event.lastDate
+      ? multiDayNote(event, date)
+      : spanNote(entry.part, event.startTime, event.endTime);
+    const dueNote =
+      event.kind === "deadline" ? (event.dueTime ? `${event.dueTime}まで` : "この日中") : null;
+    return {
+      key: `${event.kind}-${event.sourceId}-${entry.date}`,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      wholeDay: isWholeDayEntry(entry),
+      title: event.title,
+      subtitle: [event.location, note, dueNote].filter(Boolean).join(" · "),
+      color: eventColor(event),
+      pale: false,
+      important: event.important,
+      onClick:
+        others.has(entry) && event.numberId
+          ? () => onOpenNumber(event.numberId!)
+          : () => onSelect(event),
+    };
+  });
+  return (
+    <ul className={`${groupClass} mb-3`}>
+      {rows.map((row) => (
+        <ListRow key={row.key} row={row} />
+      ))}
+    </ul>
   );
 }
 
