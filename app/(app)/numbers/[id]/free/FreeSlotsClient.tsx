@@ -122,11 +122,14 @@ export function FreeSlotsClient({
           freeRooms={freeRooms}
           onSelectDate={selectDate}
           onChangeMonth={(diff) => {
-            // 同じ日付の前後の月へ (月末を越える日は、その月の末日に寄せる。今月に戻るときは今日から)
+            // その月でいちばん早い空きの日へ。無ければ同じ日付 (月末を越える日は、その月の末日に寄せる)
             const { year, month } = parseDate(addMonths(selectedDate, diff));
             const { day } = parseDate(selectedDate);
             const next = formatDate(year, month, Math.min(day, daysInMonth(year, month)));
-            selectDate(next < today && next >= startOfMonth(today) ? today : next);
+            const free = [...freeRooms.keys()]
+              .filter((date) => startOfMonth(date) === startOfMonth(next))
+              .sort()[0];
+            selectDate(free ?? (next < today && next >= startOfMonth(today) ? today : next));
           }}
         />
       </div>
@@ -190,9 +193,12 @@ export function FreeSlotsClient({
                       <span className="block truncate text-[16px] font-semibold leading-[20px]">
                         {room?.name ?? "?"}
                       </span>
-                      <span className="block truncate text-[14px] leading-[20px] text-[var(--muted)]">
-                        {room?.section}
-                      </span>
+                      {/* 部屋の名前に所在が入っていれば (「スタジオ101(7号館)」) 繰り返さない */}
+                      {room && !room.name.includes(room.section) ? (
+                        <span className="block truncate text-[14px] leading-[20px] text-[var(--muted)]">
+                          {room.section}
+                        </span>
+                      ) : null}
                     </span>
                     <span aria-hidden className="text-[18px] text-[var(--muted)]">
                       ›
