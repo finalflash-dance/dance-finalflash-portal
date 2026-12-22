@@ -99,6 +99,8 @@
    */
   --slot-open-bg: #f1f5f9;
   --slot-open-fg: #334155;
+  /* ホームの部屋の表の空き (v1.81)。白い地と見分けられる濃さ。文字 #334155 と 8:1 以上 */
+  --slot-free-bg: #e2e7ee;
   --slot-unavailable-bg: #cbd5e1;
   --slot-unavailable-fg: #475569;
   --slot-claimed-bg: #64748b;
@@ -190,6 +192,7 @@
   /* 背景より少しだけ明るい面にする。白いままだと光る板が並ぶ */
   --slot-open-bg: #39414b;
   --slot-open-fg: #cdd9e5;
+  --slot-free-bg: #3f4854;
   --slot-unavailable-bg: #2b3138;
   --slot-unavailable-fg: #9aa5b1;
   --slot-claimed-bg: #5a6673;
@@ -537,7 +540,8 @@
   .toast-in,
   .toast-out,
   .rise-in,
-  .select-pop {
+  .select-pop,
+  .float-up {
     animation: none;
   }
 }
@@ -713,6 +717,16 @@ h3 {
 }
 .dialog-pop {
   animation: dialog-pop 0.32s var(--ease-spring);
+}
+/* 中央の小さな窓 (v1.81)。下から少し浮き上がって出る (Haru「下からホバーする感じは維持しつつ」) */
+@keyframes float-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 48px, 0) scale(0.96);
+  }
+}
+.float-up {
+  animation: float-up 0.42s var(--ease-spring);
 }
 .dialog-float {
   background: color-mix(in srgb, var(--background) 94%, transparent);

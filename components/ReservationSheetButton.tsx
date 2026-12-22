@@ -28,12 +28,18 @@ export function ReservationSheetButton({
   date,
   location,
   sections: givenSections,
+  prominent = false,
 }: {
   date: DateString;
   /** 予定の場所 (部屋の名前。まとめた練習は「・」でつないだもの) */
   location?: string;
   /** 所在が分かっているとき (空き申請の窓) はこちらを渡す */
   sections?: string[];
+  /**
+   * 大きく出す (v1.81)。空きコマの窓では予約表を見るのが主な用事なので、
+   * 申請のボタンより目立たせる (Haru「基本予約票が見えるボタンを大きくして」)
+   */
+  prominent?: boolean;
 }) {
   const rooms = useRooms();
   const sections = useMemo(
@@ -76,14 +82,18 @@ export function ReservationSheetButton({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-3 flex w-full items-center gap-2 rounded-xl bg-[var(--cell)] px-3.5 py-2.5 text-left text-[15px] font-semibold text-[var(--tint)] active:opacity-70"
+        className={
+          prominent
+            ? "mt-4 flex w-full items-center gap-3 rounded-2xl bg-[var(--primary)] px-4 py-4 text-left text-[17px] font-bold text-[var(--primary-fg)] active:opacity-80"
+            : "mt-3 flex w-full items-center gap-2 rounded-xl bg-[var(--cell)] px-3.5 py-2.5 text-left text-[15px] font-semibold text-[var(--tint)] active:opacity-70"
+        }
       >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+        <svg viewBox="0 0 24 24" width={prominent ? 20 : 16} height={prominent ? 20 : 16} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6" />
         </svg>
         <span className="flex-1">施設の予約表</span>
-        <span className="text-[13px] font-normal text-[var(--muted)] tabular-nums">{sheets.length}枚</span>
-        <span aria-hidden className="text-[var(--muted)]">›</span>
+        <span className={`text-[13px] font-normal tabular-nums ${prominent ? "opacity-80" : "text-[var(--muted)]"}`}>{sheets.length}枚</span>
+        <span aria-hidden className={prominent ? "opacity-80" : "text-[var(--muted)]"}>›</span>
       </button>
       {open ? (
         <ReservationSheetViewer
