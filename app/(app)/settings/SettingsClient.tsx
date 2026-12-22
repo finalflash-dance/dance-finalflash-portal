@@ -559,6 +559,7 @@ function SubgenreSection({
     <SettingsGroup
       title="サブジャンル"
       icon="genre"
+      anchor="genre"
       summary={[values[2], values[3]]
         .map((id) => (id ? GENRE_BY_ID.get(id)?.code : null))
         .filter(Boolean)

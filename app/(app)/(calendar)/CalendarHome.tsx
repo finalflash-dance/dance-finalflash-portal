@@ -127,7 +127,7 @@ interface Filter {
 }
 const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers: [] };
 
-/** 「時間」は v1.82 でやめた (Haru「時間ビューは一旦消そう」)。保存済みの "time" は一覧として読む */
+/** 「時間」は v1.83 でやめた (Haru「時間ビューは一旦消そう」)。保存済みの "time" は一覧として読む */
 type DayView = "list" | "rooms";
 
 /**
@@ -2181,7 +2181,7 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
         ? "終日"
         : `${event.startTime}〜${event.endTime}`;
 
-  // 画面の中央の窓 (v1.82。Haru「画面中央に情報を表示して、外側をタップしたら消えるようにしたい」)
+  // 画面の中央の窓 (v1.83。Haru「画面中央に情報を表示して、外側をタップしたら消えるようにしたい」)
   return (
     <CenterCard
       label={event.kind === "deadline" ? "締切" : "イベント"}

@@ -332,7 +332,7 @@ export function AttendanceSheet({
     router.refresh();
   }
 
-  // 公式練を空きにする (v1.81 / SPEC §6.4.2)。折衝・3役が、今日から先の公式練で使う。
+  // 公式練を空きにする (v1.82 / SPEC §6.4.2)。折衝・3役が、今日から先の公式練で使う。
   // 公開済みかどうかとジャンルはサーバーが確かめる (下書きのコマは窓に出てこない)
   const role = useRole();
   const canVacate =
