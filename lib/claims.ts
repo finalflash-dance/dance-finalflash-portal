@@ -50,7 +50,48 @@ export interface ClaimNumberOption {
 
 export type ClaimTargetInput =
   | { usageType: "genre"; genreId: number | null; numberId?: null }
-  | { usageType: "number"; genreId?: null; numberId: string | null };
+  | { usageType: "number"; genreId?: null; numberId: string | null }
+  | { usageType: EventClaimType; genreId?: null; numberId?: null };
+
+/** 申請シートで選べる用途 */
+export type ClaimChoice = Exclude<ClaimUsageType, "legacy">;
+export type EventClaimType = "battle" | "session";
+
+/**
+ * サークルの催しとしての用途 (SPEC §6.1)。申請・取り消しできるのは折衝・3役・オーガナイザー (§3.9)
+ */
+export const EVENT_CLAIM_LABELS: Record<EventClaimType, string> = {
+  battle: "バトル",
+  session: "セッション会",
+};
+
+export function isEventClaim(
+  usageType: ClaimUsageType | null | undefined,
+): usageType is EventClaimType {
+  return usageType === "battle" || usageType === "session";
+}
+
+/** 空きコマの窓に並べる申請のボタン */
+export function claimChoices(
+  canClaimForEvent: boolean,
+): { usageType: ClaimChoice; label: string }[] {
+  return [
+    { usageType: "genre", label: "ジャンル練を申請" },
+    { usageType: "number", label: "ナンバー練を申請" },
+    ...(canClaimForEvent
+      ? ([
+          { usageType: "battle", label: "バトルを申請" },
+          { usageType: "session", label: "セッション会を申請" },
+        ] as const)
+      : []),
+  ];
+}
+
+/** 窓の見出し。旧データの申請は用途が分からないので、表示名だけ */
+export function claimTitle(claim: Parameters<typeof claimDisplayLabel>[0]): string {
+  const label = claimDisplayLabel(claim);
+  return claim.usageType && claim.usageType !== "legacy" ? `${label}(空き申請)` : label;
+}
 
 export interface TimeRange {
   startTime: TimeString;
@@ -177,6 +218,7 @@ export function validateClaimTarget(
   myGenres: readonly ClaimGenreOption[],
   myNumbers: readonly ClaimNumberOption[],
 ): ClaimValidation {
+  if (isEventClaim(target.usageType)) return { ok: true };
   if (target.usageType === "genre") {
     if (target.genreId === null) {
       return { ok: false, message: "ジャンルを選んでください。" };
@@ -235,6 +277,7 @@ export function claimDisplayLabel(
     if (claim.numberMasked) return "ナンバー練";
     return claim.numberName?.trim() || "ナンバー練";
   }
+  if (isEventClaim(claim.usageType)) return EVENT_CLAIM_LABELS[claim.usageType];
   return claim.purpose?.trim() || "空き申請";
 }
 

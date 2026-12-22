@@ -4,6 +4,8 @@ export const USAGE_LABELS = {
   official: "公式練",
   claim_genre: "ジャンル練",
   claim_number: "ナンバー練",
+  claim_battle: "バトル",
+  claim_session: "セッション会",
   legacy: "旧申請",
 } as const;
 
@@ -11,7 +13,7 @@ export type UsageKind = keyof typeof USAGE_LABELS;
 /** usage = ジャンル・ナンバーの使用記録 (v1.65 の既定) */
 export type View = "usage" | "summary" | "matrix" | "timeline";
 /** 使用記録で見る側 */
-export type UsageSide = "genre" | "number";
+export type UsageSide = "genre" | "number" | "event";
 export interface UsageEntry {
   id: string;
   date: string;
@@ -60,6 +62,7 @@ export function historyFilters(query: Query, today: string): HistoryFilters {
   const requestedEnd = validDate(get("to")) && get("to") >= from ? get("to") : today;
   const kind = get("kind");
   const view = get("view");
+  const side = get("side");
   const room = Number(get("room"));
   return {
     from,
@@ -69,7 +72,7 @@ export function historyFilters(query: Query, today: string): HistoryFilters {
     kind: Object.hasOwn(USAGE_LABELS, kind) ? kind as UsageKind : "",
     group: get("group").trim().slice(0, 100),
     view: view === "summary" || view === "matrix" || view === "timeline" ? view : "usage",
-    side: get("side") === "number" ? "number" : "genre",
+    side: side === "number" || side === "event" ? side : "genre",
   };
 }
 
@@ -95,6 +98,7 @@ export function historyCsvRows(entries: UsageEntry[]) {
 export function usageSideOf(kind: UsageKind): UsageSide | null {
   if (kind === "official" || kind === "claim_genre") return "genre";
   if (kind === "claim_number") return "number";
+  if (kind === "claim_battle" || kind === "claim_session") return "event";
   return null;
 }
 

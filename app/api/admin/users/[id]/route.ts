@@ -4,14 +4,14 @@ import { graduateToOb, makeViewer, writeAuditLog } from "@/lib/admin";
 import { dummyEmail } from "@/lib/auth/email";
 import { requireRole } from "@/lib/auth/guard";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
-import { GENRES } from "@/lib/constants";
+import { GENRES, isActiveMember } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Profile, Role } from "@/lib/types";
 
 /**
  * PATCH /api/admin/users/[id]  (SPEC.md §8.9 / §6.5 / §6.5.1)
  *
- * admin が他ユーザーの `role` / `display_name` / `main_genre_id` / `generation`
+ * admin が他ユーザーの `role` / `is_organizer` / `display_name` / `main_genre_id` / `generation`
  * を変更する。**username は `{期}{1ジャンコード}{名前}` なので自動で再生成する** —
  * 3項目のどれが変わってもログインIDが変わるため、呼び出し側は返ってきた
  * username を本人に必ず伝えること。
@@ -31,6 +31,8 @@ const ROLES = ["ob", "member", "coordinator", "admin", "viewer"] as const;
 const schema = z
   .object({
     role: z.enum(ROLES).optional(),
+    /** オーガナイザーの印 (§3.9)。role とは別に付け外しする */
+    isOrganizer: z.boolean().optional(),
     displayName: z
       .string()
       .trim()
@@ -105,6 +107,22 @@ export async function PATCH(
     );
   }
 
+  // オーガナイザーは現役だけ (§3.9)。0043 の列が無い DB では触らない
+  const nextRole: Role = patch.role ?? target.role;
+  const hasOrganizer = target.is_organizer !== undefined;
+  if (patch.isOrganizer && !hasOrganizer) {
+    return Response.json(
+      { error: "オーガナイザーを付けるにはデータベース更新(0043)の適用が必要です。" },
+      { status: 503 },
+    );
+  }
+  if (patch.isOrganizer && !isActiveMember(nextRole)) {
+    return Response.json(
+      { error: "OB/OGと閲覧のみの人はオーガナイザーにできません。" },
+      { status: 400 },
+    );
+  }
+
   // ---- username の再生成と重複チェック ----
   const nextGeneration = patch.generation ?? target.generation;
   const nextGenreId = patch.mainGenreId ?? target.main_genre_id;
@@ -165,6 +183,10 @@ export async function PATCH(
   if (patch.role !== undefined && !graduating && !toViewer) {
     update.role = patch.role;
   }
+
+  // OB・閲覧のみにしたときは DB のトリガ (0043) が外すので、ここでは触らない
+  const nextOrganizer = isActiveMember(nextRole) && (patch.isOrganizer ?? target.is_organizer ?? false);
+  if (hasOrganizer && isActiveMember(nextRole)) update.is_organizer = nextOrganizer;
 
   const { error: updateError } = await admin
     .from("profiles")
@@ -237,7 +259,6 @@ export async function PATCH(
     }
   }
 
-  const nextRole: Role = patch.role ?? target.role;
   const warning = await writeAuditLog(admin, {
     actorId: actor.user_id,
     targetUserId: id,
@@ -258,6 +279,7 @@ export async function PATCH(
         main_genre_id: target.main_genre_id,
         display_name: target.display_name,
         role: target.role,
+        ...(hasOrganizer ? { is_organizer: target.is_organizer } : {}),
       },
       after: {
         username: nextUsername,
@@ -265,6 +287,7 @@ export async function PATCH(
         main_genre_id: nextGenreId,
         display_name: nextDisplayName,
         role: nextRole,
+        ...(hasOrganizer ? { is_organizer: nextOrganizer } : {}),
       },
     },
   });
@@ -275,6 +298,7 @@ export async function PATCH(
     generation: nextGeneration,
     mainGenreId: nextGenreId,
     displayName: nextDisplayName,
+    ...(hasOrganizer ? { isOrganizer: nextOrganizer } : {}),
     ...(warning ? { warning } : {}),
   });
 }

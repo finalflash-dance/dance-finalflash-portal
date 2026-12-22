@@ -20,6 +20,7 @@ export interface StaffHubRound {
 export function StaffHub({
   round,
   isAdmin,
+  showCoordinator = true,
   showEvents,
   memberCount,
   inviteLabel,
@@ -27,6 +28,8 @@ export function StaffHub({
 }: {
   round: StaffHubRound | null;
   isAdmin: boolean;
+  /** 折衝の画面を使えるか。オーガナイザーだけの人には出さない (§3.9) */
+  showCoordinator?: boolean;
   showEvents: boolean;
   /** 3役だけ。メンバーの人数 */
   memberCount: number | null;
@@ -65,35 +68,37 @@ export function StaffHub({
     <main className="mx-auto max-w-2xl space-y-6 px-4 pb-8 pt-2">
       <h1 className="text-[34px] font-bold leading-tight">運営</h1>
 
-      <Link
-        href="/coordinator"
-        prefetch
-        className="block rounded-[20px] bg-[var(--cell)] px-4 pb-3.5 pt-3.5 active:opacity-70"
-      >
-        <span className="flex items-center gap-3">
-          <IconTile>
-            <ShuffleIcon />
-          </IconTile>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[17px] font-bold leading-snug">折衝</span>
-            <span className="block truncate text-[15px] text-[var(--muted)]">
-              {round ? `${round.month}月 ・ ${round.stage}` : "受付中の回はありません"}
+      {showCoordinator ? (
+        <Link
+          href="/coordinator"
+          prefetch
+          className="block rounded-[20px] bg-[var(--cell)] px-4 pb-3.5 pt-3.5 active:opacity-70"
+        >
+          <span className="flex items-center gap-3">
+            <IconTile>
+              <ShuffleIcon />
+            </IconTile>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-bold leading-snug">折衝</span>
+              <span className="block truncate text-[15px] text-[var(--muted)]">
+                {round ? `${round.month}月 ・ ${round.stage}` : "受付中の回はありません"}
+              </span>
             </span>
+            <Chevron />
           </span>
-          <Chevron />
-        </span>
-        <span className="mt-3 grid grid-cols-4 gap-1" aria-hidden>
-          {[0, 1, 2, 3].map((i) => (
-            <span
-              key={i}
-              className={`h-1 rounded-full ${
-                round && i < Math.max(round.done, 1) ? "bg-[var(--tint-solid)]" : "bg-[var(--fill)]"
-              }`}
-            />
-          ))}
-        </span>
-        {round ? <span className="sr-only">4つの手順のうち{round.done}つ済み</span> : null}
-      </Link>
+          <span className="mt-3 grid grid-cols-4 gap-1" aria-hidden>
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className={`h-1 rounded-full ${
+                  round && i < Math.max(round.done, 1) ? "bg-[var(--tint-solid)]" : "bg-[var(--fill)]"
+                }`}
+              />
+            ))}
+          </span>
+          {round ? <span className="sr-only">4つの手順のうち{round.done}つ済み</span> : null}
+        </Link>
+      ) : null}
 
       {plans.length ? <Group title="予定" rows={plans} /> : null}
       {people.length ? <Group title="人" rows={people} /> : null}

@@ -15,10 +15,13 @@ import {
   secondaryButtonClass,
 } from "@/components/ui";
 import {
+  EVENT_CLAIM_LABELS,
   freeRanges,
+  isEventClaim,
   stepOptions,
   validateClaim,
   validateClaimTarget,
+  type ClaimChoice,
   type ClaimGenreOption,
   type ClaimNumberOption,
 } from "@/lib/claims";
@@ -27,6 +30,7 @@ import {
   GENRE_COLORS,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
+import { useCanClaimForEvent } from "@/lib/role";
 import { useRoomById } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
@@ -48,7 +52,8 @@ import type { DateString } from "@/lib/types";
  *
  * 1. 対象部屋の当日タイムバー(9〜22時)を描画。不可・公式練・申請済は塞がった表示
  * 2. 空き範囲内で開始/終了を10分刻みで選択(同日・同部屋の既存申請すべてと重複させない)
- * 3. 用途は「ジャンル練(自分の1・2・3ジャン)」か「ナンバー練(参加中ナンバー)」のみ
+ * 3. 用途は「ジャンル練(自分の1・2・3ジャン)」か「ナンバー練(参加中ナンバー)」。
+ *    折衝・3役・オーガナイザーには「バトル」「セッション会」も出す (§3.9)
  * 4. 確認画面: 申請場所 / 申請日時 / 用途 / メモ →「はい/いいえ」
  * 5. claims へ insert。排他制約違反(23P01)は必ず起こりうるので最新状態を取り直す
  */
@@ -88,7 +93,7 @@ export function ClaimSheet({
   /** 参加中のナンバー一覧。未指定時はシート内で取得する */
   myNumbers?: ClaimNumberOption[];
   /** 空きコマの窓で押したボタン (ジャンル練・ナンバー練。v1.73) */
-  initialUsageType?: "genre" | "number";
+  initialUsageType?: ClaimChoice;
   /** ナンバーの空き時間から開いたとき。用途とナンバーは決まっているので選ばせない (§6.3) */
   numberOnly?: boolean;
   onClose: () => void;
@@ -99,7 +104,8 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
-  const [usageType, setUsageType] = useState<"genre" | "number">(
+  const canClaimForEvent = useCanClaimForEvent();
+  const [usageType, setUsageType] = useState<ClaimChoice>(
     numberOnly ? "number" : initialUsageType,
   );
 
@@ -277,8 +283,10 @@ export function ClaimSheet({
   const timeValidation = validateClaim(slot, roomClaims, startTime, endTime);
   const targetValidation = validateClaimTarget(
     usageType === "genre"
-      ? { usageType: "genre", genreId: selectedGenreId }
-      : { usageType: "number", numberId: selectedNumberId },
+      ? { usageType, genreId: selectedGenreId }
+      : usageType === "number"
+        ? { usageType, numberId: selectedNumberId }
+        : { usageType },
     resolvedGenres,
     resolvedNumbers,
   );
@@ -289,7 +297,9 @@ export function ClaimSheet({
   const targetLabel =
     usageType === "genre"
       ? `${selectedGenre?.code ?? "ジャンル"}練`
-      : selectedNumber?.name ?? "ナンバー練";
+      : isEventClaim(usageType)
+        ? EVENT_CLAIM_LABELS[usageType]
+        : (selectedNumber?.name ?? "ナンバー練");
 
   async function submit() {
     if (!validation.ok) return;
@@ -316,7 +326,7 @@ export function ClaimSheet({
 
     // マイグレーション 0034 未適用の環境でも動作させるフォールバック。
     // ナンバー名は平文メモに入れない (非参加者にも見える旧列のため)。
-    if (insertError && isMissingRelation(insertError)) {
+    if (insertError && isMissingRelation(insertError) && !isEventClaim(usageType)) {
       const fallbackPurpose =
         usageType === "genre"
           ? trimmedPurpose
@@ -351,7 +361,9 @@ export function ClaimSheet({
       }
       if (insertError.code === INSUFFICIENT_PRIVILEGE) {
         setError(
-          "所属しているジャンル・ナンバー、または公開中の空き枠の中で申請してください。",
+          isEventClaim(usageType)
+            ? "申請できませんでした。公開中の空き枠の中か、オーガナイザーの権限があるかを確かめてください。"
+            : "所属しているジャンル・ナンバー、または公開中の空き枠の中で申請してください。",
         );
         return;
       }
@@ -441,6 +453,12 @@ export function ClaimSheet({
                   options={[
                     { value: "genre", label: "ジャンル練" },
                     { value: "number", label: "ナンバー練" },
+                    ...(canClaimForEvent
+                      ? [
+                          { value: "battle" as const, label: EVENT_CLAIM_LABELS.battle },
+                          { value: "session" as const, label: EVENT_CLAIM_LABELS.session },
+                        ]
+                      : []),
                   ]}
                 />
               </div>
@@ -451,7 +469,13 @@ export function ClaimSheet({
                 blocks={roomBlocks}
                 available={range}
                 selected={{ startTime, endTime }}
-                selectedLabel={usageType === "genre" ? "ジャンル練" : "ナンバー練"}
+                selectedLabel={
+                  isEventClaim(usageType)
+                    ? EVENT_CLAIM_LABELS[usageType]
+                    : usageType === "genre"
+                      ? "ジャンル練"
+                      : "ナンバー練"
+                }
               />
 
               <div className="flex-1 space-y-3">
@@ -475,7 +499,7 @@ export function ClaimSheet({
                   />
                 </div>
 
-                {numberOnly ? null : usageType === "genre" ? (
+                {numberOnly || isEventClaim(usageType) ? null : usageType === "genre" ? (
                   <div>
                     <span className="block text-[15px] font-medium">
                       対象ジャンル
@@ -595,7 +619,11 @@ export function ClaimSheet({
                     onChange={(e) => setPurpose(e.target.value)}
                     maxLength={40}
                     placeholder={
-                      usageType === "genre" ? "基礎練など" : "振付確認など"
+                      isEventClaim(usageType)
+                        ? "催しの名前など"
+                        : usageType === "genre"
+                          ? "基礎練など"
+                          : "振付確認など"
                     }
                   />
                 </label>
