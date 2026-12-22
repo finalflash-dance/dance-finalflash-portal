@@ -17,17 +17,18 @@ import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { SlotNoteSection } from "@/components/SlotNoteSection";
 import { GroupHeader } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
-import { OFF_ROSTER_ROLES } from "@/lib/constants";
 import { formatSpanRange } from "@/lib/day-span";
+import { loadGenreAudience } from "@/lib/genre-audience";
 import { memberCodeLabel, splitMemberName } from "@/lib/member-name";
 import { dbErrorMessage } from "@/lib/error-message";
-import { useCanWrite } from "@/lib/role";
+import { useCanWrite, useRole } from "@/lib/role";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatDateLabel,
   formatTimeRange,
+  todayInTokyo,
 } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { AttendanceStatus, DateString } from "@/lib/types";
@@ -331,6 +332,49 @@ export function AttendanceSheet({
     router.refresh();
   }
 
+  // 公式練を空きにする (v1.80 / SPEC §6.4.2)。折衝・3役が、今日から先の公式練で使う。
+  // 公開済みかどうかとジャンルはサーバーが確かめる (下書きのコマは窓に出てこない)
+  const role = useRole();
+  const canVacate =
+    target.kind === "slot" &&
+    (role === "coordinator" || role === "admin") &&
+    date >= todayInTokyo();
+
+  async function vacateSlot() {
+    if (target.kind !== "slot") return;
+    if (
+      !await confirmAction({
+        message: `${formatDateLabel(date)} ${formatTimeRange(startTime, endTime)}\n${location}\n\nこの公式練を空きにしますか? 対象の人に中止のお知らせが届きます。出欠の記録は消えます。`,
+        confirmLabel: "空きにする",
+        destructive: true,
+      })
+    ) {
+      return;
+    }
+    setPending(true);
+    setError(null);
+    const response = await fetch("/api/slots/vacate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: target.ids }),
+    }).catch(() => null);
+    setPending(false);
+    const body = (await response?.json().catch(() => null)) as
+      | { notified?: number; error?: string }
+      | null;
+    if (!response || (!response.ok && response.status !== 207)) {
+      setError(body?.error ?? "空きにできませんでした。通信を確かめてもう一度お試しください。");
+      return;
+    }
+    showToast(
+      response.status === 207
+        ? "空きにしました(お知らせは送れませんでした)"
+        : `空きにしました。${body?.notified ?? 0}人にお知らせしました`,
+    );
+    onClose();
+    router.refresh();
+  }
+
   // 人数の帯 (v1.45)。状態ごとの人数と、押したら絞り込む
   const [filter, setFilter] = useState<Bucket | null>(null);
   // 「出席」を答えられない DB (v1.49) では、行が無い人は出席 (前のやり方)
@@ -617,6 +661,19 @@ export function AttendanceSheet({
             </>
           )}
 
+          {canVacate ? (
+            <section className="pt-1">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={vacateSlot}
+                className="w-full rounded-xl border border-[var(--danger-fg)] py-3 text-[15px] font-semibold text-[var(--danger-fg)] disabled:opacity-40"
+              >
+                {pending ? "空きにしています…" : "公式練をやめて空きにする"}
+              </button>
+            </section>
+          ) : null}
+
           {cancellableClaimId && canWrite ? (
             <section className="pt-1">
               <button
@@ -824,12 +881,7 @@ async function loadStudioParticipants(
   );
 }
 
-/**
- * そのジャンルを1〜3ジャンに持つ現役 (SPEC §6.4.2)。
- *
- * 公式練とスタ練で共用する。どちらも対象期を持ち (v1.25)、
- * `null` なら期を問わない。**条件を2か所に持たない**ため関数を1つにしてある。
- */
+/** そのジャンルを1〜3ジャンに持つ現役 (SPEC §6.4.2)。条件は lib/genre-audience.ts に1つだけ置く */
 async function loadGenreParticipants(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
@@ -837,50 +889,7 @@ async function loadGenreParticipants(
   generations: number[] | null,
   date: DateString,
 ): Promise<People> {
-  // 2/3ジャンでそのジャンルを持つ人を先に集める。
-  // profiles 側の or 条件に流し込むため。
-  // **練習の日のサブジャンルで見る** (v1.32.5)。カレンダー (v1.31.9) と
-  // 出欠の書き込み条件 (mod_att, 0023) と同じ判定にする
-  let { data: subgenres, error: periodError } = await supabase
-    .from("user_subgenre_periods")
-    .select("user_id")
-    .eq("genre_id", genreId)
-    .lte("from_date", date)
-    .or(`to_date.is.null,to_date.gte.${date}`);
-  // 0022 を流していない DB では期間の表が無い (v1.49)。今の2/3ジャンで見る (前のやり方)
-  if (isMissingRelation(periodError)) {
-    ({ data: subgenres, error: periodError } = await supabase
-      .from("user_subgenres")
-      .select("user_id")
-      .eq("genre_id", genreId));
-  }
-  const subIds = ((subgenres ?? []) as { user_id: string }[]).map(
-    (row) => row.user_id,
-  );
-
-  const filter = subIds.length
-    ? `main_genre_id.eq.${genreId},user_id.in.(${subIds.join(",")})`
-    : `main_genre_id.eq.${genreId}`;
-
-  // 現役だけ。閲覧のみ (v1.30) はジャンルを持っていても参加者に出さない
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("user_id, username, generation")
-    .not("role", "in", OFF_ROSTER_ROLES)
-    .or(filter);
-
-  if (error) {
-    return { people: [], error: dbErrorMessage("参加者を取得できませんでした", error) };
-  }
-
-  return {
-    people: (
-      (data ?? []) as { user_id: string; username: string; generation: number }[]
-    )
-      // 対象期の判定は JS 側で。配列の包含は件数が少なく、条件が読みやすい
-      .filter((row) => generations === null || generations.includes(row.generation))
-      .map((row) => ({ userId: row.user_id, username: row.username })),
-  };
+  return loadGenreAudience(supabase, genreId, generations, date);
 }
 
 /** ナンバー練の参加者: そのナンバーのメンバー。非メンバーには RLS が0件を返す */
