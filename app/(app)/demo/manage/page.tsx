@@ -12,6 +12,7 @@ export default function DemoManage() {
       events={data.events}
       deadlines={data.deadlines}
       announcements={data.announcements}
+      askGenreAvailable
       loadError={null}
     />
   );

@@ -50,6 +50,7 @@ export function ManageClient({
   deadlines,
   announcements,
   periodsAvailable = false,
+  askGenreAvailable = false,
   loadError,
 }: {
   currentUserId: string;
@@ -60,6 +61,8 @@ export function ManageClient({
   announcements: Announcement[];
   /** 対象期の期間 (v1.51)。3役だけ・0030 のある DB だけ */
   periodsAvailable?: boolean;
+  /** 締切の「終わったらジャンルを確認」。0042 のある DB だけ */
+  askGenreAvailable?: boolean;
   loadError: string | null;
 }) {
   const [tab, setTab] = useState<Tab>("events");
@@ -91,6 +94,7 @@ export function ManageClient({
       {tab === "deadlines" ? (
         <DeadlinesPanel
           deadlines={deadlines}
+          askGenreAvailable={askGenreAvailable}
           today={today}
           currentUserId={currentUserId}
         />
@@ -430,14 +434,17 @@ interface DeadlineDraft {
   url: string;
   note: string;
   important: boolean;
+  askGenre: boolean;
 }
 
 function DeadlinesPanel({
   deadlines,
+  askGenreAvailable,
   today,
   currentUserId,
 }: {
   deadlines: Deadline[];
+  askGenreAvailable: boolean;
   today: string;
   currentUserId: string;
 }) {
@@ -459,6 +466,7 @@ function DeadlinesPanel({
               url: "",
               note: "",
               important: false,
+              askGenre: false,
             })
           }
           className={tintTextClass}
@@ -488,6 +496,7 @@ function DeadlinesPanel({
                     url: deadline.url ?? "",
                     note: deadline.note ?? "",
                     important: deadline.important,
+                    askGenre: deadline.ask_genre ?? false,
                   })
                 }
                 className="flex w-full items-center gap-3 px-4 py-3 text-left"
@@ -516,6 +525,7 @@ function DeadlinesPanel({
       {draft ? (
         <DeadlineSheet
           draft={draft}
+          askGenreAvailable={askGenreAvailable}
           currentUserId={currentUserId}
           onChange={setDraft}
           onClose={() => setDraft(null)}
@@ -527,11 +537,13 @@ function DeadlinesPanel({
 
 function DeadlineSheet({
   draft,
+  askGenreAvailable,
   currentUserId,
   onChange,
   onClose,
 }: {
   draft: DeadlineDraft;
+  askGenreAvailable: boolean;
   currentUserId: string;
   onChange: (draft: DeadlineDraft) => void;
   onClose: () => void;
@@ -561,6 +573,7 @@ function DeadlineSheet({
       url: url || null,
       note: draft.note.trim() || null,
       important: draft.important,
+      ...(askGenreAvailable ? { ask_genre: draft.askGenre } : {}),
     };
     const supabase = createClient();
     const { error: saveError } = draft.id
@@ -676,6 +689,23 @@ function DeadlineSheet({
           </div>
           <GroupFooter>1週間前の朝にも通知が届きます。</GroupFooter>
         </div>
+
+        {askGenreAvailable ? (
+          <div>
+            <div className={groupClass}>
+              <Row label="終わったらジャンルを確認">
+                <Switch
+                  label="終わったらジャンルを確認"
+                  checked={draft.askGenre}
+                  onChange={(value) => set("askGenre", value)}
+                />
+              </Row>
+            </div>
+            <GroupFooter>
+              締切の翌日から2週間、現役全員に確認の窓が出ます。
+            </GroupFooter>
+          </div>
+        ) : null}
 
         <div className={groupClass}>
           <textarea

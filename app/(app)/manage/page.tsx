@@ -39,7 +39,7 @@ export default async function ManagePage() {
   const since = addDays(todayInTokyo(), -PAST_DAYS);
   const isAdmin = profile!.role === "admin";
 
-  const [eventsResult, deadlinesResult, announcementsResult, periodsProbe] = await Promise.all([
+  const [eventsResult, deadlinesResult, announcementsResult, periodsProbe, askGenreProbe] = await Promise.all([
     supabase
       .from("circle_events")
       .select("*")
@@ -61,6 +61,8 @@ export default async function ManagePage() {
     isAdmin
       ? supabase.from("generation_periods").select("id").limit(1)
       : Promise.resolve({ data: [], error: null }),
+    // 「終わったらジャンルを確認」の列は 0042 から (無い DB ではスイッチを出さない)
+    supabase.from("deadlines").select("ask_genre").limit(1),
   ]);
 
   const error =
@@ -75,6 +77,7 @@ export default async function ManagePage() {
       deadlines={(deadlinesResult.data ?? []) as Deadline[]}
       announcements={(announcementsResult.data ?? []) as Announcement[]}
       periodsAvailable={isAdmin && !isMissingRelation(periodsProbe.error)}
+      askGenreAvailable={!isMissingRelation(askGenreProbe.error)}
       loadError={error?.message ?? null}
     />
   );

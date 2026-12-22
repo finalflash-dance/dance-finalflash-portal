@@ -1,10 +1,19 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { GenreCheckDialog } from "@/components/GenreCheckDialog";
 import { Sheet } from "@/components/Sheet";
 import { TOUR_DONE_KEY } from "@/components/Tour";
 import { fillButtonClass, primaryButtonClass } from "@/components/ui";
+import {
+  genreCheckRange,
+  pendingGenreChecks,
+  readAnsweredGenreChecks,
+  saveAnsweredGenreChecks,
+  type GenreCheckDeadline,
+} from "@/lib/genre-check";
 import { isNativeApp } from "@/lib/native";
 import {
   canUsePush,
@@ -13,12 +22,16 @@ import {
   isStandalone,
   subscribePush,
 } from "@/lib/push-client";
+import { createClient } from "@/lib/supabase/client";
+import { todayInTokyo } from "@/lib/time";
 
 /**
  * 起動時の案内 (SPEC.md §6.7.9 / v1.30)
  *
  * - **ホーム画面への追加**: ブラウザのタブで開いている (スマホの) 人へ
  * - **通知をオンにする**: 通知を受け取れるのに、まだ登録していない現役へ
+ * - **ジャンルの確認**: 「終わったらジャンルを確認」を付けた締切が過ぎた現役へ。
+ *   期間が決まっているので回数は数えず、答えるまで起動のたびに、ほかの案内より先に出す
  *
  * 通知の設定は設定画面の奥にあり、**大半の人が存在に気付いていなかった**。
  * かといって毎回出すとうるさいので、起動回数を端末に数えて
@@ -34,7 +47,48 @@ const SESSION_KEY = "launch-counted";
 const DISMISS_INSTALL_KEY = "prompt-install-off";
 const DISMISS_PUSH_KEY = "prompt-push-off";
 
-type Prompt = "install" | "push" | null;
+type Prompt = "install" | "push" | "genre" | null;
+
+interface GenreCheck {
+  deadlines: GenreCheckDeadline[];
+  subgenres: [number | null, number | null];
+}
+
+/** 確認する締切と、いまの2ジャン・3ジャン。聞くことが無ければ null */
+async function loadGenreCheck(userId: string, sample: boolean): Promise<GenreCheck | null> {
+  const supabase = createClient();
+  const today = todayInTokyo();
+  const { from, to } = genreCheckRange(today);
+  let deadlines: GenreCheckDeadline[];
+  if (sample) {
+    deadlines = [{ id: "sample", title: "追いコンのジャンル登録", due_date: to }];
+  } else {
+    const { data, error } = await supabase
+      .from("deadlines")
+      .select("id, title, due_date")
+      .eq("ask_genre", true)
+      .gte("due_date", from)
+      .lte("due_date", to);
+    // 列が無い DB (0042 の前) や読めないときは聞かないだけにする
+    if (error) return null;
+    deadlines = pendingGenreChecks(
+      (data ?? []) as GenreCheckDeadline[],
+      readAnsweredGenreChecks(userId),
+      today,
+    );
+  }
+  if (deadlines.length === 0) return null;
+  const { data: rows, error: subgenreError } = await supabase
+    .from("user_subgenres")
+    .select("slot, genre_id")
+    .eq("user_id", userId);
+  // いまのジャンルが分からないまま「なし」と見せない
+  if (subgenreError) return null;
+  const at = (slot: number) =>
+    ((rows ?? []) as { slot: number; genre_id: number }[]).find((r) => r.slot === slot)
+      ?.genre_id ?? null;
+  return { deadlines, subgenres: [at(2), at(3)] };
+}
 
 /** この起動回で案内を出すか。2回目、以降は5回に1回 */
 export function shouldPromptOnLaunch(count: number): boolean {
@@ -44,23 +98,39 @@ export function shouldPromptOnLaunch(count: number): boolean {
 export function LaunchPrompts({
   vapidPublicKey,
   isActiveMember,
+  userId,
+  mainGenreId,
 }: {
   vapidPublicKey: string;
   /** 現役か。通知の案内は現役だけ (OB には届く通知が無い。§6.6) */
   isActiveMember: boolean;
+  userId: string;
+  mainGenreId: number;
 }) {
+  const router = useRouter();
+  const [genreCheck, setGenreCheck] = useState<GenreCheck | null>(null);
   const [prompt, setPrompt] = useState<Prompt>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // 見本として出す (v1.31.12)。`?prompt=install` / `?prompt=push` で回数に関係なく出る
+    // 見本として出す (v1.31.12)。`?prompt=install` / `push` / `genre` で回数に関係なく出る
     const forced = new URLSearchParams(window.location.search).get("prompt");
     if (forced === "install" || forced === "push") {
       const timer = window.setTimeout(() => setPrompt(forced), 600);
       return () => window.clearTimeout(timer);
     }
     let cancelled = false;
+    if (forced === "genre") {
+      void loadGenreCheck(userId, true).then((check) => {
+        if (cancelled || !check) return;
+        setGenreCheck(check);
+        setPrompt("genre");
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     (async () => {
       let count = 0;
       try {
@@ -72,6 +142,15 @@ export function LaunchPrompts({
         if (localStorage.getItem(TOUR_DONE_KEY) !== "1") return;
       } catch {
         return;
+      }
+      if (isActiveMember) {
+        const check = await loadGenreCheck(userId, false).catch(() => null);
+        if (cancelled) return;
+        if (check) {
+          setGenreCheck(check);
+          window.setTimeout(() => setPrompt("genre"), 2000);
+          return;
+        }
       }
       if (!shouldPromptOnLaunch(count)) return;
       // iOS アプリはもうアプリで、通知の許可もアプリが聞く (SPEC §2.3.1 / v1.38)
@@ -96,7 +175,7 @@ export function LaunchPrompts({
     return () => {
       cancelled = true;
     };
-  }, [vapidPublicKey, isActiveMember]);
+  }, [vapidPublicKey, isActiveMember, userId]);
 
   function never() {
     try {
@@ -125,6 +204,26 @@ export function LaunchPrompts({
     } finally {
       setBusy(false);
     }
+  }
+
+  function answerGenre() {
+    if (genreCheck) saveAnsweredGenreChecks(userId, genreCheck.deadlines);
+    setPrompt(null);
+  }
+
+  if (prompt === "genre" && genreCheck) {
+    return (
+      <GenreCheckDialog
+        deadlineTitle={genreCheck.deadlines[0].title}
+        genreIds={[mainGenreId, ...genreCheck.subgenres]}
+        onChange={() => {
+          answerGenre();
+          router.push("/settings#genre");
+        }}
+        onKeep={answerGenre}
+        onClose={() => setPrompt(null)}
+      />
+    );
   }
 
   if (prompt === "install") {
