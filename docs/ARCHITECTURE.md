@@ -94,7 +94,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `app/(app)/number-cal`・`numbers/[id]`・`numbers/[id]/free` | `/number-cal` `/numbers/…` | ナンバーの一覧・作成・スタ練、ナンバーの詳細、ナンバーの空き時間と申請 |
 | `app/(app)/settings` | `/settings` | 設定(カレンダー追加・通知・テーマ・権限) |
 | `app/(app)/coordinator` | `/coordinator` | 折衝係の画面(CSV 取込 → コマ割り表 → 公開) |
-| `app/(app)/manage` | `/manage` | イベント・締切・告知の登録(折衝・3役) |
+| `app/(app)/manage` | `/manage` | イベント・締切・告知の登録(折衝・3役・オーガナイザー。告知は3役だけ) |
 | `app/(app)/admin` | `/admin` | 3役の管理画面(ユーザー・合言葉) |
 | `app/(app)/demo` | `/demo` | **見本データで画面を見るためのデモ**。Supabase 未設定の手元でだけ開く(本番は 404) |
 

@@ -180,7 +180,8 @@ export function toBlocksByDate(
           username,
           startTime,
           endTime,
-          usageType: "legacy",
+          // バトル・セッション会 (0043) と、用途の無い旧データ
+          usageType,
           genreId: null,
           genreCode: null,
           numberId: null,

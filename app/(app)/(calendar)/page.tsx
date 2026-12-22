@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { SetupNotice } from "@/components/SetupNotice";
-import { canUseCoordinator } from "@/lib/auth/guard";
+import { canUseEvents } from "@/lib/auth/guard";
 import { getCurrentProfile } from "@/lib/auth/session";
 import type { ClaimGenreOption } from "@/lib/claims";
 import { GENRE_BY_ID, isActiveMember } from "@/lib/constants";
@@ -327,7 +327,7 @@ export default async function HomePage({
         upcomingDeadlines={upcomingDeadlines}
         upcomingEvents={upcomingEvents}
         keysSummary={keysSummary}
-        staffHref={canUseCoordinator(profile) ? "/staff" : null}
+        staffHref={canUseEvents(profile) ? "/staff" : null}
         otherNumbers={otherNumbers}
         otherNumberEvents={otherNumberEvents}
       />

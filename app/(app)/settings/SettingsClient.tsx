@@ -20,8 +20,9 @@ import {
   GENRES,
   GENRE_BY_ID,
   ROLE_LABELS,
+  canOrganize,
   isActiveMember,
-  isCoordinatorOrAbove,
+  roleLabel,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
 import { createClient } from "@/lib/supabase/client";
@@ -274,7 +275,7 @@ export function SettingsClient({
 
       {/* OB はホームの欄がカレンダーだけなので出さない (§6.7.13 / v1.31.6) */}
       {profile.role !== "ob" ? (
-        <HomeLayoutSection showStaff={isCoordinatorOrAbove(profile.role)} />
+        <HomeLayoutSection showStaff={canOrganize(profile)} />
       ) : null}
 
       <ThemeSection />
@@ -284,7 +285,7 @@ export function SettingsClient({
         ここは今の権限を見るだけの欄 (v1.68 で合言葉はやめた)。OB と閲覧のみには出さない。
       */}
       {isActiveMember(profile.role) ? (
-        <RoleSection role={profile.role} />
+        <RoleSection profile={profile} />
       ) : null}
 
       </div>
@@ -469,16 +470,16 @@ function UrlRow({ label, url }: { label: string; url: string }) {
  * v1.68 で合言葉による権限の追加はやめた (Haru「合言葉はやめよう」)。
  * 役割は3役が管理画面で付ける。ここは今の権限を見せるだけ。
  */
-function RoleSection({ role }: { role: Profile["role"] }) {
+function RoleSection({ profile }: { profile: Profile }) {
   return (
     <SettingsGroup
       title="権限"
       icon="crown"
-      summary={ROLE_SHORT[role] || ROLE_LABELS[role]}
-      hint="折衝・3役の役割は、3役が管理画面で付けます。"
+      summary={roleLabel(profile, ROLE_SHORT) || ROLE_LABELS[profile.role]}
+      hint="折衝・3役・オーガナイザーの権限は、3役が管理画面で付けます。"
     >
       {/* 運営の画面は運営のまとめから開く (v1.67) */}
-      {isCoordinatorOrAbove(role) ? (
+      {canOrganize(profile) ? (
         <Link href="/staff" className={secondaryButtonClass}>
           運営の画面を開く
         </Link>
@@ -659,7 +660,7 @@ function ProfileCard({ profile }: { profile: Profile }) {
           <span className="block truncate text-[15px] text-[var(--muted)]">
             {[
               `${profile.generation}期 ${genreCode}`.trim(),
-              ROLE_SHORT[profile.role],
+              roleLabel(profile, ROLE_SHORT),
             ]
               .filter(Boolean)
               .join("・")}

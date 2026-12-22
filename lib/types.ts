@@ -58,6 +58,11 @@ export interface Profile {
   main_genre_id: number;
   display_name: string;
   role: Role;
+  /**
+   * オーガナイザーの印 (SPEC §3.9)。role とは別に持ち、折衝・3役と兼ねられる。
+   * 列は 0043 から。無い DB では undefined
+   */
+  is_organizer?: boolean;
   created_at: string;
 }
 
@@ -113,7 +118,8 @@ export interface Slot {
 
 // ---------- 第3層: 空き申請 ----------
 
-export type ClaimUsageType = "genre" | "number" | "legacy";
+/** battle = バトル / session = セッション会 (0043。申請できるのは折衝・3役・オーガナイザー) */
+export type ClaimUsageType = "genre" | "number" | "battle" | "session" | "legacy";
 
 export interface Claim {
   id: string;
@@ -302,6 +308,9 @@ export interface CircleEvent {
   created_at: string;
   updated_at: string;
 }
+
+/** イベントの出席 (§6.7.1。0043) */
+export type EventAnswerStatus = "going" | "undecided" | "not_going";
 
 export interface Deadline {
   id: string;

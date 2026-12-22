@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { SetupNotice } from "@/components/SetupNotice";
-import { canUseCoordinator } from "@/lib/auth/guard";
+import { canUseEvents } from "@/lib/auth/guard";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
 import { hasSchemaV2 } from "@/lib/schema";
@@ -15,7 +15,7 @@ import { ManageClient } from "./ManageClient";
 /**
  * イベント・締切・告知の管理 (SPEC.md §6.7.11 / v1.30)
  *
- * coordinator 以上。権限不足は 404 (§7: 存在を隠す)。告知と対象期 (v1.51) の欄は admin だけ。
+ * 折衝・3役・オーガナイザー (§3.9)。権限不足は 404 (§7: 存在を隠す)。告知と対象期 (v1.51) の欄は admin だけ。
  * ここは表示制御で、認可の実体は RLS (`ins_cevents` など) と
  * `/api/announcements` の requireRole にある (§13.2)。
  *
@@ -31,7 +31,7 @@ export default async function ManagePage() {
 
   const profile = await getCurrentProfile();
   // イベント・締切・告知の表は 0020 から (v1.49。済んでいない DB では画面ごと出さない)
-  if (!canUseCoordinator(profile) || !(await hasSchemaV2())) {
+  if (!canUseEvents(profile) || !(await hasSchemaV2())) {
     notFound();
   }
 

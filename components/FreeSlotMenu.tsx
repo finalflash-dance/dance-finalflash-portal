@@ -2,7 +2,8 @@
 
 import { CenterCard, centerCardChoiceClass } from "@/components/CenterCard";
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
-import { useCanWrite } from "@/lib/role";
+import { claimChoices, type ClaimChoice } from "@/lib/claims";
+import { useCanClaimForEvent, useCanWrite } from "@/lib/role";
 import { useRoomById } from "@/lib/rooms";
 import { formatDateLabel, formatTimeRange } from "@/lib/time";
 import type { DateString } from "@/lib/types";
@@ -31,13 +32,14 @@ export function FreeSlotMenu({
   startTime: string;
   endTime: string;
   /** 用途を選んだ状態で申請シートを開く */
-  onClaim: (usageType: "genre" | "number") => void;
+  onClaim: (usageType: ClaimChoice) => void;
   onClose: () => void;
 }) {
   const roomById = useRoomById();
   const room = roomById.get(roomId);
   // 閲覧のみ (v1.30) は申請しない。予約表は見られる
   const canWrite = useCanWrite();
+  const canClaimForEvent = useCanClaimForEvent();
 
   return (
     <CenterCard title="空き" label="空きコマ" onClose={onClose}>
@@ -59,12 +61,7 @@ export function FreeSlotMenu({
 
       {canWrite ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {(
-            [
-              { usageType: "genre", label: "ジャンル練を申請" },
-              { usageType: "number", label: "ナンバー練を申請" },
-            ] as const
-          ).map(({ usageType, label }) => (
+          {claimChoices(canClaimForEvent).map(({ usageType, label }) => (
             <button
               key={usageType}
               type="button"

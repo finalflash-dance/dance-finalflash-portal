@@ -41,6 +41,17 @@ describe("使用記録 (v1.65)", () => {
     assert.deepEqual(totals, [{ name: "HIPHOP", count: 2, minutes: 240 }]);
   });
 
+  it("バトルとセッション会は「イベント」の側に出し、ジャンルとナンバーには入れない", () => {
+    const entries = [
+      entry({ kind: "claim_battle", group_name: "バトル", minutes: 120 }),
+      entry({ kind: "claim_session", group_name: "セッション会", minutes: 60 }),
+    ];
+    assert.deepEqual(usageTotals(entries, "event").map((t) => t.name), ["バトル", "セッション会"]);
+    assert.deepEqual(usageTotals(entries, "genre"), []);
+    assert.deepEqual(usageTotals(entries, "number"), []);
+    assert.equal(historyFilters({ side: "event" }, "2026-12-11").side, "event");
+  });
+
   it("同じ日・同じ時間の部屋は1行にまとめ、新しい日を上にする", () => {
     const days = usageDays(
       [
