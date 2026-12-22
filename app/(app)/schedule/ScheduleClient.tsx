@@ -7,7 +7,7 @@ import { CheckMark } from "@/components/motion/CheckMark";
 import { RollingNumber } from "@/components/motion/RollingNumber";
 import { RulesButton } from "@/components/RulesSheet";
 import { SlotExplainSheet } from "@/components/SlotExplainSheet";
-import { ErrorMessage, GroupHeader, Segmented, groupClass, primaryButtonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, Segmented, actionButtonClass, groupClass, mediumButtonClass } from "@/components/ui";
 import { GENRE_COLORS, ROOM_BY_ID, type GenreCode } from "@/lib/constants";
 import { explainSlot } from "@/lib/scheduling/explain";
 import learned from "@/lib/scheduling/learned.json";
@@ -703,9 +703,12 @@ export function PlanPanel({
           </div>
         ) : null}
 
-        <button type="button" onClick={run} disabled={pending} className={primaryButtonClass}>
-          {pending ? "計算しています…" : result ? "条件を変えて作り直す" : "案を作る"}
-        </button>
+        {/* 案ができたあとの主ボタンは「この案を下書きにする」なので、作り直すほうは目立たせない (v1.80) */}
+        <div className="flex justify-center">
+          <button type="button" onClick={run} disabled={pending} className={result ? mediumButtonClass : actionButtonClass}>
+            {pending ? "計算しています…" : result ? "条件を変えて作り直す" : "案を作る"}
+          </button>
+        </div>
         {pending ? <Progress elapsed={elapsed} limit={settings.timeLimitSeconds} /> : null}
         <ErrorMessage>{error}</ErrorMessage>
       </section>
@@ -1011,9 +1014,11 @@ function DraftButton({ input, result, month }: { input: PlanInput; result: PlanR
 
   return (
     <div className="space-y-2">
-      <button type="button" onClick={makeDraft} disabled={pending} className={primaryButtonClass}>
-        {pending ? "作っています…" : "この案でコマ割りの下書きを作る"}
-      </button>
+      <div className="flex justify-center">
+        <button type="button" onClick={makeDraft} disabled={pending} className={actionButtonClass}>
+          {pending ? "作っています…" : "この案を下書きにする"}
+        </button>
+      </div>
       <ErrorMessage>{error}</ErrorMessage>
     </div>
   );

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorMessage, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { ErrorMessage, actionButtonClass, mediumButtonClass, quietButtonClass } from "@/components/ui";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
 import { COORDINATOR_PROMPT, CSV_HEADER_LINE } from "@/lib/import";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
+import { CenterDialog } from "./CenterDialog";
 import { ImportSheets, spansOf, type SheetImage } from "./ImportSheets";
 import { ImportTimeline } from "./ImportTimeline";
 import { effectiveRoomRaw, findConflicts, rowError, type Row } from "./rows";
@@ -305,9 +306,9 @@ export function ImportStep({
 
       <ErrorMessage>{error}</ErrorMessage>
       {result ? (
-        <div className="space-y-2 rounded-lg bg-[var(--surface)] px-3 py-2 text-sm">
-          <p>{result}</p>
-          <button type="button" onClick={onNext} className={buttonClass}>
+        <div className="space-y-4 rounded-[20px] bg-[var(--cell)] px-5 py-6 text-center">
+          <p role="status" className="text-[15px]">{result}</p>
+          <button type="button" onClick={onNext} className={actionButtonClass}>
             {nextLabel}
           </button>
         </div>
@@ -365,7 +366,7 @@ export function ImportStep({
             type="button"
             disabled={pending}
             onClick={addRow}
-            className={secondaryButtonClass}
+            className={quietButtonClass}
           >
             行を追加する
           </button>
@@ -380,12 +381,12 @@ export function ImportStep({
             onChange={setImages}
           />
 
-          <div className="space-y-2 border-t border-[var(--border)] pt-4">
+          <div className="flex justify-center pt-2">
             <button
               type="button"
               disabled={pending || invalidRows.length > 0 || unreadyImages > 0}
               onClick={confirm}
-              className={buttonClass}
+              className={actionButtonClass}
             >
               {invalidRows.length > 0
                 ? `要修正の行が${invalidRows.length}件あります`
@@ -432,7 +433,7 @@ function PromptCard() {
     // 中身は畳んでおく。コピーして渡すだけなので、毎回読むものではない
     <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
       <h2 className="text-[17px] font-semibold">スクショから CSV を作る</h2>
-      <button type="button" onClick={copy} className={secondaryButtonClass}>
+      <button type="button" onClick={copy} className={mediumButtonClass}>
         {copied ? "コピーしました" : "AI に渡すプロンプトをコピー"}
       </button>
       <details className="group">
@@ -465,30 +466,8 @@ function EditModal({
 }) {
   const roomById = useRoomById();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   return (
-    <div
-      data-no-swipe
-      className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
-    >
-      <button
-        type="button"
-        aria-label="閉じる"
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="sheet-in safe-bottom relative z-10 w-full max-w-md rounded-t-2xl bg-[var(--background)] p-4 sm:rounded-2xl"
-      >
+    <CenterDialog title="予約を直す" onClose={onClose}>
         <RowCard
           row={row}
           no={no}
@@ -500,15 +479,7 @@ function EditModal({
             onClose();
           }}
         />
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${secondaryButtonClass} mt-3`}
-        >
-          閉じる
-        </button>
-      </div>
-    </div>
+    </CenterDialog>
   );
 }
 

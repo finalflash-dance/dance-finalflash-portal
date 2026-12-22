@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ReservationSheetViewer } from "@/components/ReservationSheetButton";
-import { ErrorMessage, GroupHeader, buttonClass, groupClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, groupClass, mediumButtonClass } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
 import {
@@ -215,7 +215,14 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
           </ol>
         )}
 
-        <div className="space-y-3 border-t border-[var(--border)] pt-4">
+        <ErrorMessage>{error}</ErrorMessage>
+        {/* ふだんは CSV と一緒に入れるので、あとから足す欄は畳んでおく (v1.80) */}
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-[15px] font-medium text-[var(--tint)] [&::-webkit-details-marker]:hidden">
+            画像だけ足す
+            <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
+          </summary>
+          <div className="space-y-3 pt-2">
           <label className="block">
             <span className="text-[15px] font-semibold">画像を選ぶ</span>
             <input
@@ -264,11 +271,11 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
               <p className="mt-1 text-[13px] text-[var(--danger-fg)]">最後の日を最初の日より後にしてください</p>
             ) : null}
           </fieldset>
-          <ErrorMessage>{error}</ErrorMessage>
-          <button type="button" onClick={() => void upload()} disabled={!canUpload} className={buttonClass}>
+          <button type="button" onClick={() => void upload()} disabled={!canUpload} className={mediumButtonClass}>
             {pending ? "送っています…" : files.length > 1 ? `${files.length}枚を追加` : "追加"}
           </button>
-        </div>
+          </div>
+        </details>
       </div>
 
       {viewing ? (
