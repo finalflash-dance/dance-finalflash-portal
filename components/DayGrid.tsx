@@ -1,10 +1,10 @@
 "use client";
 
-import { mediumButtonClass } from "@/components/ui";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ClaimSheet } from "@/components/ClaimSheet";
+import { CenterCard, centerCardChoiceClass } from "@/components/CenterCard";
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { confirmAction } from "@/lib/confirm";
 import {
@@ -91,6 +91,11 @@ export type Drawable = {
   startTime: string;
   endTime: string;
   label: string;
+  /**
+   * 細い列 (部屋が多い日) に出す短い名前 (v1.82)。公式練はジャンル名だけ (対象期は外す)。
+   * 細い列では時刻をやめてこれだけを大きめに出す。時刻は左の目盛りで読める
+   */
+  shortLabel: string;
   color: { bg: string; fg: string };
   slot: DayBlock;
   segment: OpenSegment | null;
@@ -324,6 +329,7 @@ export function toDrawables(slot: DayBlock): Drawable[] {
         startTime: slot.startTime,
         endTime: slot.endTime,
         label: slotLabel(slot),
+        shortLabel: slot.status === "unavailable" ? "×" : (slot.genreCode ?? "?"),
         color: slotColor(slot),
         slot,
         segment: null,
@@ -336,16 +342,19 @@ export function toDrawables(slot: DayBlock): Drawable[] {
     roomId: slot.roomId,
     startTime: segment.startTime,
     endTime: segment.endTime,
-    label:
-      segment.kind === "claimed"
-        ? segment.claim.usageType && segment.claim.usageType !== "legacy"
-          ? claimDisplayLabel(segment.claim)
-          : segment.claim.username
-        : "空き",
+    label: openSegmentLabel(segment),
+    shortLabel: openSegmentLabel(segment),
     color: segment.kind === "claimed" ? claimColor(segment.claim) : SLOT_OPEN_COLOR,
     slot,
     segment,
   }));
+}
+
+function openSegmentLabel(segment: OpenSegment): string {
+  if (segment.kind !== "claimed") return "空き";
+  return segment.claim.usageType && segment.claim.usageType !== "legacy"
+    ? claimDisplayLabel(segment.claim)
+    : segment.claim.username;
 }
 
 function claimColor(claim: ClaimInfo): { bg: string; fg: string } {
@@ -402,17 +411,28 @@ function GridBlock({
       style={{
         top: (start - dayStart) * PX_PER_MINUTE + 1,
         height: height - 2,
-        // 時間表と同じく、色を混ぜた地に濃い文字 (v1.51.2)。空きはうすく。線は付けない (v1.68)
-        ...eventBlockStyle(drawable.color.bg, drawable.segment?.kind === "free"),
+        // 色を混ぜた地に濃い文字 (v1.51.2)。線は付けない (v1.68)。
+        // 空きは専用の灰色 (v1.82)。うすく混ぜると白い地とほとんど同じ色になり、
+        // 空きのコマが背景に溶けて見えなかった (Haru「灰色で背景と同化してみにくい」)
+        ...(drawable.segment?.kind === "free"
+          ? { backgroundColor: "var(--slot-free-bg)", color: "var(--slot-open-fg)" }
+          : eventBlockStyle(drawable.color.bg)),
       }}
     >
       {height >= LABEL_MIN_HEIGHT ? (
-        <span className="block truncate text-[11px] font-bold @min-[104px]:text-[14px] @min-[104px]:leading-[18px]">
-          {drawable.label}
-        </span>
+        <>
+          {/* 細い列: 短い名前を折り返して出す (v1.82)。1文字ずつ切れてもよいので「何の練習か」を優先する
+              (Haru「潰れて何の練習か一目で分からなくなるのは改善しつつ見やすくしたい」) */}
+          <span className="line-clamp-3 text-[12px] font-bold leading-[14px] [overflow-wrap:anywhere] @min-[104px]:hidden">
+            {drawable.shortLabel}
+          </span>
+          <span className="hidden truncate text-[14px] font-bold leading-[18px] @min-[104px]:block">
+            {drawable.label}
+          </span>
+        </>
       ) : null}
       {compact ? null : (
-        <span className="block tabular-nums opacity-80 @min-[104px]:text-[12px]">
+        <span className="hidden tabular-nums opacity-80 @min-[104px]:block @min-[104px]:text-[12px]">
           {drawable.startTime}
           {/* 細い列は2行、広い列は1行に長さを添える */}
           <span className="block @min-[104px]:inline">〜{drawable.endTime}</span>
@@ -439,9 +459,15 @@ function blockDetail(drawable: Drawable): string | null {
   return drawable.slot.note?.trim() || null;
 }
 
-/** 90 → 「90分」、120 → 「2時間」 */
+/**
+ * 90 → 「90分」、120 → 「2時間」、750 → 「12時間30分」 (v1.82)。
+ * 練習のコマ (70分・90分・110分) は分のまま読む方が早いので2時間未満は分で出す。
+ * それより長いと「750分」のように一目で長さが分からなくなっていた
+ */
 function minutesLabel(minutes: number): string {
-  return minutes % 60 === 0 && minutes >= 120 ? `${minutes / 60}時間` : `${minutes}分`;
+  if (minutes < 120) return `${minutes}分`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)}時間${rest ? `${rest}分` : ""}`;
 }
 
 function slotColor(slot: DayBlock) {
@@ -486,14 +512,6 @@ function DetailModal({
   const roomById = useRoomById();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const canWrite = useCanWrite();
   const room = roomById.get(drawable.roomId);
@@ -540,25 +558,10 @@ function DetailModal({
     router.refresh();
   }
 
+  // 画面の中央の窓 (v1.82。Haru「この画面の中央に…外側をタップしたら消えるようにしよう」)
   return (
-    <div
-      data-no-swipe
-      className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
-    >
-      <button
-        type="button"
-        aria-label="閉じる"
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="コマの詳細"
-        className="sheet-in safe-bottom relative z-10 w-full max-w-sm rounded-t-2xl bg-[var(--background)] p-5 sm:rounded-2xl"
-      >
-        <h3 className="text-lg font-bold">{drawable.label}</h3>
-        <dl className="mt-3 space-y-2 text-sm">
+    <CenterCard title={drawable.label} label="コマの詳細" onClose={onClose}>
+        <dl className="mt-3 space-y-1.5 text-[15px]">
           <div className="flex gap-3">
             <dt className="w-16 shrink-0 text-[var(--muted)]">日時</dt>
             <dd>
@@ -605,56 +608,49 @@ function DetailModal({
           </p>
         ) : null}
 
-        {/* 職員に見せる施設の予約表を一番上に (v1.73。Haru「予約表を見るボタンを上に」) */}
-        {room ? <ReservationSheetButton date={date} sections={[room.section]} /> : null}
+        {/* 職員に見せる施設の予約表を大きく一番上に (v1.73 / v1.82。Haru「基本予約票が見えるボタンを大きくして」) */}
+        {room ? <ReservationSheetButton date={date} sections={[room.section]} prominent={canClaim} /> : null}
 
-        <div className="mt-5 space-y-2">
-          {/* 用途ごとに申請のボタンを分ける (v1.73)。押すと用途を選んだ状態で申請の窓が開く */}
-          {canClaim
-            ? (
-                [
-                  { usageType: "genre", label: "ジャンル練を申請する" },
-                  { usageType: "number", label: "ナンバー練を申請する" },
-                ] as const
-              ).map(({ usageType, label }) => (
-                <button
-                  key={usageType}
-                  type="button"
-                  onClick={() =>
-                    onClaim(
-                      drawable.slot,
-                      { startTime: drawable.startTime, endTime: drawable.endTime },
-                      usageType,
-                    )
-                  }
-                  className="w-full rounded-lg bg-[var(--primary)] py-3 text-sm font-bold text-[var(--primary-fg)]"
-                >
-                  {label}
-                </button>
-              ))
-            : null}
+        {/* 用途ごとの申請は小さく同じ大きさで横に並べる (v1.82。左右いっぱいのボタンはやめる) */}
+        {canClaim ? (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {(
+              [
+                { usageType: "genre", label: "ジャンル練を申請" },
+                { usageType: "number", label: "ナンバー練を申請" },
+              ] as const
+            ).map(({ usageType, label }) => (
+              <button
+                key={usageType}
+                type="button"
+                onClick={() =>
+                  onClaim(
+                    drawable.slot,
+                    { startTime: drawable.startTime, endTime: drawable.endTime },
+                    usageType,
+                  )
+                }
+                className={centerCardChoiceClass}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
-          {canCancel ? (
+        {canCancel ? (
+          <div className="mt-4 flex justify-center">
             <button
               type="button"
               onClick={cancelClaim}
               disabled={pending}
-              className="w-full rounded-lg border border-[var(--danger-fg)] py-3 text-sm font-bold text-[var(--danger-fg)] disabled:opacity-50"
+              className="rounded-full px-4 py-2 text-[15px] font-semibold text-[var(--danger-fg)] active:opacity-70 disabled:opacity-50"
             >
               {pending ? "取消中…" : "申請を取り消す"}
             </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={onClose}
-            className={`${mediumButtonClass} w-full`}
-          >
-            閉じる
-          </button>
-        </div>
-      </div>
-    </div>
+          </div>
+        ) : null}
+    </CenterCard>
   );
 }
 

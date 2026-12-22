@@ -9,8 +9,8 @@ import {
   type AttendanceTarget,
 } from "@/components/AttendanceSheet";
 import { ClaimSheet } from "@/components/ClaimSheet";
+import { CenterCard } from "@/components/CenterCard";
 import { DayGrid, type DayBlock } from "@/components/DayGrid";
-import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { FreeSlotMenu } from "@/components/FreeSlotMenu";
@@ -127,7 +127,8 @@ interface Filter {
 }
 const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers: [] };
 
-type DayView = "list" | "time" | "rooms";
+/** 「時間」は v1.82 でやめた (Haru「時間ビューは一旦消そう」)。保存済みの "time" は一覧として読む */
+type DayView = "list" | "rooms";
 
 /**
  * 端末に残した表示の選び方 (月表示・一覧/時間/部屋・絞り込み・並び) を、1度読んだら覚えておく (v1.73)。
@@ -288,7 +289,7 @@ export function CalendarHome({
         };
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
-      if (view === "time" || view === "rooms") viewSaved = view;
+      if (view === "rooms") viewSaved = view;
     } catch {}
     const layoutSaved = readHomeLayout();
     homePrefsMemo = {
@@ -332,8 +333,8 @@ export function CalendarHome({
   }
 
   function changeView(view: DayView) {
-    // 押した向きへ中身を流す (v1.31.13)。一覧 → 時間 → 部屋 の並びで右か左か
-    const order: DayView[] = ["list", "time", "rooms"];
+    // 押した向きへ中身を流す (v1.31.13)。一覧 → 部屋 の並びで右か左か
+    const order: DayView[] = ["list", "rooms"];
     if (view !== dayView) {
       setViewDirection(order.indexOf(view) > order.indexOf(dayView) ? "right" : "left");
     }
@@ -495,7 +496,6 @@ export function CalendarHome({
                 size="large"
                 options={[
                   { value: "list", label: "一覧" },
-                  { value: "time", label: "時間" },
                   ...(isOb ? [] : [{ value: "rooms" as const, label: "部屋" }]),
                 ]}
               />
@@ -644,7 +644,6 @@ export function CalendarHome({
               <DayContent
                 date={selectedDate}
                 today={today}
-                view={dayView === "time" ? "time" : "list"}
                 mine={entries.filter((entry) => entry.date === selectedDate)}
                 blocks={dayBlocks}
                 filter={filter}
@@ -1873,7 +1872,6 @@ interface Row {
 function DayContent({
   date,
   today,
-  view,
   mine,
   blocks,
   filter,
@@ -1886,7 +1884,6 @@ function DayContent({
 }: {
   date: DateString;
   today: DateString;
-  view: "list" | "time";
   mine: Entry[];
   blocks: DayBlock[];
   filter: Filter;
@@ -2085,32 +2082,6 @@ function DayContent({
     a.startTime.localeCompare(b.startTime),
   );
 
-  if (view === "time") {
-    const actions = new Map<string, () => void>();
-    const toItem = (row: Row): TimelineEvent => {
-      if (row.onClick) actions.set(row.key, row.onClick);
-      return {
-        key: row.key,
-        startTime: row.startTime,
-        endTime: row.endTime,
-        title: `${row.important ? "【大事】" : ""}${row.shortTitle ?? row.title}`,
-        subtitle: row.subtitle,
-        color: row.color,
-        pale: row.pale,
-        side: row.side,
-        filler: row.filler,
-      };
-    };
-    return (
-      <DayTimeline
-        date={date}
-        events={[...mineRows.filter((r) => !r.wholeDay), ...others].map(toItem)}
-        allDay={mineRows.filter((r) => r.wholeDay).map(toItem)}
-        onSelect={(item) => actions.get(item.key)?.()}
-      />
-    );
-  }
-
   if (mineRows.length === 0 && others.length === 0) {
     return (
       <div className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
@@ -2210,28 +2181,19 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
         ? "終日"
         : `${event.startTime}〜${event.endTime}`;
 
+  // 画面の中央の窓 (v1.82。Haru「画面中央に情報を表示して、外側をタップしたら消えるようにしたい」)
   return (
-    <Sheet
-      title={event.kind === "deadline" ? "締切" : "イベント"}
-      onClose={onClose}
-      footer={
-        event.url ? (
-          <a
-            href={event.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={primaryButtonClass}
-          >
-            リンクを開く
-          </a>
-        ) : undefined
-      }
-    >
-      <div className="space-y-3">
-        <p className="flex items-center gap-2 text-[20px] font-semibold">
+    <CenterCard
+      label={event.kind === "deadline" ? "締切" : "イベント"}
+      title={
+        <span className="flex items-center gap-2">
           {event.important ? <ImportantBadge /> : null}
           {event.title.replace(/^締切: /, "")}
-        </p>
+        </span>
+      }
+      onClose={onClose}
+    >
+      <div className="mt-3 space-y-3">
         <dl className={`${groupClass} text-[16px]`}>
           <div className="flex justify-between gap-3 px-4 py-2.5">
             <dt className="text-[var(--muted)]">
@@ -2254,7 +2216,17 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
             </div>
           ) : null}
         </dl>
+        {event.url ? (
+          <a
+            href={event.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={primaryButtonClass}
+          >
+            リンクを開く
+          </a>
+        ) : null}
       </div>
-    </Sheet>
+    </CenterCard>
   );
 }
