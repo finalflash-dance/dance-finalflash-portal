@@ -13,12 +13,10 @@ import { Sheet } from "@/components/Sheet";
  */
 
 export const COORDINATOR_FLOW = [
-  { n: 1, label: "予約入力" },
-  { n: 2, label: "希望募集" },
-  { n: 3, label: "希望集計" },
-  { n: 4, label: "自動割り振り" },
-  { n: 5, label: "確認・手直し" },
-  { n: 6, label: "予定へ反映" },
+  { n: 1, label: "予約を入れる" },
+  { n: 2, label: "希望を集める" },
+  { n: 3, label: "割り振る" },
+  { n: 4, label: "公開する" },
 ] as const;
 
 const RULES: { icon: string; label: string; detail: string }[] = [
@@ -47,7 +45,7 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="割り振りの決まり" onClose={onClose} wide>
       <div className="space-y-5">
         <section aria-label="流れ">
-          <ol className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+          <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {COORDINATOR_FLOW.map((step) => (
               <li key={step.n} className="rounded-xl bg-[var(--cell)] px-2 py-2 text-center">
                 <span className="mx-auto grid h-6 w-6 place-items-center rounded-full bg-[var(--tint-solid)] text-[12px] font-bold text-white">
@@ -57,9 +55,6 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ol>
-          <p className="mt-2 text-[13px] text-[var(--muted)]">
-            ②は答えてもらうための公開、⑥は決まった練習をみんなのカレンダーに出すことです。
-          </p>
         </section>
 
         <section aria-labelledby="rules-must" className="space-y-2">

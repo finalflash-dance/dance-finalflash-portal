@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SlotInfo } from "@/lib/slots";
 import { createClient } from "@/lib/supabase/client";
@@ -60,7 +60,11 @@ export function useMonthReservations(month: DateString) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う (v1.80)
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     setError(null);
     const supabase = createClient();
@@ -80,6 +84,7 @@ export function useMonthReservations(month: DateString) {
       // 誰も練習しない期が候補に並ぶ
       supabase.from("profiles").select("generation").neq("role", "viewer"),
     ]);
+    if (ticket !== latest.current) return;
 
     setLoading(false);
 

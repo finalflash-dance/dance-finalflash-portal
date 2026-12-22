@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   DEFAULT_PERIODS,
   overrideKey,
   periodsFor,
+  periodsKey,
   renumber,
   type PeriodTable,
   type SlotPeriod,
@@ -25,7 +26,7 @@ import type { DateString } from "@/lib/types";
  * 見えてしまうのを避けるため。上書きは1か所を直す操作なので、
  * 押した時点で確定させたほうが手数が少ない。
  *
- * 保存されていない月は**既定の4コマを下書きとして返す**。
+ * 保存されていない月は**前に保存した月の基準を下書きとして返す** (v1.80。無ければ既定の4コマ)。
  * 空の表を出して「まず時間を入れてください」と言うより、
  * いつもの時間で ○ が付いた表をいきなり見せたほうが早い。
  */
@@ -51,13 +52,41 @@ function toPeriods(rows: RawBase[]): SlotPeriod[] {
     .sort((a, b) => a.position - b.position);
 }
 
-function describe(periods: SlotPeriod[]): string {
-  return periods.map((p) => `${p.startTime}-${p.endTime}`).join(",");
+/** 一番近い前の月に保存した基準。毎月ほぼ同じなので、決めていない月の下書きに使う */
+async function loadPreviousBase(
+  supabase: ReturnType<typeof createClient>,
+  month: DateString,
+): Promise<SlotPeriod[] | null> {
+  // コマは1か月に12個まで (0017) なので、12行あれば直前の月は必ず揃う
+  const { data } = await supabase
+    .from("slot_period_base")
+    .select("month, position, start_time, end_time")
+    .lt("month", month)
+    .order("month", { ascending: false })
+    .order("position")
+    .limit(12);
+  const rows = (data ?? []) as (RawBase & { month: string })[];
+  if (rows.length === 0) return null;
+  return toPeriods(rows.filter((row) => row.month === rows[0].month));
+}
+
+/** 同じ建物で、同じ数のコマを持つ日をまとめる */
+function groupEntries(
+  entries: readonly { date: DateString; section: string; periods: SlotPeriod[] }[],
+): { section: string; count: number; dates: DateString[] }[] {
+  const groups = new Map<string, { section: string; count: number; dates: DateString[] }>();
+  for (const { date, section, periods } of entries) {
+    const key = `${section}|${periods.length}`;
+    const group = groups.get(key) ?? { section, count: periods.length, dates: [] };
+    group.dates.push(date);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 /** 上書きが基準と同じ内容になったら、行を残さず消す (表を汚さない) */
 function sameAsBase(periods: SlotPeriod[], base: SlotPeriod[]): boolean {
-  return describe(periods) === describe(base);
+  return periodsKey(periods) === periodsKey(base);
 }
 
 export function useSlotPeriods(month: DateString) {
@@ -65,12 +94,16 @@ export function useSlotPeriods(month: DateString) {
     base: [...DEFAULT_PERIODS],
     overrides: new Map(),
   });
-  /** 保存されている基準。打ちかけのまま離れていないかを見るために持つ */
-  const [snapshot, setSnapshot] = useState("");
+  /** その月のコマの時間が保存されているか。まだなら table.base は下書き */
+  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const ticket = ++latest.current;
     setLoading(true);
     const supabase = createClient();
     const [baseResult, overrideResult] = await Promise.all([
@@ -84,7 +117,7 @@ export function useSlotPeriods(month: DateString) {
         .gte("date", startOfMonth(month))
         .lte("date", endOfMonth(month)),
     ]);
-    setLoading(false);
+    if (ticket !== latest.current) return;
 
     if (baseResult.error || overrideResult.error) {
       setError(
@@ -92,12 +125,18 @@ export function useSlotPeriods(month: DateString) {
           (baseResult.error ?? overrideResult.error)?.message
         }`,
       );
+      setLoading(false);
       return;
     }
     setError(null);
 
     const baseRows = (baseResult.data ?? []) as RawBase[];
-    const base = baseRows.length > 0 ? toPeriods(baseRows) : [...DEFAULT_PERIODS];
+    let base = toPeriods(baseRows);
+    if (baseRows.length === 0) {
+      const previous = await loadPreviousBase(supabase, month);
+      if (ticket !== latest.current) return;
+      base = previous ?? [...DEFAULT_PERIODS];
+    }
 
     const overrides = new Map<string, SlotPeriod[]>();
     const rows = (overrideResult.data ?? []) as RawOverride[];
@@ -110,8 +149,9 @@ export function useSlotPeriods(month: DateString) {
       );
     }
 
-    setSnapshot(baseRows.length > 0 ? describe(base) : "");
+    setSaved(baseRows.length > 0);
     setTable({ base, overrides });
+    setLoading(false);
   }, [month]);
 
   useEffect(() => {
@@ -197,24 +237,25 @@ export function useSlotPeriods(month: DateString) {
       }
 
       // 余ったコマ (減らしたぶん) と、基準に戻したぶんを消す
-      for (const entry of toWrite) {
+      // 建物の月ぶんをまとめて直すと数十日になるので、同じ建物・同じ数はまとめて1回で消す (v1.80)
+      for (const group of groupEntries(toWrite)) {
         const { error: trimError } = await supabase
           .from("slot_period_overrides")
           .delete()
-          .eq("date", entry.date)
-          .eq("section", entry.section)
-          .gt("position", entry.periods.length);
+          .in("date", group.dates)
+          .eq("section", group.section)
+          .gt("position", group.count);
         if (trimError) {
           setError(`古いコマを消せませんでした: ${trimError.message}`);
           return false;
         }
       }
-      for (const entry of toDelete) {
+      for (const group of groupEntries(toDelete)) {
         const { error: dropError } = await supabase
           .from("slot_period_overrides")
           .delete()
-          .eq("date", entry.date)
-          .eq("section", entry.section);
+          .in("date", group.dates)
+          .eq("section", group.section);
         if (dropError) {
           setError(`上書きを消せませんでした: ${dropError.message}`);
           return false;
@@ -247,8 +288,7 @@ export function useSlotPeriods(month: DateString) {
 
   return {
     table,
-    setTable,
-    snapshot,
+    saved,
     loading,
     error,
     setError,
