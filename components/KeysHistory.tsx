@@ -67,7 +67,7 @@ export function KeysHistory({ kind, revision }: { kind: Kind; revision: number }
   return (
     <section>
       {kind === "room" ? (
-        // 部屋の絞り込みは見出しの右のプルダウン1つ (v1.82。前は部屋の数だけボタンが横に並んでいた)
+        // 部屋の絞り込みは見出しの右のプルダウン1つ (v1.84。前は部屋の数だけボタンが横に並んでいた)
         <div className="flex items-center justify-between gap-3 pb-1">
           <GroupHeader>これまでの記録</GroupHeader>
           <div className="relative min-w-0">
