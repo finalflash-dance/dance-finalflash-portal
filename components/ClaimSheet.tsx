@@ -71,6 +71,7 @@ export function ClaimSheet({
   myGenres,
   myNumbers,
   initialUsageType = "genre",
+  numberOnly = false,
   onClose,
 }: {
   date: DateString;
@@ -88,6 +89,8 @@ export function ClaimSheet({
   myNumbers?: ClaimNumberOption[];
   /** 空きコマの窓で押したボタン (ジャンル練・ナンバー練。v1.73) */
   initialUsageType?: "genre" | "number";
+  /** ナンバーの空き時間から開いたとき。用途とナンバーは決まっているので選ばせない (§6.3) */
+  numberOnly?: boolean;
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -96,7 +99,9 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
-  const [usageType, setUsageType] = useState<"genre" | "number">(initialUsageType);
+  const [usageType, setUsageType] = useState<"genre" | "number">(
+    numberOnly ? "number" : initialUsageType,
+  );
 
   const [fetchedGenres, setFetchedGenres] = useState<ClaimGenreOption[]>(
     () => myGenres ?? [],
@@ -418,23 +423,28 @@ export function ClaimSheet({
             <p className="mt-1 text-[15px] text-[var(--muted)]">
               {room?.name} / {formatDateLabel(date)}
             </p>
+            {numberOnly && selectedNumber ? (
+              <p className="mt-1 text-[15px] font-semibold">{selectedNumber.name}</p>
+            ) : null}
             {/* 職員に見せる施設の予約表 (v1.70。§6.11) */}
             {room ? <ReservationSheetButton date={date} sections={[room.section]} /> : null}
 
-            <div className="mt-4">
-              <Segmented
-                label="用途"
-                value={usageType}
-                onChange={(next) => {
-                  setUsageType(next);
-                  setError(null);
-                }}
-                options={[
-                  { value: "genre", label: "ジャンル練" },
-                  { value: "number", label: "ナンバー練" },
-                ]}
-              />
-            </div>
+            {numberOnly ? null : (
+              <div className="mt-4">
+                <Segmented
+                  label="用途"
+                  value={usageType}
+                  onChange={(next) => {
+                    setUsageType(next);
+                    setError(null);
+                  }}
+                  options={[
+                    { value: "genre", label: "ジャンル練" },
+                    { value: "number", label: "ナンバー練" },
+                  ]}
+                />
+              </div>
+            )}
 
             <div className="mt-4 flex gap-3">
               <TimeBar
@@ -465,7 +475,7 @@ export function ClaimSheet({
                   />
                 </div>
 
-                {usageType === "genre" ? (
+                {numberOnly ? null : usageType === "genre" ? (
                   <div>
                     <span className="block text-[15px] font-medium">
                       対象ジャンル
