@@ -104,6 +104,7 @@ export function DayGrid({
   myNumbers,
   onOpenGenre,
   onOpenClaim,
+  onOpenFree,
 }: {
   date: DateString;
   blocks: DayBlock[];
@@ -117,6 +118,8 @@ export function DayGrid({
   onOpenGenre?: (slot: DayBlock) => void;
   /** 空き申請(参加対象のジャンル練/ナンバー練)を押したときに出欠管理窓を開く (v1.58) */
   onOpenClaim?: (slot: DayBlock, claim: ClaimInfo) => void;
+  /** 空きを押したとき。渡すと、この部品の窓を出さずに呼び出し側に任せる (ナンバーの空き時間。§6.3) */
+  onOpenFree?: (slot: DayBlock, range: { startTime: string; endTime: string }) => void;
 }) {
   const [selected, setSelected] = useState<Drawable | null>(null);
   const [claiming, setClaiming] = useState<{
@@ -248,6 +251,13 @@ export function DayGrid({
                       onSelect={(target) => {
                         if (target.slot.status === "genre" && onOpenGenre) {
                           onOpenGenre(target.slot);
+                          return;
+                        }
+                        if (target.segment?.kind === "free" && onOpenFree) {
+                          onOpenFree(target.slot, {
+                            startTime: target.startTime,
+                            endTime: target.endTime,
+                          });
                           return;
                         }
                         if (target.segment?.kind === "claimed" && onOpenClaim) {

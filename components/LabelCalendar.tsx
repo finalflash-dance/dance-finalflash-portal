@@ -39,6 +39,7 @@ export function LabelCalendar({
   onChangeMonth,
   maxLabels = MAX_LABELS,
   todayColor,
+  freeRooms,
 }: {
   basePath: string;
   monthAnchor: DateString;
@@ -56,6 +57,8 @@ export function LabelCalendar({
   maxLabels?: number;
   /** 今日の丸の色。その人の1ジャンの色 (v1.65)。無ければ赤 */
   todayColor?: { bg: string; fg: string };
+  /** 日付 → 空きのある部屋の数。渡すと予定の下に「空き3」と出す (ナンバーの空き時間。§6.3) */
+  freeRooms?: Map<DateString, number>;
 }) {
   // 左右スワイプで月を切り替える。縦の動き (画面のスクロール) が大きいときは拾わない
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -161,13 +164,14 @@ export function LabelCalendar({
           const dayEvents = eventsByDate.get(date) ?? [];
           const shown = dayEvents.slice(0, maxLabels);
           const rest = dayEvents.length - shown.length;
+          const free = freeRooms?.get(date) ?? 0;
 
           return (
             <a
               key={date}
               href={href(date)}
               aria-current={isSelected ? "date" : undefined}
-              aria-label={`${parseDate(date).day}日 予定${dayEvents.length}件`}
+              aria-label={`${parseDate(date).day}日 予定${dayEvents.length}件${free > 0 ? ` 空き${free}部屋` : ""}`}
               onClick={(event) => {
                 if (
                   event.metaKey ||
@@ -224,6 +228,11 @@ export function LabelCalendar({
                 {rest > 0 ? (
                   <span className="px-[3px] text-[9px] leading-[13px] text-[var(--muted)]">
                     ほか{rest}件
+                  </span>
+                ) : null}
+                {free > 0 ? (
+                  <span className="truncate rounded-[3px] bg-[rgba(52,199,89,0.22)] px-[3px] text-[9px] font-medium leading-[13px]">
+                    空き{free}
                   </span>
                 ) : null}
               </span>
