@@ -1,10 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { EVENT_CLAIM_LABELS, isEventClaim } from "@/lib/claims";
 import { GENRE_BY_ID } from "@/lib/constants";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { selectAll } from "@/lib/supabase/select-all";
 import { addDays, normalizeTime } from "@/lib/time";
-import type { DateString, MyEvent, Profile } from "@/lib/types";
+import type { ClaimUsageType, DateString, MyEvent, Profile } from "@/lib/types";
 
 /**
  * 自分の予定の抽出ロジック (SPEC.md §6.4)
@@ -393,7 +394,7 @@ async function getClaimEvents(
     start_time: string;
     end_time: string;
     purpose: string | null;
-    usage_type: "genre" | "number" | "legacy" | null;
+    usage_type: ClaimUsageType | null;
     genre_id: number | null;
     number_id: string | null;
     numbers: { name: string } | null;
@@ -458,9 +459,28 @@ async function getClaimEvents(
       continue;
     }
 
-    // legacy: 申請者本人のみに表示
+    // バトル・セッション会と legacy: 申請者本人のみに表示。
+    // みんなの予定にするのはイベント (circle_events) の側で、両方出すと二重に並ぶ
     if (!isMine) continue;
     const note = row.purpose?.trim() || null;
+    if (isEventClaim(usageType)) {
+      events.push({
+        kind: "claim",
+        sourceId: row.id,
+        sourceIds: [row.id],
+        date,
+        startTime,
+        endTime,
+        title: `${EVENT_CLAIM_LABELS[usageType]}(空き申請)`,
+        location,
+        numberId: null,
+        genreCode: null,
+        claimUsageType: usageType,
+        claimOwnerId: row.user_id,
+        note,
+      });
+      continue;
+    }
     events.push({
       kind: "claim",
       sourceId: row.id,

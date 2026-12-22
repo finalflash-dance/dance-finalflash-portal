@@ -10,7 +10,7 @@ import {
   groupUsageDays, historyCsvRows, usageDays, usageTotals, USAGE_LABELS,
   type FacilityHistory, type HistoryFilters, type UsageEntry, type UsageSide, type View,
 } from "@/lib/facility-history";
-import { GENRE_COLORS, type GenreCode } from "@/lib/constants";
+import { CIRCLE_EVENT_COLOR, GENRE_COLORS, type GenreCode } from "@/lib/constants";
 import { addMonths, endOfMonth, formatDateLabel, startOfMonth } from "@/lib/time";
 
 const VIEWS: { key: View; label: string }[] = [
@@ -24,6 +24,8 @@ const USAGE_STYLE: Record<UsageEntry["kind"], { chip: string; dot: string }> = {
   official: { chip: "bg-[var(--fill)] text-[var(--info)]", dot: "bg-[var(--info)]" },
   claim_genre: { chip: "bg-[var(--success-bg)] text-[var(--success-fg)]", dot: "bg-[var(--success-fg)]" },
   claim_number: { chip: "bg-[var(--status-partial-bg)] text-[var(--status-partial-fg)]", dot: "bg-[var(--status-partial-fg)]" },
+  claim_battle: { chip: "bg-[var(--fill)] text-[var(--foreground)]", dot: "bg-[#b8860b]" },
+  claim_session: { chip: "bg-[var(--fill)] text-[var(--foreground)]", dot: "bg-[#b8860b]" },
   legacy: { chip: "bg-[var(--fill)] text-[var(--muted)]", dot: "bg-[var(--muted)]" },
 };
 
@@ -191,15 +193,16 @@ function Usage({ entries, side, month, sideHref, groupHref }: {
   const sides: { key: UsageSide; label: string }[] = [
     { key: "genre", label: "ジャンル" },
     { key: "number", label: "ナンバー" },
+    { key: "event", label: "イベント" },
   ];
-  const index = side === "genre" ? 0 : 1;
+  const index = sides.findIndex((item) => item.key === side);
   return (
     <div className="space-y-5">
-      <div role="tablist" aria-label="ジャンルとナンバー" className="relative grid w-56 grid-cols-2 rounded-[9px] bg-[var(--fill)] p-0.5">
+      <div role="tablist" aria-label="使った団体" className="relative grid w-72 grid-cols-3 rounded-[9px] bg-[var(--fill)] p-0.5">
         <span
           aria-hidden
           className="glass-thumb absolute bottom-0.5 top-0.5 rounded-[7px] transition-transform duration-[320ms] ease-[var(--ease-smooth)]"
-          style={{ left: 2, width: "calc((100% - 4px) / 2)", transform: `translateX(${index * 100}%)` }}
+          style={{ left: 2, width: "calc((100% - 4px) / 3)", transform: `translateX(${index * 100}%)` }}
         />
         {sides.map(({ key, label }) => (
           <Link
@@ -271,7 +274,7 @@ function UsageDot({ name, side }: { name: string; side: UsageSide }) {
     <span
       aria-hidden
       className="h-2.5 w-2.5 shrink-0 rounded-full"
-      style={{ backgroundColor: color ?? "var(--tint)" }}
+      style={{ backgroundColor: color ?? (side === "event" ? CIRCLE_EVENT_COLOR.bg : "var(--tint)") }}
     />
   );
 }

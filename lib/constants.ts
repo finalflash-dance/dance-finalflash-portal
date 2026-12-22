@@ -5,7 +5,7 @@
  * 表示順・色の一元管理のためにフロントでも定数として保持する。
  */
 
-import type { Role } from "@/lib/types";
+import type { Profile, Role } from "@/lib/types";
 
 // ---------- ジャンル (SPEC §4.1) ----------
 
@@ -185,9 +185,40 @@ export const ROLE_LABELS: Record<Role, string> = {
   viewer: "閲覧のみ",
 };
 
+export const ORGANIZER_LABEL = "オーガナイザー";
+
 /** 折衝以上か (admin ⊃ coordinator ⊃ member の包含判定) */
 export function isCoordinatorOrAbove(role: Role): boolean {
   return role === "coordinator" || role === "admin";
+}
+
+type OrganizerFields = Pick<Profile, "role" | "is_organizer">;
+
+/**
+ * イベントと締切を登録でき、バトル・セッション会を申請できるか (SPEC §3.9)。
+ * 折衝・3役と、オーガナイザーの印がある現役。DB の `can_organize()` (0043) と同じ条件
+ */
+export function canOrganize(profile: OrganizerFields): boolean {
+  return (
+    isCoordinatorOrAbove(profile.role) ||
+    (profile.role === "member" && profile.is_organizer === true)
+  );
+}
+
+/** バトル・セッション会を申請できるか。0043 の列が無い DB では誰にも出さない */
+export function canClaimForEvent(profile: OrganizerFields): boolean {
+  return profile.is_organizer !== undefined && canOrganize(profile);
+}
+
+/** 画面に出す権限の呼び名。オーガナイザーを兼ねる折衝は「折衝・オーガナイザー」 */
+export function roleLabel(
+  profile: OrganizerFields,
+  labels: Record<Role, string> = ROLE_LABELS,
+): string {
+  if (!profile.is_organizer) return labels[profile.role];
+  return profile.role === "member"
+    ? ORGANIZER_LABEL
+    : `${labels[profile.role]}・${ORGANIZER_LABEL}`;
 }
 
 /**

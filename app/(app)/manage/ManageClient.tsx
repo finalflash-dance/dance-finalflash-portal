@@ -406,6 +406,7 @@ function EventSheet({
               />
             </Row>
           </div>
+          <GroupFooter>OB/OGのカレンダーにも出て、出席を答えられます。</GroupFooter>
         </div>
 
         <div className={groupClass}>

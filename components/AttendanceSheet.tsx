@@ -21,7 +21,7 @@ import { formatSpanRange } from "@/lib/day-span";
 import { loadGenreAudience } from "@/lib/genre-audience";
 import { memberCodeLabel, splitMemberName } from "@/lib/member-name";
 import { dbErrorMessage } from "@/lib/error-message";
-import { useCanWrite, useRole } from "@/lib/role";
+import { useCanClaimForEvent, useCanWrite, useRole } from "@/lib/role";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
@@ -71,7 +71,13 @@ export type AttendanceTarget =
       ownerId?: string | null;
     }
   /** 旧データの空き申請など、出欠の対象にならないもの (SPEC §6.4.2) */
-  | { kind: "info"; claimId?: string; ownerId?: string | null };
+  | {
+      kind: "info";
+      claimId?: string;
+      ownerId?: string | null;
+      /** バトル・セッション会の申請。申請できる人なら誰でも取り消せる (§3.9) */
+      eventClaim?: boolean;
+    };
 
 export function AttendanceSheet({
   target,
@@ -202,10 +208,13 @@ export function AttendanceSheet({
   // ナンバーには所属が残ることがある。見えていても答えさせない
   const isParticipant = me !== null && canWrite;
 
+  const canClaimForEvent = useCanClaimForEvent();
   const cancellableClaimId =
     target.kind === "claim" && target.ownerId === currentUserId
       ? target.id
-      : target.kind === "info" && target.claimId && target.ownerId === currentUserId
+      : target.kind === "info" &&
+          target.claimId &&
+          (target.ownerId === currentUserId || (target.eventClaim && canClaimForEvent))
         ? target.claimId
         : null;
 

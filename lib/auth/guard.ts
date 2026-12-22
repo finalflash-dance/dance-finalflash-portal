@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getCurrentProfile } from "@/lib/auth/session";
-import { isCoordinatorOrAbove } from "@/lib/constants";
+import { canOrganize, isCoordinatorOrAbove } from "@/lib/constants";
 import { hasSupabaseEnv } from "@/lib/env";
 import type { Profile, Role } from "@/lib/types";
 
@@ -44,4 +44,9 @@ export async function requireRole(
 /** 画面側 (Server Component) の判定。権限不足は 404 にする (SPEC §7: 存在を隠す) */
 export function canUseCoordinator(profile: Profile | null): boolean {
   return profile !== null && isCoordinatorOrAbove(profile.role);
+}
+
+/** イベント・締切の画面を使えるか (折衝・3役・オーガナイザー。SPEC §3.9) */
+export function canUseEvents(profile: Profile | null): boolean {
+  return profile !== null && canOrganize(profile);
 }

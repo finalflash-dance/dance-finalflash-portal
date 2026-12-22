@@ -13,6 +13,7 @@ import {
   SLOT_CLAIMED_COLOR,
   type GenreCode,
 } from "@/lib/constants";
+import { EVENT_CLAIM_LABELS, isEventClaim } from "@/lib/claims";
 import { expandByDay, type DayEntry } from "@/lib/day-span";
 import { numberColor } from "@/lib/numbers";
 import { addDays } from "@/lib/time";
@@ -33,6 +34,7 @@ export function eventColor(event: MyEvent): { bg: string; fg: string } {
       const color = GENRE_COLORS[event.genreCode as GenreCode];
       if (color) return color;
     }
+    if (isEventClaim(event.claimUsageType)) return CIRCLE_EVENT_COLOR;
     return SLOT_CLAIMED_COLOR;
   }
   // スタ練は公式練と同じ色 (v1.23)。同じジャンルの練習を色で分けると、
@@ -63,6 +65,7 @@ export function eventShortLabel(event: MyEvent): string {
     if (event.claimUsageType === "number") {
       return event.title.replace(/\(空き申請\)$/, "");
     }
+    if (isEventClaim(event.claimUsageType)) return EVENT_CLAIM_LABELS[event.claimUsageType];
     return "空き";
   }
   // 締切は見出しの「締切: 」を印に置き換えて短くする

@@ -10,6 +10,7 @@ import {
 } from "@/components/AttendanceSheet";
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { CenterCard } from "@/components/CenterCard";
+import { EventAnswers } from "@/components/EventAnswers";
 import { DayGrid, type DayBlock } from "@/components/DayGrid";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
@@ -35,8 +36,11 @@ import {
 } from "@/components/ui";
 import {
   claimDisplayLabel,
+  claimTitle,
   claimVisibleNote,
   freeRanges,
+  isEventClaim,
+  type ClaimChoice,
   type ClaimGenreOption,
   type TimeRange,
 } from "@/lib/claims";
@@ -191,7 +195,7 @@ export function CalendarHome({
   keysSummary: KeysSummary | null;
   /** 鍵の入口の行き先。デモ画面 (/demo) だけ差し替える */
   keysHref?: string;
-  /** 運営の画面への入口 (折衝・3役だけ。v1.43) */
+  /** 運営の画面への入口 (折衝・3役・オーガナイザーだけ。v1.43) */
   staffHref?: string | null;
   /** 受付中の日程調整 (§6.8 / v1.32.2)。あればホームの一番上にカードを出す */
   scheduleRound?: ScheduleRound | null;
@@ -262,7 +266,7 @@ export function CalendarHome({
     date: DateString;
     slot: DayBlock;
     range: TimeRange;
-    usageType?: "genre" | "number";
+    usageType?: ClaimChoice;
   } | null>(null);
   // 空きコマを押したときの窓 (予約表のボタン → 用途別の申請。v1.77)
   const [freeMenu, setFreeMenu] = useState<{
@@ -617,11 +621,7 @@ export function CalendarHome({
                 onOpenClaim={(slot, claim) => {
                   const note = claimVisibleNote(claim);
                   const location = roomById.get(slot.roomId)?.name ?? "";
-                  const label = claimDisplayLabel(claim);
-                  const title =
-                    claim.usageType === "genre" || claim.usageType === "number"
-                      ? `${label}(空き申請)`
-                      : label;
+                  const title = claimTitle(claim);
                   setSelected({
                     kind: "claim",
                     sourceId: claim.id,
@@ -674,7 +674,11 @@ export function CalendarHome({
         .map((key) => <Fragment key={key}>{sections[key]}</Fragment>)}
 
       {selected && (selected.kind === "event" || selected.kind === "deadline") ? (
-        <EventDetailSheet event={selected} onClose={() => setSelected(null)} />
+        <EventDetailSheet
+          event={selected}
+          today={today}
+          currentUserId={currentUserId}
+          onClose={() => setSelected(null)} />
       ) : null}
       {selected && selected.kind !== "event" && selected.kind !== "deadline" ? (
         <AttendanceSheet
@@ -784,6 +788,7 @@ function attendanceTarget(event: MyEvent): AttendanceTarget {
       kind: "info",
       claimId: event.sourceId,
       ownerId: event.claimOwnerId ?? null,
+      eventClaim: isEventClaim(event.claimUsageType),
     };
   }
   return { kind: "info" };
@@ -1199,7 +1204,7 @@ function KeysEntry({ summary, href }: { summary: KeysSummary; href: string }) {
   );
 }
 
-/** 運営の画面への入口 (折衝・3役だけ。SPEC §6.7.13 / v1.43) */
+/** 運営の画面への入口 (折衝・3役・オーガナイザーだけ。SPEC §6.7.13 / v1.43) */
 function StaffEntry({ href }: { href: string }) {
   return (
     <Link
@@ -2005,16 +2010,15 @@ function DayContent({
       for (const claim of block.claims) {
         if (myClaimIds.has(claim.id)) continue;
         const label = claimDisplayLabel(claim);
-        const title =
-          claim.usageType === "genre" || claim.usageType === "number"
-            ? `${label}(空き申請)`
-            : label;
+        const title = claimTitle(claim);
         const color =
           claim.usageType === "genre" && claim.genreCode
             ? (GENRE_COLORS[claim.genreCode as GenreCode] ?? SLOT_CLAIMED_COLOR)
             : claim.usageType === "number" && !claim.numberMasked && claim.numberId
               ? numberColor(claim.numberId)
-              : SLOT_CLAIMED_COLOR;
+              : isEventClaim(claim.usageType)
+                ? CIRCLE_EVENT_COLOR
+                : SLOT_CLAIMED_COLOR;
         const note = claimVisibleNote(claim);
         otherClaimRows.push({
           key: `other-claim-${claim.id}`,
@@ -2168,7 +2172,17 @@ function ListRow({ row }: { row: Row }) {
 
 // ---------- イベント・締切の詳細 ----------
 
-function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => void }) {
+function EventDetailSheet({
+  event,
+  today,
+  currentUserId,
+  onClose,
+}: {
+  event: MyEvent;
+  today: DateString;
+  currentUserId: string;
+  onClose: () => void;
+}) {
   const days = event.lastDate
     ? `${formatDateLabel(event.date)}〜${formatDateLabel(event.lastDate)}`
     : formatDateLabel(event.date);
@@ -2225,6 +2239,13 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
           >
             リンクを開く
           </a>
+        ) : null}
+        {event.kind === "event" ? (
+          <EventAnswers
+            eventId={event.sourceId}
+            currentUserId={currentUserId}
+            closed={(event.lastDate ?? event.date) < today}
+          />
         ) : null}
       </div>
     </CenterCard>

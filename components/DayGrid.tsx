@@ -8,6 +8,7 @@ import { CenterCard, centerCardChoiceClass } from "@/components/CenterCard";
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { confirmAction } from "@/lib/confirm";
 import {
+  CIRCLE_EVENT_COLOR,
   GENRE_BY_ID,
   GENRE_COLORS,
   SLOT_CLAIMED_COLOR,
@@ -16,9 +17,12 @@ import {
   type GenreCode,
 } from "@/lib/constants";
 import {
+  claimChoices,
   claimDisplayLabel,
   claimVisibleNote,
+  isEventClaim,
   splitOpenSlot,
+  type ClaimChoice,
   type ClaimGenreOption,
   type ClaimInfo,
   type ClaimNumberOption,
@@ -27,7 +31,7 @@ import {
 import { dbErrorMessage } from "@/lib/error-message";
 import { eventBlockStyle } from "@/lib/event-style";
 import { numberColor } from "@/lib/numbers";
-import { useCanWrite } from "@/lib/role";
+import { useCanClaimForEvent, useCanWrite } from "@/lib/role";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -130,7 +134,7 @@ export function DayGrid({
   const [claiming, setClaiming] = useState<{
     slot: DayBlock;
     range: { startTime: string; endTime: string };
-    usageType: "genre" | "number";
+    usageType: ClaimChoice;
   } | null>(null);
 
   const sections = useRoomSections();
@@ -369,6 +373,7 @@ function claimColor(claim: ClaimInfo): { bg: string; fg: string } {
   if (claim.usageType === "number" && !claim.numberMasked && claim.numberId) {
     return numberColor(claim.numberId);
   }
+  if (isEventClaim(claim.usageType)) return CIRCLE_EVENT_COLOR;
   return SLOT_CLAIMED_COLOR;
 }
 
@@ -505,7 +510,7 @@ function DetailModal({
   onClaim: (
     slot: DayBlock,
     range: { startTime: string; endTime: string },
-    usageType: "genre" | "number",
+    usageType: ClaimChoice,
   ) => void;
 }) {
   const router = useRouter();
@@ -526,8 +531,12 @@ function DetailModal({
    * 報告があった。申請は「その人がその時間に練習する」という本人の
    * 意思表示で、消えたことに本人が気づく手段が無い。
    * RLS 側 (del_claims) でも本人だけに絞ってある。
+   * バトル・セッション会はサークルの予定なので、申請できる人なら誰でも取り消せる (§3.9)
    */
-  const canCancel = claim ? claim.userId === currentUserId : false;
+  const canClaimForEvent = useCanClaimForEvent();
+  const canCancel = claim
+    ? claim.userId === currentUserId || (isEventClaim(claim.usageType) && canClaimForEvent)
+    : false;
   const visibleNote = claim ? claimVisibleNote(claim) : null;
 
   async function cancelClaim() {
@@ -614,12 +623,7 @@ function DetailModal({
         {/* 用途ごとの申請は小さく同じ大きさで横に並べる (v1.83。左右いっぱいのボタンはやめる) */}
         {canClaim ? (
           <div className="mt-3 grid grid-cols-2 gap-2">
-            {(
-              [
-                { usageType: "genre", label: "ジャンル練を申請" },
-                { usageType: "number", label: "ナンバー練を申請" },
-              ] as const
-            ).map(({ usageType, label }) => (
+            {claimChoices(canClaimForEvent).map(({ usageType, label }) => (
               <button
                 key={usageType}
                 type="button"

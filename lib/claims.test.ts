@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  claimChoices,
   claimDisplayLabel,
+  claimTitle,
   claimVisibleNote,
   freeRanges,
   validateClaim,
@@ -127,4 +129,19 @@ test("非参加者のナンバー練は名前もメモも伏せる", () => {
     purpose: "自主練",
   });
   assert.equal(claimDisplayLabel(legacyClaim), "自主練");
+});
+
+test("バトル・セッション会のボタンは、申請できる人にだけ出す", () => {
+  assert.deepEqual(claimChoices(false).map((c) => c.usageType), ["genre", "number"]);
+  assert.deepEqual(
+    claimChoices(true).map((c) => c.usageType),
+    ["genre", "number", "battle", "session"],
+  );
+});
+
+test("バトル・セッション会は対象を選ばずに申請でき、用途の名前で出す", () => {
+  assert.deepEqual(validateClaimTarget({ usageType: "battle" }, [], []), { ok: true });
+  assert.equal(claimDisplayLabel(sampleClaim({ usageType: "battle", purpose: "新歓" })), "バトル");
+  assert.equal(claimTitle(sampleClaim({ usageType: "session" })), "セッション会(空き申請)");
+  assert.equal(claimTitle(sampleClaim({ usageType: "legacy", purpose: "自主練" })), "自主練");
 });
