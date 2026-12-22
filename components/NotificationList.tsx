@@ -7,6 +7,7 @@ import { dbErrorMessage } from "@/lib/error-message";
 import { createClient } from "@/lib/supabase/client";
 import { formatAsTokyoTime } from "@/lib/time";
 import type { NotificationType } from "@/lib/types";
+import { markReadHere, readHereAt, undoReadHere } from "@/lib/unread-notifications";
 
 /**
  * お知らせの一覧 (SPEC.md §6.7.13 / v1.36)
@@ -55,7 +56,10 @@ export function NotificationList({
   fullHeight?: boolean;
 }) {
   const router = useRouter();
-  const [rows, setRows] = useState(initial);
+  // 戻るで前の一覧が出てきたとき、もう読んだものを未読に戻さない
+  const [rows, setRows] = useState(() =>
+    initial.map((r) => (r.readAt ? r : { ...r, readAt: readHereAt(r.id) })),
+  );
   const [showRead, setShowRead] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +73,8 @@ export function NotificationList({
       // 先に画面で既読にする。既読化は失敗しても実害が無く、待たせるほうが損なため
       const now = new Date().toISOString();
       setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, readAt: now } : r)));
+      // ベルの未読の数もその場で減らす
+      markReadHere(row.id, now);
       const { error: updateError } = await createClient()
         .from("notifications")
         .update({ read_at: now })
@@ -76,6 +82,7 @@ export function NotificationList({
       if (updateError) {
         setError(dbErrorMessage("既読にできませんでした", updateError));
         setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, readAt: null } : r)));
+        undoReadHere(row.id);
       }
     }
     const destination = DESTINATION[row.type];

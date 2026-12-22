@@ -40,6 +40,9 @@ export function backTarget(pathname: string): { href: string; label: string } | 
   const path = pathname.replace(/^\/demo(?=\/)/, "");
   if (path === "/settings") return { href: "/", label: "戻る" };
   if (path.startsWith("/keys") || path === "/notifications") return { href: "/", label: "戻る" };
+  // ナンバーの空き時間はそのナンバーの画面へ (§6.3)
+  const freeOf = path.match(/^(\/numbers\/[^/]+)\/free$/);
+  if (freeOf) return { href: freeOf[1], label: "ナンバー" };
   if (path.startsWith("/numbers/") || path === "/number") {
     return { href: "/number-cal", label: "ナンバー" };
   }
