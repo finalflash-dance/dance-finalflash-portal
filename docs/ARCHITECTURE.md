@@ -129,7 +129,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `Splash.tsx` | 起動アニメーション |
 | `LabelCalendar.tsx`・`DayTimeline.tsx`・`DayGrid.tsx` | 月カレンダー、その日の時間表、部屋×時間の表 |
 | `ClaimSheet.tsx`・`AttendanceSheet.tsx` | 空き申請の窓、出欠の窓 |
-| `RoomStatusBoard.tsx`・`ClubKeyBoard.tsx`・`BoardMessages.tsx`・`KeysHistory.tsx` | 鍵のボードと連絡欄、これまでの記録 |
+| `RoomStatusBoard.tsx`・`ClubKeyBoard.tsx`・`RoundReportButton.tsx`・`BoardMessages.tsx`・`KeysHistory.tsx` | 鍵のボードと報告の丸いボタン、連絡欄、これまでの記録 |
 | `NotificationList.tsx`・`NumberList.tsx`・`StudioPracticeSection.tsx` | お知らせ一覧・ナンバー一覧・スタ練 |
 | `GenerationPeriods.tsx` | 公式練の対象期の期間の一覧と編集の窓(折衝の ④ 公開と管理画面で使う) |
 | `PullToRefresh.tsx`・`ServiceWorkerRegistrar.tsx` | 引っぱって更新、Service Worker の登録 |
