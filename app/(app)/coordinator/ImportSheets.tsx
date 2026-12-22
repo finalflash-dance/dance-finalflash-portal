@@ -7,6 +7,7 @@ import { isSpanReady, sheetDateLabel, type SheetSpan } from "@/lib/reservation-s
 import { endOfMonth } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
+import { FilePick } from "./FilePick";
 import { IconButton } from "./ReservationSheetsSection";
 import { SectionChips, datePillClass } from "./SheetFields";
 
@@ -72,21 +73,15 @@ export function ImportSheets({
         <span id="import-sheets-title">予約表の画像</span>
       </GroupHeader>
       <div className={`${groupClass} space-y-4 p-4`}>
-        <label className="block">
-          <span className="text-[15px] font-semibold">AI に渡したスクショを同じ順で選ぶ</span>
-          <input
-            type="file"
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[15px]">AI に渡したスクショを同じ順で選ぶ</p>
+          <FilePick
+            label="画像を選ぶ"
             accept="image/*"
-            multiple
             disabled={disabled}
-            onChange={(e) => {
-              onAdd(Array.from(e.target.files ?? []));
-              // 同じ画像を選び直しても change が発火するようにする
-              e.target.value = "";
-            }}
-            className="mt-2 block w-full text-[14px]"
+            onPick={onAdd}
           />
-        </label>
+        </div>
 
         {images.length > 0 ? (
           <ol className="space-y-3">

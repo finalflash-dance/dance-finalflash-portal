@@ -209,6 +209,28 @@ export function timesBySection(
   });
 }
 
+/**
+ * 決めた時間に、もう置いてあるコマの時間を足す (v1.85)。
+ *
+ * 日ごとのカードは、コマの時間を後から変えた月や、時刻を1つだけ変えたコマも
+ * そのままの時間で出す (表では区切りが揃わないので ⚠ になる)。
+ */
+export function periodsWithSlots(
+  periods: readonly SlotPeriod[],
+  slots: readonly { startTime: string; endTime: string }[],
+): SlotPeriod[] {
+  const rows = new Map(periods.map((p) => [`${p.startTime}-${p.endTime}`, p]));
+  for (const { startTime, endTime } of slots) {
+    const key = `${startTime}-${endTime}`;
+    if (!rows.has(key)) rows.set(key, { position: 0, startTime, endTime });
+  }
+  return renumber(
+    [...rows.values()].sort(
+      (a, b) => toMinutes(a.startTime) - toMinutes(b.startTime) || toMinutes(a.endTime) - toMinutes(b.endTime),
+    ),
+  );
+}
+
 /** コマの時間が同じかを比べるための文字列 */
 export function periodsKey(periods: readonly SlotPeriod[]): string {
   return periods.map((p) => `${p.startTime}-${p.endTime}`).join(",");

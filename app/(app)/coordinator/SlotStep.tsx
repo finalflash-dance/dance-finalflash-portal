@@ -751,7 +751,7 @@ export function SlotStep({
           type="button"
           disabled={history.length === 0 || pending}
           onClick={() => void undo()}
-          className={`${quietButtonClass} ml-auto`}
+          className={`${quietButtonClass} -mr-4 ml-auto`}
         >
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" />

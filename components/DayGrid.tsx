@@ -81,8 +81,11 @@ const MIN_COLUMN_WIDTH = 46;
 const TIME_COLUMN_WIDTH = 48;
 /** 1時間 44px (v1.68。34px では名前と時刻の2行で70分のコマが切れていた) */
 const PX_PER_MINUTE = 44 / 60;
-/** これより低いブロックは時刻の行を省く (label だけにする) */
-const COMPACT_BLOCK_HEIGHT = 30;
+/**
+ * これより低いブロックは時刻の行を省く (label だけにする)。
+ * 60分のコマ (44px) なら、細い列 (名前1行 + 時刻2行 = 41px) でも広い列 (名前 + 時刻1行) でも入る (v1.86)
+ */
+const COMPACT_BLOCK_HEIGHT = 43;
 /** これより高いブロックは3行目 (申請した人・メモ) を出す */
 const DETAIL_BLOCK_HEIGHT = 64;
 /** これより低いブロックは文字を出さず色だけにする (v1.51.2) */
@@ -412,7 +415,7 @@ function GridBlock({
       onClick={() => onSelect(drawable)}
       title={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}`}
       aria-label={`${drawable.label} ${formatTimeRange(drawable.startTime, drawable.endTime)}${detail ? ` ${detail}` : ""}`}
-      className="@container absolute inset-x-[2px] flex flex-col justify-start gap-px overflow-hidden rounded-[8px] px-1.5 py-1 text-left text-[10px] leading-tight @min-[104px]:px-2.5 @min-[104px]:py-1.5"
+      className="@container absolute inset-x-[2px] flex flex-col justify-start gap-px overflow-hidden rounded-[8px] px-1.5 py-[3px] text-left text-[10px] leading-tight @min-[104px]:px-2.5 @min-[104px]:py-1"
       style={{
         top: (start - dayStart) * PX_PER_MINUTE + 1,
         height: height - 2,
@@ -426,18 +429,20 @@ function GridBlock({
     >
       {height >= LABEL_MIN_HEIGHT ? (
         <>
-          {/* 細い列: 短い名前を折り返して出す (v1.83。72px 以上なら時刻も添える)。1文字ずつ切れてもよいので「何の練習か」を優先する
-              (Haru「潰れて何の練習か一目で分からなくなるのは改善しつつ見やすくしたい」) */}
-          <span className="line-clamp-3 text-[12px] font-bold leading-[14px] [overflow-wrap:anywhere] @min-[104px]:hidden">
+          {/* 細い列 (部屋が多い日): 短い名前を1行で (v1.83)。下に開始と終了の時刻を2行で出す (v1.86) */}
+          <span className="block truncate text-[11px] font-bold leading-[12px] tracking-tight @min-[104px]:hidden">
             {drawable.shortLabel}
           </span>
-          <span className="hidden truncate text-[14px] font-bold leading-[18px] @min-[104px]:block">
+          <span className="hidden truncate text-[14px] font-bold leading-[16px] @min-[104px]:block">
             {drawable.label}
           </span>
         </>
       ) : null}
+      {/* 開始と終了の時刻は列の幅によらず出す。隠すのは、2行が入らないほど短いコマだけ (v1.86。
+          Haru「開始時間と終了時間だけは見えるようにしたいね。よほど短くなければ潰れないように。
+          短くて潰れるくらいなら隠そう」)。60分のコマなら細い列でも入る */}
       {compact ? null : (
-        <span className="hidden tabular-nums opacity-80 @min-[72px]:block @min-[104px]:text-[12px]">
+        <span className="block text-[10px] leading-[11px] tabular-nums opacity-80 @min-[104px]:text-[12px] @min-[104px]:leading-[16px]">
           {drawable.startTime}
           {/* 細い列は2行、広い列は1行に長さを添える */}
           <span className="block @min-[104px]:inline">〜{drawable.endTime}</span>
