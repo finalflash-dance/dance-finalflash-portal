@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ErrorMessage, GroupHeader, actionButtonClass, groupClass, quietButtonClass } from "@/components/ui";
+import { RulesButton } from "@/components/RulesSheet";
 import { confirmAction } from "@/lib/confirm";
 import type { ScheduleRound } from "@/lib/scheduling/round";
 import type { PlanInput } from "@/lib/scheduling/types";
@@ -435,11 +436,12 @@ export function AutoAllocate({
 
   return (
     <section className="space-y-3" aria-label="自動の割り振り">
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={quietButtonClass}
+        className={`${quietButtonClass} -ml-4`}
       >
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z" />
@@ -447,6 +449,8 @@ export function AutoAllocate({
         </svg>
         <span className="ml-1.5">自動で割り振る</span>
       </button>
+        <RulesButton />
+      </div>
       {open ? (
         <DraftDoneContext.Provider
           value={() => {

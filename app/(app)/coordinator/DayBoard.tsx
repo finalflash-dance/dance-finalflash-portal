@@ -18,8 +18,9 @@ import { availabilityRatio, type AvailabilityLookup } from "@/lib/scheduling/ava
 import {
   buildGrid,
   cellKey,
+  overrideKey,
   periodsFor,
-  rowCountForDate,
+  periodsWithSlots,
   summarize,
   type GridCell,
   type PeriodTable,
@@ -62,12 +63,22 @@ export function DayBoard({
   const [editing, setEditing] = useState<PaintTarget | null>(null);
 
   const sections = useMemo(() => groupRoomsBySection(rooms), [rooms]);
-  const sectionNames = sections.map((group) => group.section);
+  // 決めた時間と違う時間のコマも、その時間のまま1行にして出す
+  const rowsOf = useMemo(() => {
+    const sectionOf = new Map(rooms.map((room) => [room.id, room.section]));
+    const slotsOf = new Map<string, ReservationInfo["slots"]>();
+    for (const reservation of reservations) {
+      const key = overrideKey(reservation.date, sectionOf.get(reservation.roomId) ?? "");
+      slotsOf.set(key, [...(slotsOf.get(key) ?? []), ...reservation.slots]);
+    }
+    return (date: DateString, section: string) =>
+      periodsWithSlots(periodsFor(table, date, section), slotsOf.get(overrideKey(date, section)) ?? []);
+  }, [rooms, reservations, table]);
   const input = {
     dates,
     rooms,
-    periodsFor: (date: DateString, section: string) => periodsFor(table, date, section),
-    rowCount: (date: DateString) => rowCountForDate(table, date, sectionNames),
+    periodsFor: rowsOf,
+    rowCount: (date: DateString) => Math.max(...sections.map((group) => rowsOf(date, group.section).length)),
     reservations,
   };
   const { cells } = buildGrid(input);
@@ -76,14 +87,12 @@ export function DayBoard({
   // 日 → 建物 → (予約のある部屋・コマ)。予約の無い日・建物・部屋・コマは出さない
   const days = dates
     .map((date) => {
-      const rows = rowCountForDate(table, date, sectionNames);
       const blocks = sections
         .map((group) => {
-          const periods = periodsFor(table, date, group.section).slice(0, rows);
+          const periods = rowsOf(date, group.section);
           const cellOf = (room: Room, period: SlotPeriod) => cells.get(cellKey(date, room.id, period.position));
-          const used = (cell: GridCell | undefined) => cell !== undefined && cell.kind !== "none";
-          const roomList = group.rooms.filter((room) => periods.some((p) => used(cellOf(room, p))));
-          const periodList = periods.filter((p) => roomList.some((room) => used(cellOf(room, p))));
+          const roomList = group.rooms.filter((room) => periods.some((p) => shown(cellOf(room, p))));
+          const periodList = periods.filter((p) => roomList.some((room) => shown(cellOf(room, p))));
           return { section: group.section, rooms: roomList, periods: periodList, cellOf };
         })
         .filter((block) => block.rooms.length > 0);
@@ -147,7 +156,7 @@ export function DayBoard({
                           const cell = block.cellOf(room, period);
                           return (
                             <td key={room.id}>
-                              {cell && cell.kind !== "none" ? (
+                              {cell && shown(cell) ? (
                                 <Chip
                                   cell={cell}
                                   label={`${formatDateLabel(day.date)} ${formatTimeRange(period.startTime, period.endTime)} ${room.name}`}
@@ -194,11 +203,14 @@ export function DayBoard({
   );
 }
 
-/** 置けるセルか (SlotGrid と同じ。古いコマが残っていても、覆う予約枠があれば置き換えられる) */
+/** 予約の無い所と、ほかの行に出ているコマと重なる所は空けておく */
+function shown(cell: GridCell | undefined): boolean {
+  return cell !== undefined && cell.kind !== "none" && cell.kind !== "conflict";
+}
+
+/** 置けるセルか */
 function editable(cell: GridCell): boolean {
-  if (cell.kind === "none" || cell.kind === "partial") return false;
-  if (cell.kind === "conflict") return cell.reservationId !== null;
-  return true;
+  return cell.kind !== "none" && cell.kind !== "partial" && cell.kind !== "conflict";
 }
 
 function Chip({
@@ -252,9 +264,7 @@ function Chip({
         ? { text: "−", bg: SLOT_UNAVAILABLE_COLOR.bg, fg: SLOT_UNAVAILABLE_COLOR.fg, name: "使用不可" }
         : cell.kind === "partial"
           ? { text: "△", bg: "transparent", fg: "var(--danger-fg)", name: "予約がコマの時間を覆えていない" }
-          : cell.kind === "conflict"
-            ? { text: "⚠", bg: "transparent", fg: "var(--danger-fg)", name: "区切りの合わない古いコマ" }
-            : { text: "＋", bg: "var(--background)", fg: "var(--muted)", name: "未割当" };
+          : { text: "＋", bg: "var(--background)", fg: "var(--muted)", name: "未割当" };
 
   return (
     <button

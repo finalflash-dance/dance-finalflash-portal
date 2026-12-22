@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ReservationSheetViewer } from "@/components/ReservationSheetButton";
 import { ErrorMessage, GroupHeader, groupClass, mediumButtonClass } from "@/components/ui";
@@ -22,6 +22,7 @@ import { endOfMonth } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { DateString } from "@/lib/types";
 
+import { FilePick } from "./FilePick";
 import { SectionChips, datePillClass } from "./SheetFields";
 import { uploadSheet } from "./upload-sheet";
 
@@ -34,7 +35,6 @@ import { uploadSheet } from "./upload-sheet";
  * 送る前に長辺1600pxの JPEG に縮める (Storage の無料枠に収めるため。§5.3)。
  */
 export function ReservationSheetsSection({ month }: { month: DateString }) {
-  const fileInput = useRef<HTMLInputElement>(null);
   const [sheets, setSheets] = useState<ReservationSheet[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [missing, setMissing] = useState(false);
@@ -108,7 +108,6 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
       setFiles([]);
       setDateFrom("");
       setDateTo("");
-      if (fileInput.current) fileInput.current.value = "";
     }
     await load();
   }
@@ -223,18 +222,10 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
             <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
           </summary>
           <div className="space-y-3 pt-2">
-          <label className="block">
-            <span className="text-[15px] font-semibold">画像を選ぶ</span>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*"
-              multiple
-              disabled={pending}
-              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-              className="mt-2 block w-full text-[14px]"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <FilePick label="画像を選ぶ" accept="image/*" disabled={pending} onPick={setFiles} />
+            {files.length > 0 ? <p className="text-[15px] tabular-nums">{files.length}枚</p> : null}
+          </div>
           <fieldset>
             <legend className="text-[15px] font-semibold">写っている所在</legend>
             <SectionChips picked={picked} onChange={setPicked} />
