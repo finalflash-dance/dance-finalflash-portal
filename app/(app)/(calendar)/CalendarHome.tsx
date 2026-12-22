@@ -13,6 +13,7 @@ import { DayGrid, type DayBlock } from "@/components/DayGrid";
 import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
+import { FreeSlotMenu } from "@/components/FreeSlotMenu";
 import { saveHomeSnapshot } from "@/lib/home-cache";
 import {
   UPCOMING_EVENTS_VISIBLE,
@@ -260,6 +261,13 @@ export function CalendarHome({
     date: DateString;
     slot: DayBlock;
     range: TimeRange;
+    usageType?: "genre" | "number";
+  } | null>(null);
+  // 空きコマを押したときの窓 (予約表のボタン → 用途別の申請。v1.77)
+  const [freeMenu, setFreeMenu] = useState<{
+    date: DateString;
+    slot: DayBlock;
+    range: TimeRange;
   } | null>(null);
 
   // 端末に保存した選択は、描画後・画面に出る前に読む (サーバーでは読めないため)。
@@ -455,7 +463,7 @@ export function CalendarHome({
     freeRooms: isOb ? null : (
       <FreeRoomsToday
         blocks={todayBlocks}
-        onClaim={(slot, range) => setClaiming({ date: today, slot, range })}
+        onClaim={(slot, range) => setFreeMenu({ date: today, slot, range })}
       />
     ),
     keys: keysSummary ? (
@@ -644,7 +652,7 @@ export function CalendarHome({
                 otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
                 onOpenNumber={(id) => router.push(`/numbers/${id}`)}
                 onSelect={setSelected}
-                onClaim={(slot, range) => setClaiming({ date: selectedDate, slot, range })}
+                onClaim={(slot, range) => setFreeMenu({ date: selectedDate, slot, range })}
                 onShowRooms={() => changeView("rooms")}
               />
             )}
@@ -684,11 +692,26 @@ export function CalendarHome({
         />
       ) : null}
 
+      {freeMenu ? (
+        <FreeSlotMenu
+          date={freeMenu.date}
+          roomId={freeMenu.slot.roomId}
+          startTime={freeMenu.range.startTime}
+          endTime={freeMenu.range.endTime}
+          onClaim={(usageType) => {
+            setClaiming({ ...freeMenu, usageType });
+            setFreeMenu(null);
+          }}
+          onClose={() => setFreeMenu(null)}
+        />
+      ) : null}
+
       {claiming ? (
         <ClaimSheet
           date={claiming.date}
           slot={claiming.slot}
           initialRange={claiming.range}
+          initialUsageType={claiming.usageType}
           roomBlocks={(blocksByDate[claiming.date] ?? []).filter(
             (block) => block.roomId === claiming.slot.roomId,
           )}
@@ -1088,7 +1111,7 @@ function FreeRoomsToday({
               <button
                 type="button"
                 onClick={() => onClaim(block, range)}
-                aria-label={`${name} ${range.startTime}〜${range.endTime} を申請`}
+                aria-label={`${name} ${range.startTime}〜${range.endTime} の空き`}
                 className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl bg-[var(--cell)] py-2.5 pl-3.5 pr-2.5 text-left transition-transform duration-200 active:scale-[0.97]"
               >
                 <span className="min-w-0 flex-1">
