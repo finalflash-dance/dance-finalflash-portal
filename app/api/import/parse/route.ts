@@ -22,7 +22,7 @@ import { createClient } from "@/lib/supabase/server";
  *
  * res: {
  *   files: [{ id, filename, error }],
- *   rows:  [{ importFileId, date, start, end, room_raw, room_id, error }],
+ *   rows:  [{ importFileId, date, start, end, room_raw, room_id, image, error }],
  *   skipped: number
  * }
  */
@@ -152,6 +152,7 @@ export async function POST(request: Request) {
       end: row.end,
       room_raw: row.roomRaw,
       room_id: resolveRoom(resolver, row.roomRaw),
+      image: row.image,
       error: row.error,
     })),
   );

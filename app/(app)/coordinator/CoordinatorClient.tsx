@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { COORDINATOR_OVERVIEW_EVENT } from "@/components/BackButton";
 import { RulesButton } from "@/components/RulesSheet";
+import { useRoomById } from "@/lib/rooms";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { buildAvailability } from "@/lib/scheduling/availability";
 import type { ScheduleRound } from "@/lib/scheduling/round";
@@ -23,8 +24,8 @@ import { useMonthReservations } from "./useMonthReservations";
 /**
  * 折衝の画面 (SPEC.md §6.2 / v1.47)
  *
- * 仕事の順に ① 予約入力 → ② 希望募集 → ③ 希望集計 → ④ 自動割り振り → ⑤ 確認・手直し → ⑥ 予定へ反映 (v1.53)。
- * 画面は4つ (予約・日程調整・割り振り・公開) のまま、②③と④⑤は同じ画面を開く。
+ * 仕事の順に 1 予約を入れる → 2 希望を集める → 3 割り振る → 4 公開する (v1.85 で4つにそろえた)。
+ * URL の ?step= は前の6つの名前 (recruit・tally・auto・review など) も読む。
  * **月は一番上で1つだけ選び、全部の手順で共有する。** 手順のボタンにはその月の状態と済んだ印を出す。
  *
  * **この画面だけは PC を前提に組む** (v1.28)。③の表は画面幅をそのまま使い、
@@ -97,11 +98,14 @@ export function CoordinatorClient({
   const [overview, setOverview] = useState(true);
   // 日程調整の表は DB の 0028 から (v1.49)。済んでいない DB では手順から外す
   const schemaV2 = useSchemaV2();
+  const roomById = useRoomById();
   const [month, setMonth] = useState<DateString>(() => startOfMonth(todayInTokyo()));
   const [autoOpen, setAutoOpen] = useState(false);
   const [slotRevision, setSlotRevision] = useState(0);
   const [, setFlowId] = useState<FlowId | null>(null);
   const [autoKey, setAutoKey] = useState(0);
+  // CSV と一緒に予約表を入れたら、下の一覧を読み直す (v1.85)
+  const [sheetsKey, setSheetsKey] = useState(0);
 
   // ?month=…&step=… で来たらその月・手順から (割り振りの案を下書きにしたあと等)
   useEffect(() => {
@@ -191,6 +195,16 @@ export function CoordinatorClient({
     }
   }
 
+  // 予約のある日と建物。コマの時間を建物ごとに決めるのに使う
+  const reservationDays = useMemo(
+    () =>
+      reservations.reservations.flatMap((r) => {
+        const section = roomById.get(r.roomId)?.section;
+        return section ? [{ date: r.date, section }] : [];
+      }),
+    [reservations.reservations, roomById],
+  );
+
   const wide = step === "allocate";
 
   if (overview) {
@@ -210,16 +224,14 @@ export function CoordinatorClient({
           month={month}
           onMonthChange={setMonth}
           round={monthPlan.round}
-          loading={monthPlan.loading}
+          loading={monthPlan.loading || (reservations.loading && reservations.reservations.length === 0)}
           accepting={isAccepting(monthPlan.round)}
           showRound={schemaV2}
-          demo={Boolean(demo)}
-          slotCount={slots.length}
+          reservationCount={reservations.reservations.length}
           genreSlots={genreSlots}
           drafts={drafts}
           reflected={slots.length > 0 && drafts === 0}
           onOpen={(target) => goFlow({ id: target, view: views[target] })}
-          onRoundChanged={monthPlan.reload}
         />
       </main>
     );
@@ -251,6 +263,7 @@ export function CoordinatorClient({
               setMonth(imported);
               void monthPlan.reload();
             }}
+            onSheetsAdded={() => setSheetsKey((k) => k + 1)}
             onNext={() => {
               if (schemaV2) {
                 setFlowId("recruit");
@@ -262,16 +275,17 @@ export function CoordinatorClient({
                 setAutoKey((k) => k + 1);
               }
             }}
-            nextLabel={schemaV2 ? "② 希望募集へ" : "④ 自動割り振りへ"}
+            nextLabel={schemaV2 ? "希望を集める" : "割り振る"}
           />
         ) : null}
         {/* 職員に見せる予約表の画像 (v1.70。§6.11)。予約を入れるのと同じ画面に置く */}
-        {step === "import" ? <ReservationSheetsSection month={month} /> : null}
+        {step === "import" ? <ReservationSheetsSection key={sheetsKey} month={month} /> : null}
         {step === "import" ? null : step === "round" ? (
           <RoundStep
             month={month}
             plan={monthPlan}
             demo={Boolean(demo)}
+            days={reservationDays}
             onNext={() => {
               setFlowId("auto");
               setStep("allocate");
@@ -288,6 +302,8 @@ export function CoordinatorClient({
             key={`${month}-${slotRevision}`}
             month={month}
             availability={availability}
+            answered={(monthPlan.round?.answeredCount ?? 0) > 0}
+            onTimesSaved={() => void monthPlan.reload()}
             onPublish={() => goFlow({ id: "publish", view: "publish" })}
             header={
               <AutoAllocate

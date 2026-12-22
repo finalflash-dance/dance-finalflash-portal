@@ -3,7 +3,8 @@ import "server-only";
 import { GENRES, OFF_ROSTER_ROLES } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { selectAll } from "@/lib/supabase/select-all";
-import { addMonths } from "@/lib/time";
+import { type PeriodTable, overrideKey } from "@/lib/slot-grid";
+import { addMonths, normalizeTime } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 import { candidatesFromReservations } from "./candidates";
@@ -99,6 +100,47 @@ export async function getRoundForMonth(month: DateString, viewerId: string | nul
   return data ? withCounts(data as RoundRow, viewerId) : null;
 }
 
+interface PeriodRow {
+  position: number;
+  start_time: string;
+  end_time: string;
+}
+
+/**
+ * 保存してあるコマの時間 (月の基準と、日×建物の例外)。どちらも無い月は null (v1.85)。
+ * 読めなかったときに null で進めると、長い予約枠が1コマとして全員に聞かれてしまうので投げる
+ */
+async function loadPeriodTable(month: DateString): Promise<PeriodTable | null> {
+  const admin = createAdminClient();
+  const [base, overrides] = await Promise.all([
+    admin.from("slot_period_base").select("position, start_time, end_time").eq("month", month).order("position"),
+    admin
+      .from("slot_period_overrides")
+      .select("date, section, position, start_time, end_time")
+      .gte("date", month)
+      .lt("date", addMonths(month, 1))
+      .order("position"),
+  ]);
+  const error = base.error ?? overrides.error;
+  if (error) throw new Error(`コマの時間を読めませんでした: ${error.message}`);
+
+  const toPeriod = (row: PeriodRow) => ({
+    position: row.position,
+    startTime: normalizeTime(row.start_time),
+    endTime: normalizeTime(row.end_time),
+  });
+  const baseRows = (base.data ?? []) as PeriodRow[];
+  const overrideRows = (overrides.data ?? []) as (PeriodRow & { date: DateString; section: string })[];
+  if (baseRows.length === 0 && overrideRows.length === 0) return null;
+
+  const table: PeriodTable = { base: baseRows.map(toPeriod), overrides: new Map() };
+  for (const row of overrideRows) {
+    const key = overrideKey(row.date, row.section);
+    table.overrides.set(key, [...(table.overrides.get(key) ?? []), toPeriod(row)]);
+  }
+  return table;
+}
+
 /**
  * その月の割り振りの入力。候補はその月の予約枠から作り、回答は DB から読む。
  * `onlyUser` を渡すとその人の回答だけ (回答の画面)、名簿も入れない
@@ -122,7 +164,7 @@ export async function loadMonthInput(
       },
     );
 
-  const [reservations, profiles, subgenres, answerRows] = await Promise.all([
+  const [reservations, profiles, subgenres, answerRows, periodTable] = await Promise.all([
     admin
       .from("reservations")
       .select("date, start_time, end_time, room_id, rooms(section)")
@@ -134,6 +176,7 @@ export async function loadMonthInput(
       : admin.from("profiles").select("user_id, username, main_genre_id").not("role", "in", OFF_ROSTER_ROLES),
     options.onlyUser ? Promise.resolve({ data: [] }) : admin.from("user_subgenres").select("user_id, slot, genre_id"),
     roundId ? readAnswers() : Promise.resolve({ data: [] }),
+    loadPeriodTable(month),
   ]);
 
   const candidates = candidatesFromReservations(
@@ -150,6 +193,7 @@ export async function loadMonthInput(
       roomId: r.room_id,
       section: r.rooms?.section ?? "",
     })),
+    periodTable,
   );
 
   const subs = new Map<string, number[]>();

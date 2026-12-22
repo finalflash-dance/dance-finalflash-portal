@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { GenerationPeriodsSection } from "@/components/GenerationPeriods";
-import { ErrorMessage, GroupHeader, pillButtonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, actionButtonClass, quietButtonClass } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { GENRES, GENRE_COLORS } from "@/lib/constants";
 import { useRoomById } from "@/lib/rooms";
@@ -13,6 +13,7 @@ import { SLOT_STATUS_LABELS, unassignedRanges } from "@/lib/slots";
 import { WEEKDAY_LABELS, getWeekday, parseDate } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
+import { FEW_PEOPLE } from "./people";
 import { useMonthReservations } from "./useMonthReservations";
 
 /**
@@ -267,7 +268,7 @@ export function PublishStep({
             <button
               type="button"
               onClick={onBack}
-              className="flex h-[52px] w-full items-center gap-2 rounded-full bg-[var(--cell)] px-5 text-[16px] text-[var(--tint)] active:opacity-70"
+              className={`${quietButtonClass} gap-2`}
             >
               <svg viewBox="0 0 8 14" width="7" height="12" aria-hidden>
                 <path d="M6.5 1.5L1.5 7l5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -279,8 +280,8 @@ export function PublishStep({
           <GenerationPeriodsSection key={month} month={month} isAdmin={isAdmin} />
 
           <div className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
-            <div className="mx-auto max-w-2xl">
-              <button type="button" disabled={pending} onClick={publish} className={`${pillButtonClass} gap-2 shadow-lg`}>
+            <div className="flex justify-center">
+              <button type="button" disabled={pending} onClick={publish} className={`${actionButtonClass} shadow-lg`}>
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z" />
                 </svg>
@@ -293,9 +294,6 @@ export function PublishStep({
     </div>
   );
 }
-
-/** 来られる人がこれより少ないコマは赤で目立たせる */
-const FEW_PEOPLE = 5;
 
 /** 「12月13日(土)」 */
 function formatDayHeading(date: DateString): string {

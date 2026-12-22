@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  datesWithoutSheet,
   fitWithin,
+  isSpanReady,
   moveSheet,
   sectionsForLocation,
   sheetCoversDate,
   sheetDateLabel,
   sheetPath,
+  sheetSpansFromRows,
   sheetsForSections,
   sheetViewerTitle,
   type ReservationSheet,
@@ -98,4 +101,67 @@ test("写っている日の表示 (v1.72)", () => {
   assert.equal(sheetDateLabel({ date_from: "2027-01-21", date_to: "2027-01-21" }), "1/21");
   assert.equal(sheetDateLabel({ date_from: "2027-01-30", date_to: null }), "1/30から");
   assert.equal(sheetDateLabel({ date_from: null, date_to: null }), "月全体");
+});
+
+const row = (image: number | null, date: string, section: string, fileId: string | null = "a") => ({
+  fileId,
+  image,
+  date,
+  section,
+});
+
+test("CSV の行から、何枚目に何が写っているかを組み立てる (v1.85)", () => {
+  const spans = sheetSpansFromRows([
+    row(1, "2027-01-06", "7号館"),
+    row(1, "2027-01-11", "講堂"),
+    row(2, "2027-01-11", "7号館"),
+    row(2, "2027-01-13", "7号館"),
+    row(null, "2027-01-20", "7号館"),
+  ]);
+  assert.deepEqual(spans.get(1), [
+    { month: "2027-01-01", sections: ["7号館", "講堂"], dateFrom: "2027-01-06", dateTo: "2027-01-11" },
+  ]);
+  assert.deepEqual(spans.get(2), [
+    { month: "2027-01-01", sections: ["7号館"], dateFrom: "2027-01-11", dateTo: "2027-01-13" },
+  ]);
+  // 番号の抜けた行は、どの画像か分からないので使わない
+  assert.equal(spans.size, 2);
+});
+
+test("2つ目の CSV の画像は、1つ目の続きとして数える。番号の無い CSV は画像1枚", () => {
+  const spans = sheetSpansFromRows([
+    row(1, "2027-01-06", "7号館", "a"),
+    row(2, "2027-01-13", "7号館", "a"),
+    row(null, "2027-01-06", "フレスコ", "b"),
+    row(null, "2027-01-21", "フレスコ", "b"),
+    row(null, "2027-01-30", "講堂", null),
+  ]);
+  assert.deepEqual([...spans.keys()], [1, 2, 3]);
+  assert.deepEqual(spans.get(3), [
+    { month: "2027-01-01", sections: ["フレスコ"], dateFrom: "2027-01-06", dateTo: "2027-01-21" },
+  ]);
+});
+
+test("月をまたぐ画像は月ごとに分ける", () => {
+  const spans = sheetSpansFromRows([row(1, "2027-02-01", "7号館"), row(1, "2027-01-30", "7号館")]);
+  assert.deepEqual(spans.get(1)?.map((s) => s.month), ["2027-01-01", "2027-02-01"]);
+});
+
+test("予約表の無い日を出す・登録できる形かを見る", () => {
+  const span = { month: "2027-01-01", sections: ["7号館"], dateFrom: "2027-01-06", dateTo: "2027-01-11" };
+  assert.deepEqual(
+    datesWithoutSheet(
+      [
+        { date: "2027-01-06", section: "7号館" },
+        { date: "2027-01-06", section: "講堂" },
+        { date: "2027-01-13", section: "7号館" },
+      ],
+      [span],
+    ),
+    ["2027-01-06", "2027-01-13"],
+  );
+  assert.equal(isSpanReady(span), true);
+  assert.equal(isSpanReady({ ...span, sections: [] }), false);
+  assert.equal(isSpanReady({ ...span, dateTo: "2027-02-01" }), false);
+  assert.equal(isSpanReady({ ...span, dateFrom: "", dateTo: "" }), true);
 });

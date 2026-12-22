@@ -50,6 +50,14 @@ export const pillButtonClass =
 export const pillSecondaryButtonClass =
   "flex h-[52px] w-full items-center justify-center rounded-full bg-[var(--fill)] px-5 text-[17px] font-semibold text-[var(--foreground)] transition-opacity active:opacity-70 disabled:opacity-40";
 
+/** 画面に1つだけ置く主ボタン (v1.85)。横いっぱいに伸ばさず、文字に合わせた幅にする */
+export const actionButtonClass =
+  "inline-flex h-[50px] min-w-[200px] items-center justify-center gap-2 rounded-full bg-[var(--tint-solid)] px-8 text-[17px] font-semibold text-white transition-opacity active:opacity-80 disabled:opacity-40";
+
+/** 主ボタンの隣や下に置く、文字だけのボタン (v1.85) */
+export const quietButtonClass =
+  "inline-flex h-11 items-center justify-center rounded-full px-4 text-[15px] font-medium text-[var(--tint)] transition-opacity active:opacity-60 disabled:opacity-40";
+
 /** 大の副ボタン (fillButtonClass と同じ。前からの名前) */
 export const secondaryButtonClass =
   "flex h-[50px] w-full items-center justify-center rounded-[14px] bg-[var(--fill)] px-4 text-[17px] font-semibold text-[var(--tint)] transition-opacity active:opacity-70 disabled:opacity-40";

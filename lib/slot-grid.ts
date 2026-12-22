@@ -168,6 +168,52 @@ function fromMinutes(minutes: number): TimeString {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` as TimeString;
 }
 
+/** その建物で、その月に一番多く使うコマの時間と、違う時間の日の数 (v1.85) */
+export interface SectionTimes {
+  section: string;
+  periods: SlotPeriod[];
+  /** その建物に予約のある日のうち、periods と違う時間の日 */
+  exceptions: DateString[];
+}
+
+/**
+ * コマの時間を建物ごとにまとめる (v1.85)。
+ *
+ * 時間は日×建物で持っているが、折衝が決めるのは「7号館は90分を2つ」のような
+ * 建物ごとの形で、日ごとに違うのは例外なので、一番多い形を代表にする。
+ */
+export function timesBySection(
+  table: PeriodTable,
+  days: readonly { date: DateString; section: string }[],
+): SectionTimes[] {
+  const datesOf = new Map<string, Set<DateString>>();
+  for (const { date, section } of days) {
+    datesOf.set(section, (datesOf.get(section) ?? new Set()).add(date));
+  }
+  return [...datesOf].map(([section, set]) => {
+    const dates = [...set].sort();
+    const shapes = new Map<string, { periods: SlotPeriod[]; dates: DateString[] }>();
+    for (const date of dates) {
+      const periods = periodsFor(table, date, section);
+      const key = periodsKey(periods);
+      const shape = shapes.get(key) ?? { periods, dates: [] };
+      shape.dates.push(date);
+      shapes.set(key, shape);
+    }
+    const common = [...shapes.values()].reduce((a, b) => (b.dates.length > a.dates.length ? b : a));
+    return {
+      section,
+      periods: common.periods,
+      exceptions: dates.filter((date) => !common.dates.includes(date)),
+    };
+  });
+}
+
+/** コマの時間が同じかを比べるための文字列 */
+export function periodsKey(periods: readonly SlotPeriod[]): string {
+  return periods.map((p) => `${p.startTime}-${p.endTime}`).join(",");
+}
+
 // ---------- 日にち ----------
 
 /**

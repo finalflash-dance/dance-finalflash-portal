@@ -11,6 +11,7 @@ import Papa from "papaparse";
 import {
   CSV_HEADER,
   CSV_HEADER_LINE,
+  CSV_IMAGE_COLUMN,
   type ParsedRow,
   validateRow,
 } from "@/lib/import";
@@ -43,7 +44,7 @@ const HEADER_ERROR = `ヘッダが違います。1行目を「${CSV_HEADER_LINE}
  * ヘッダ不正はファイル単位のエラー。行単位の不備は `row.error` に入れて返し、
  * **1行の不備で全体を落とさない** (SPEC §8.4)。
  *
- * ヘッダの並び順は問わない (4列がちょうど揃っていればよい)。
+ * ヘッダの並び順は問わない (4列が揃っていて、余分な列が image だけならよい)。
  * AI の出力は列順が揺れることがあり、順序まで縛ると再生成のやり直しになるため。
  */
 export function parseCsv(filename: string, text: string): ParsedFile {
@@ -54,9 +55,10 @@ export function parseCsv(filename: string, text: string): ParsedFile {
   });
 
   const fields = result.meta.fields ?? [];
-  const expected = new Set<string>(CSV_HEADER);
+  const allowed = new Set<string>([...CSV_HEADER, CSV_IMAGE_COLUMN]);
   const headerOk =
-    fields.length === expected.size && fields.every((f) => expected.has(f));
+    CSV_HEADER.every((key) => fields.includes(key)) &&
+    fields.every((f) => allowed.has(f));
   if (!headerOk) {
     return { filename, rows: [], skipped: 0, error: HEADER_ERROR };
   }
