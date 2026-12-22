@@ -328,7 +328,7 @@ export function HelpButton() {
                       <span className="rounded-lg bg-[var(--fill)] px-2 py-1 text-[var(--muted)]">前の人</span>
                       <span className="text-[var(--tint)]">──🔑──▶</span>
                       <span className="rounded-lg bg-[var(--tint-solid)] px-2.5 py-1 font-semibold text-white">今の所持者</span>
-                      <span className="ml-auto rounded-full bg-[var(--fill)] px-2.5 py-1 font-semibold">所持中に変更</span>
+                      <span className="ml-auto rounded-full bg-[var(--fill)] px-2.5 py-1 font-semibold">受け取った</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => closeAndGo("/keys/room")} className="h-9 rounded-full bg-[var(--background)] px-3.5 text-[13px] font-semibold text-[var(--tint)]">
