@@ -5,7 +5,7 @@
  * 設定画面で変えたら、同じタブのホームにも `HOME_LAYOUT_EVENT` で知らせる。
  */
 
-export type HomeSection = "deadlines" | "freeRooms" | "keys" | "calendar" | "staff";
+export type HomeSection = "events" | "deadlines" | "freeRooms" | "keys" | "calendar" | "staff";
 
 export interface HomeLayout {
   order: HomeSection[];
@@ -13,6 +13,7 @@ export interface HomeLayout {
 }
 
 export const HOME_SECTION_LABELS: Record<HomeSection, string> = {
+  events: "近いイベント",
   deadlines: "近い締切",
   freeRooms: "今日空いている部屋",
   keys: "練習場所・部室の鍵・使用記録",
@@ -22,10 +23,11 @@ export const HOME_SECTION_LABELS: Record<HomeSection, string> = {
 
 /**
  * 既定はカレンダーが一番上 (v1.31.8)、運営の画面が一番下 (v1.43)。
- * 練習場所・部室の鍵は今日空いている部屋より上 (v1.65)
+ * 練習場所・部室の鍵は今日空いている部屋より上 (v1.65)。
+ * 近いイベントはカレンダーのすぐ下 (v1.76。ダウ「カレンダーの下に…イベントも別に表示できたら」)
  */
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
-  order: ["calendar", "deadlines", "keys", "freeRooms", "staff"],
+  order: ["calendar", "events", "deadlines", "keys", "freeRooms", "staff"],
   hidden: [],
 };
 
@@ -46,8 +48,15 @@ export function normalizeHomeLayout(raw: unknown): HomeLayout {
     (key): key is HomeSection => typeof key === "string" && known.has(key),
   );
   const unique = [...new Set(order)];
+  // 足りない欄は、既定の並びで1つ前にある欄のすぐ後ろに入れる (v1.76)。
+  // 位置の番号で入れると、並びを変えた人では「近いイベント」がカレンダーから離れる
   DEFAULT_HOME_LAYOUT.order.forEach((key, index) => {
-    if (!unique.includes(key)) unique.splice(Math.min(index, unique.length), 0, key);
+    if (unique.includes(key)) return;
+    const before = DEFAULT_HOME_LAYOUT.order
+      .slice(0, index)
+      .reverse()
+      .find((prev) => unique.includes(prev));
+    unique.splice(before ? unique.indexOf(before) + 1 : 0, 0, key);
   });
   const hidden = (Array.isArray(value.hidden) ? value.hidden : []).filter(
     (key): key is HomeSection =>

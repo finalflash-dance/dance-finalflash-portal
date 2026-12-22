@@ -6,12 +6,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ATTENDANCE_REASON_MAX,
   ATTENDANCE_REASON_PRESETS,
-  ATTENDANCE_TIME_LABELS,
   buildParticipants,
+  defaultAttendanceTime,
   isValidAttendanceTime,
   type AttendanceRow,
   type Participant,
 } from "@/lib/attendance";
+import { AttendanceTimePicker } from "@/components/AttendanceTimePicker";
 import { ReservationSheetButton } from "@/components/ReservationSheetButton";
 import { SlotNoteSection } from "@/components/SlotNoteSection";
 import { GroupHeader } from "@/components/ui";
@@ -25,10 +26,8 @@ import { useSchemaV2 } from "@/lib/schema-context";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
 import {
-  finalizeTimeInput,
   formatDateLabel,
   formatTimeRange,
-  normalizeTimeInput,
 } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import type { AttendanceStatus, DateString } from "@/lib/types";
@@ -81,6 +80,7 @@ export function AttendanceSheet({
   endTime,
   location,
   note,
+  color,
   currentUserId,
   onClose,
 }: {
@@ -92,6 +92,8 @@ export function AttendanceSheet({
   location: string;
   /** メモ (持ち物・集合場所など。v1.32.5) */
   note?: string | null;
+  /** 予定の色 (遅刻・早退のダイヤルの横のコマに使う。v1.74) */
+  color?: string;
   currentUserId: string;
   onClose: () => void;
 }) {
@@ -210,7 +212,11 @@ export function AttendanceSheet({
   function startDraft(status: AttendanceStatus) {
     const current = me?.attendance?.status === status ? me.attendance : null;
     setDraftStatus(status);
-    setDraftTime(current?.timeValue ?? "");
+    setDraftTime(
+      status === "late" || status === "leave_early"
+        ? (defaultAttendanceTime(status, startTime, endTime, current?.timeValue ?? null) ?? "")
+        : "",
+    );
     setDraftReason(current?.reason ?? "");
   }
 
@@ -464,24 +470,18 @@ export function AttendanceSheet({
 
                   {draftStatus ? (
                     <div className="mt-3 space-y-3 rounded-2xl bg-[var(--cell)] p-3">
-                      {draftStatus !== "absent" ? (
-                        <label className="block">
-                          <span className="mb-1 block text-[13px] font-medium">
-                            {ATTENDANCE_TIME_LABELS[draftStatus]}時刻
-                          </span>
-                          {/* 1分刻みの自由入力 (SPEC §6.4.2 / v1.11) */}
-                          <input
-                            aria-label={`${ATTENDANCE_TIME_LABELS[draftStatus]}時刻`}
-                            value={draftTime}
-                            placeholder="1520"
-                            inputMode="numeric"
-                            disabled={pending}
-                            autoFocus
-                            onChange={(e) => setDraftTime(normalizeTimeInput(e.target.value))}
-                            onBlur={(e) => setDraftTime(finalizeTimeInput(e.target.value))}
-                            className="h-11 w-full rounded-xl bg-[var(--fill)] px-3 text-[17px] tabular-nums outline-none focus:ring-2 focus:ring-[var(--tint)]"
-                          />
-                        </label>
+                      {draftStatus === "late" || draftStatus === "leave_early" ? (
+                        // 時刻はダイヤルで1分刻み (SPEC §6.4.2 / v1.74。Haru「早退と遅刻も同じダイヤル式のUIにして1分単位で」)
+                        <AttendanceTimePicker
+                          status={draftStatus}
+                          title={title}
+                          color={color}
+                          startTime={startTime}
+                          endTime={endTime}
+                          value={draftTime}
+                          disabled={pending}
+                          onChange={setDraftTime}
+                        />
                       ) : null}
 
                       {/* 理由 (v1.33)。よくあるものは押すだけで入る。もう一度押すと外れる */}

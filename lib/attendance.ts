@@ -9,6 +9,7 @@
  * ここにあるのは表示のための組み立てだけで、権限判定は置かないこと。
  */
 
+import { fromMinutes, toMinutes } from "@/lib/time";
 import type { AttendanceStatus, TimeString } from "@/lib/types";
 
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
@@ -92,4 +93,51 @@ export function buildParticipants(
  */
 export function isValidAttendanceTime(value: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+}
+
+const DAY_MINUTES = 24 * 60;
+
+/** 練習の開始と終了を分で。終了が開始以前なら翌日まで (§6.3 / v1.21 の深夜練) */
+function slotMinutes(startTime: string, endTime: string): { start: number; end: number } {
+  const start = toMinutes(startTime);
+  let end = toMinutes(endTime);
+  if (end <= start) end += DAY_MINUTES;
+  return { start, end };
+}
+
+/**
+ * 遅刻・早退のダイヤルで選べる時刻 (SPEC §6.4.2 / v1.74)。
+ * 練習の開始の1分後から終了の1分前まで、1分刻み。深夜練は日付をまたいで並べる
+ * (23:59 の次は 00:00)。練習が2分より短いときは空にする
+ */
+export function attendanceTimeOptions(startTime: string, endTime: string): TimeString[] {
+  const { start, end } = slotMinutes(startTime, endTime);
+  const options: TimeString[] = [];
+  for (let m = start + 1; m < end; m += 1) options.push(fromMinutes(m % DAY_MINUTES));
+  return options;
+}
+
+/**
+ * ダイヤルを開いたときの時刻 (v1.74)。前に登録した時刻が選べる範囲にあればそれ。
+ * 無ければ遅刻は開始の15分後、早退は終了の30分前 (短い練習では真ん中)
+ */
+export function defaultAttendanceTime(
+  status: "late" | "leave_early",
+  startTime: string,
+  endTime: string,
+  current: string | null,
+): TimeString | null {
+  const options = attendanceTimeOptions(startTime, endTime);
+  if (options.length === 0) return null;
+  if (current && options.includes(current as TimeString)) return current as TimeString;
+  // options[i] は開始の i+1 分後
+  const want = status === "late" ? 14 : options.length - 30;
+  const index = want >= 0 && want < options.length ? want : Math.floor(options.length / 2);
+  return options[index];
+}
+
+/** 練習の中での位置 (開始から何分か)。深夜練の翌日側も正の数になる */
+export function minutesIntoSlot(time: string, startTime: string): number {
+  const offset = toMinutes(time) - toMinutes(startTime);
+  return offset < 0 ? offset + DAY_MINUTES : offset;
 }

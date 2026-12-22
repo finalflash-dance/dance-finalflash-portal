@@ -4,6 +4,7 @@ import { ConfirmHost } from "@/components/ConfirmHost";
 import { NativeBridge } from "@/components/NativeBridge";
 import { ResumeRefresh } from "@/components/ResumeRefresh";
 import { SPLASH_INIT_SCRIPT, Splash } from "@/components/Splash";
+import { PressFeedback } from "@/components/motion/PressFeedback";
 import { ToastHost } from "@/components/ToastHost";
 import { NATIVE_INIT_SCRIPT } from "@/lib/native";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -70,6 +71,8 @@ export default function RootLayout({
         <ConfirmHost />
         {/* 短い知らせ (成功したとき。v1.36) */}
         <ToastHost />
+        {/* 押したときに縮んで、離すとばねで戻る (v1.75) */}
+        <PressFeedback />
         {/* iOS アプリの中でだけ動く (SPEC §2.3 / v1.37) */}
         <NativeBridge />
         {/* 戻ってきたら取り直す・ログアウトで前回の内容を消す (v1.42) */}

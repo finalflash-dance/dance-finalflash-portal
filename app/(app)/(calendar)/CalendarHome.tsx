@@ -13,7 +13,15 @@ import { DayGrid, type DayBlock } from "@/components/DayGrid";
 import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
+import { FreeSlotMenu } from "@/components/FreeSlotMenu";
 import { saveHomeSnapshot } from "@/lib/home-cache";
+import {
+  UPCOMING_EVENTS_VISIBLE,
+  upcomingEventDateText,
+  upcomingEventToMyEvent,
+  upcomingEventWhen,
+  type UpcomingEvent,
+} from "@/lib/upcoming-events";
 import { homeDateFromSearch, isInRange } from "@/lib/home-date";
 import { Sheet } from "@/components/Sheet";
 import {
@@ -33,6 +41,7 @@ import {
   type TimeRange,
 } from "@/lib/claims";
 import {
+  CIRCLE_EVENT_COLOR,
   GENRES,
   GENRE_COLORS,
   SLOT_CLAIMED_COLOR,
@@ -120,6 +129,22 @@ const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers
 
 type DayView = "list" | "time" | "rooms";
 
+/**
+ * 端末に残した表示の選び方 (月表示・一覧/時間/部屋・絞り込み・並び) を、1度読んだら覚えておく (v1.73)。
+ * 以前は描いたあとで毎回読み直していたので、ホームに戻るたび・月を大きく動かして読み直すたびに
+ * 週の帯 → 月表示、一覧 → 部屋と一瞬で切り替わり、画面がガタついた (Haru「カレンダーを切り替えるときに一瞬ガタってなる」)。
+ * 最初の読み込みだけはサーバーの描画とそろえるため描いたあとで読む。2回目からはこれで最初から同じ形に描く。
+ */
+let homePrefsMemo: {
+  monthOpen: boolean;
+  dayView: DayView;
+  filter: Filter;
+  layout: HomeLayout;
+} | null = null;
+
+/** 描く前 (画面に出る前) に読む。サーバーでは何もしない */
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export function CalendarHome({
   rangeStart,
   rangeEnd,
@@ -133,6 +158,7 @@ export function CalendarHome({
   isOb,
   currentUserId,
   upcomingDeadlines,
+  upcomingEvents = [],
   keysSummary,
   keysHref = "/keys",
   staffHref = null,
@@ -158,6 +184,8 @@ export function CalendarHome({
   isOb: boolean;
   currentUserId: string;
   upcomingDeadlines: UpcomingDeadline[];
+  /** 近いイベント (今日から60日先まで。v1.76)。OB は縦イベなど見せるものだけ */
+  upcomingEvents?: UpcomingEvent[];
   /** 鍵の入口の要約 (現役のみ。OB は null) */
   keysSummary: KeysSummary | null;
   /** 鍵の入口の行き先。デモ画面 (/demo) だけ差し替える */
@@ -179,12 +207,12 @@ export function CalendarHome({
     if (stale || keysHref !== "/keys") return; // デモの見本 (/demo) は残さない
     saveHomeSnapshot({
       rangeStart, rangeEnd, initialDate, today, events, blocksByDate, numbers, myGenres, genreCodes,
-      isOb, currentUserId, upcomingDeadlines, keysSummary, staffHref, scheduleRound,
+      isOb, currentUserId, upcomingDeadlines, upcomingEvents, keysSummary, staffHref, scheduleRound,
       otherNumbers, otherNumberEvents,
     });
     // 同じ描画の内容なので、どれかが変わったときだけ残し直せばよい
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stale, events, blocksByDate, upcomingDeadlines, keysSummary, staffHref]);
+  }, [stale, events, blocksByDate, upcomingDeadlines, upcomingEvents, keysSummary, staffHref]);
   const [selectedDate, setSelectedDate] = useState(initialDate);
   // 戻るで着いたとき、Next はアドレスを書き換える前の描画を出すことがある
   // (設定から戻ると 10/1 などになっていた。v1.69)。描いたあとでアドレスの日付に合わせ直す
@@ -203,56 +231,90 @@ export function CalendarHome({
   }, []);
   /** 日を変えた向き。中身を滑らせて入れ替えるのに使う */
   const [direction, setDirection] = useState<"left" | "right" | null>(null);
-  const [filter, setFilter] = useState<Filter>(DEFAULT_FILTER);
-  const [dayView, setDayView] = useState<DayView>("list");
+  const [filter, setFilter] = useState<Filter>(() => homePrefsMemo?.filter ?? DEFAULT_FILTER);
+  const [dayView, setDayView] = useState<DayView>(() => {
+    const view = homePrefsMemo?.dayView ?? "list";
+    return view === "rooms" && isOb ? "list" : view;
+  });
   /** 表示のしかたを変えた向き。日を変えた向き (direction) とは別に持つ */
   const [viewDirection, setViewDirection] = useState<"left" | "right" | null>(null);
   // 読み直し (端に近づいたとき。v1.35) で作り直されても、月表示を開いたままにする
-  const [monthOpen, setMonthOpenState] = useState(false);
-  // サーバーの描画とそろえるため、端末の記憶は描いたあとで読む
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem(MONTH_OPEN_KEY) === "1") setMonthOpenState(true);
-    } catch {}
-  }, []);
+  const [monthOpen, setMonthOpenState] = useState(() => homePrefsMemo?.monthOpen ?? false);
+  /**
+   * 週の帯 ↔ 月表示を動かして切り替えるか。端末の記憶を当てはめる間は動かさない
+   * (開いたままの月表示が、ホームに来るたびに伸びて見えていた。v1.73)
+   */
+  const [collapseAnimated, setCollapseAnimated] = useState(() => homePrefsMemo !== null);
   const setMonthOpen = (update: (open: boolean) => boolean) =>
     setMonthOpenState((open) => {
       const next = update(open);
       try {
         sessionStorage.setItem(MONTH_OPEN_KEY, next ? "1" : "0");
       } catch {}
+      if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, monthOpen: next };
       return next;
     });
-  const [layout, setLayout] = useState<HomeLayout>(DEFAULT_HOME_LAYOUT);
+  const [layout, setLayout] = useState<HomeLayout>(() => homePrefsMemo?.layout ?? DEFAULT_HOME_LAYOUT);
   const [selected, setSelected] = useState<MyEvent | null>(null);
   const roomById = useRoomById();
   const [claiming, setClaiming] = useState<{
     date: DateString;
     slot: DayBlock;
     range: TimeRange;
+    usageType?: "genre" | "number";
+  } | null>(null);
+  // 空きコマを押したときの窓 (予約表のボタン → 用途別の申請。v1.77)
+  const [freeMenu, setFreeMenu] = useState<{
+    date: DateString;
+    slot: DayBlock;
+    range: TimeRange;
   } | null>(null);
 
-  // 端末に保存した選択は、描画後に読む (サーバーでは読めないため)
-  useEffect(() => {
+  // 端末に保存した選択は、描画後・画面に出る前に読む (サーバーでは読めないため)。
+  // 2回目からは homePrefsMemo で最初から同じ形に描いているので、設定で並びを変えたときなどの差だけが直る (v1.73)
+  useBeforePaint(() => {
+    let monthOpenSaved = false;
+    let filterSaved: Filter = DEFAULT_FILTER;
+    let viewSaved: DayView = "list";
     try {
+      monthOpenSaved = sessionStorage.getItem(MONTH_OPEN_KEY) === "1";
       const saved = JSON.parse(localStorage.getItem(FILTER_STORAGE_KEY) ?? "null");
       if (saved && Array.isArray(saved.genres)) {
-        setFilter({
+        filterSaved = {
           genres: saved.genres,
           free: Boolean(saved.free),
           claims: Boolean(saved.claims),
           numbers: Array.isArray(saved.numbers) ? saved.numbers : [],
-        });
+        };
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
-      if (view === "time" || (view === "rooms" && !isOb)) setDayView(view);
+      if (view === "time" || view === "rooms") viewSaved = view;
     } catch {}
+    const layoutSaved = readHomeLayout();
+    homePrefsMemo = {
+      monthOpen: monthOpenSaved,
+      dayView: viewSaved,
+      filter: filterSaved,
+      layout: layoutSaved,
+    };
+    setMonthOpenState(monthOpenSaved);
+    setFilter(filterSaved);
+    setDayView(viewSaved === "rooms" && isOb ? "list" : viewSaved);
+    setLayout(layoutSaved);
+    // 当てはめた形が描かれてから、切り替えの動きを付ける
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setCollapseAnimated(true)),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [isOb]);
 
   // ホームの並びも端末に保存してある。設定で変えたら同じタブでも追いかける
   useEffect(() => {
-    const load = () => setLayout(readHomeLayout());
-    load();
+    const load = () => {
+      const next = readHomeLayout();
+      if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, layout: next };
+      setLayout(next);
+    };
     window.addEventListener(HOME_LAYOUT_EVENT, load);
     window.addEventListener("storage", load);
     return () => {
@@ -263,6 +325,7 @@ export function CalendarHome({
 
   function changeFilter(next: Filter) {
     setFilter(next);
+    if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, filter: next };
     try {
       localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(next));
     } catch {}
@@ -275,12 +338,13 @@ export function CalendarHome({
       setViewDirection(order.indexOf(view) > order.indexOf(dayView) ? "right" : "left");
     }
     setDayView(view);
+    if (homePrefsMemo) homePrefsMemo = { ...homePrefsMemo, dayView: view };
     try {
       localStorage.setItem(VIEW_STORAGE_KEY, view);
     } catch {}
   }
 
-  /** DaySwipe から日を変えたか (入ってくる動きを変える) */
+  /** DaySwipe から日を変えたか (そのときは入ってくる動きも DaySwipe が付ける) */
   const swiped = useRef(false);
   const swipedClass = useRef(false);
 
@@ -382,6 +446,13 @@ export function CalendarHome({
 
   // 欄の中身。並びと表示/非表示は設定の「ホームの並び」で変える (v1.31.6)
   const sections: Record<HomeSection, React.ReactNode> = {
+    events: (
+      <EventsSection
+        today={today}
+        events={upcomingEvents}
+        onOpen={(event) => setSelected(upcomingEventToMyEvent(event))}
+      />
+    ),
     deadlines: isOb ? null : (
       <DeadlinesSection
         today={today}
@@ -392,7 +463,7 @@ export function CalendarHome({
     freeRooms: isOb ? null : (
       <FreeRoomsToday
         blocks={todayBlocks}
-        onClaim={(slot, range) => setClaiming({ date: today, slot, range })}
+        onClaim={(slot, range) => setFreeMenu({ date: today, slot, range })}
       />
     ),
     keys: keysSummary ? (
@@ -451,7 +522,7 @@ export function CalendarHome({
           */}
           {/* 2つの箱を1つにまとめる。閉じている方にも space-y の隙間が付き、帯と予定の間が空いた */}
           <div>
-            <Collapse open={!monthOpen}>
+            <Collapse open={!monthOpen} animated={collapseAnimated}>
               <WeekStrip
                 rangeStart={rangeStart}
                 rangeEnd={rangeEnd}
@@ -462,7 +533,7 @@ export function CalendarHome({
                 todayColor={todayColor}
               />
             </Collapse>
-            <Collapse open={monthOpen}>
+            <Collapse open={monthOpen} animated={collapseAnimated}>
               <LabelCalendar
                 basePath="/"
                 monthAnchor={startOfMonth(selectedDate)}
@@ -501,11 +572,13 @@ export function CalendarHome({
                 ? "view-in-right"
                 : viewDirection === "left"
                   ? "view-in-left"
-                  : direction === "right"
-                    ? swipedClass.current ? "day-in-right" : "page-in-right"
-                    : direction === "left"
-                      ? swipedClass.current ? "day-in-left" : "page-in-left"
-                      : ""
+                  : swipedClass.current
+                    ? "" // 滑らせて変えたときは DaySwipe が勢いのまま入れる (v1.75)
+                    : direction === "right"
+                      ? "page-in-right"
+                      : direction === "left"
+                        ? "page-in-left"
+                        : ""
             }
           >
             {dayView === "rooms" && !isOb ? (
@@ -577,18 +650,9 @@ export function CalendarHome({
                 filter={filter}
                 mySlotIds={mySlotIds}
                 otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
-                nextPractice={
-                  entries.find(
-                    (entry) =>
-                      entry.date > selectedDate &&
-                      entry.event.kind !== "event" &&
-                      entry.event.kind !== "deadline",
-                  ) ?? null
-                }
-                onJump={selectDate}
                 onOpenNumber={(id) => router.push(`/numbers/${id}`)}
                 onSelect={setSelected}
-                onClaim={(slot, range) => setClaiming({ date: selectedDate, slot, range })}
+                onClaim={(slot, range) => setFreeMenu({ date: selectedDate, slot, range })}
                 onShowRooms={() => changeView("rooms")}
               />
             )}
@@ -622,8 +686,23 @@ export function CalendarHome({
           endTime={selected.endTime}
           location={selected.location}
           note={selected.note}
+          color={eventColor(selected).bg}
           currentUserId={currentUserId}
           onClose={() => setSelected(null)}
+        />
+      ) : null}
+
+      {freeMenu ? (
+        <FreeSlotMenu
+          date={freeMenu.date}
+          roomId={freeMenu.slot.roomId}
+          startTime={freeMenu.range.startTime}
+          endTime={freeMenu.range.endTime}
+          onClaim={(usageType) => {
+            setClaiming({ ...freeMenu, usageType });
+            setFreeMenu(null);
+          }}
+          onClose={() => setFreeMenu(null)}
         />
       ) : null}
 
@@ -632,6 +711,7 @@ export function CalendarHome({
           date={claiming.date}
           slot={claiming.slot}
           initialRange={claiming.range}
+          initialUsageType={claiming.usageType}
           roomBlocks={(blocksByDate[claiming.date] ?? []).filter(
             (block) => block.roomId === claiming.slot.roomId,
           )}
@@ -765,6 +845,88 @@ function ScheduleRoundCard({ round, today }: { round: ScheduleRound; today: Date
   );
 }
 
+// ---------- 近いイベント (§6.7.1 / §6.7.13 / v1.76) ----------
+
+/**
+ * 近いイベント。カレンダーの日を選ばなくても、これからの縦イベ・合宿などが目に入るようにする
+ * (ダウ「カレンダーの下に…イベントも別に表示できたらあついかなって」)。
+ * 押すと詳細の窓が開き、メモ (詳細・タイテ) を改行のまま読める。
+ */
+function EventsSection({
+  today,
+  events,
+  onOpen,
+}: {
+  today: DateString;
+  events: UpcomingEvent[];
+  onOpen: (event: UpcomingEvent) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  if (events.length === 0) return null;
+  const visible = showAll ? events : events.slice(0, UPCOMING_EVENTS_VISIBLE);
+  const rest = events.length - visible.length;
+  return (
+    <section data-tour="events">
+      <GroupHeader>近いイベント</GroupHeader>
+      <ul className={groupClass}>
+        {visible.map((event) => {
+          const when = upcomingEventWhen(today, event);
+          const soon = when === "今日" || when === "明日" || when === "開催中";
+          const noteLine = event.note?.trim().split("\n")[0] ?? "";
+          return (
+            <li key={event.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(event)}
+                className="flex min-h-[56px] w-full items-stretch gap-2.5 px-4 py-2 text-left active:bg-[var(--fill)]"
+              >
+                <span
+                  className={`w-[52px] shrink-0 whitespace-nowrap text-right text-[14px] leading-[20px] tabular-nums ${
+                    soon ? "font-semibold text-[var(--foreground)]" : "text-[var(--muted)]"
+                  }`}
+                >
+                  {when}
+                </span>
+                <span
+                  aria-hidden
+                  className="mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: CIRCLE_EVENT_COLOR.bg }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[16px] font-semibold leading-[20px]">
+                    {event.title}
+                  </span>
+                  <span className="block text-[14px] leading-[20px] text-[var(--muted)] tabular-nums">
+                    {upcomingEventDateText(event)}
+                    {event.place ? ` · ${event.place}` : ""}
+                  </span>
+                  {noteLine ? (
+                    <span className="block truncate text-[13px] leading-[18px] text-[var(--muted)]">
+                      {noteLine}
+                    </span>
+                  ) : null}
+                </span>
+                <span aria-hidden className="self-center shrink-0 text-[17px] text-[var(--muted)]">›</span>
+              </button>
+            </li>
+          );
+        })}
+        {rest > 0 ? (
+          <li>
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className="flex min-h-[44px] w-full items-center justify-center px-4 text-[15px] text-[var(--tint)] active:bg-[var(--fill)]"
+            >
+              ほか{rest}件を見る
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
 // ---------- 近い締切 (§6.7.13 / v1.31.6) ----------
 
 /** 近い締切の欄に出す件数 */
@@ -831,7 +993,7 @@ function DeadlineRow({
     <>
       {/* 予定の一覧と同じ並び (v1.50): 左に残りの日数 → 名前と期限 */}
       <span
-        className={`w-[46px] shrink-0 text-right text-[14px] leading-[20px] tabular-nums ${
+        className={`w-[52px] shrink-0 whitespace-nowrap text-right text-[14px] leading-[20px] tabular-nums ${
           days <= 1 ? "font-semibold text-[var(--danger-solid)]" : "text-[var(--muted)]"
         }`}
       >
@@ -949,7 +1111,7 @@ function FreeRoomsToday({
               <button
                 type="button"
                 onClick={() => onClaim(block, range)}
-                aria-label={`${name} ${range.startTime}〜${range.endTime} を申請`}
+                aria-label={`${name} ${range.startTime}〜${range.endTime} の空き`}
                 className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl bg-[var(--cell)] py-2.5 pl-3.5 pr-2.5 text-left transition-transform duration-200 active:scale-[0.97]"
               >
                 <span className="min-w-0 flex-1">
@@ -1141,10 +1303,23 @@ function CalendarHeader({
 }
 
 /** 高さをなめらかに伸び縮みさせる箱 (grid-template-rows 0fr ↔ 1fr) */
-function Collapse({ open, children }: { open: boolean; children: React.ReactNode }) {
+function Collapse({
+  open,
+  animated = true,
+  children,
+}: {
+  open: boolean;
+  /** false の間は動かさずに切り替える (端末の記憶を当てはめるとき) */
+  animated?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div
-      className="grid transition-[grid-template-rows,opacity] duration-[320ms] ease-[var(--ease-smooth)]"
+      className={`grid ${
+        animated
+          ? "transition-[grid-template-rows,opacity] duration-[320ms] ease-[var(--ease-smooth)]"
+          : ""
+      }`}
       style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}
       aria-hidden={!open}
       inert={!open}
@@ -1705,8 +1880,6 @@ function DayContent({
   mySlotIds,
   otherNumbers = [],
   onOpenNumber,
-  nextPractice = null,
-  onJump,
   onSelect,
   onClaim,
   onShowRooms,
@@ -1721,9 +1894,6 @@ function DayContent({
   /** 3役が足した、参加していないナンバーの練習 (この日のぶん。v1.68) */
   otherNumbers?: Entry[];
   onOpenNumber?: (numberId: string) => void;
-  /** 選んだ日より後の、いちばん近い自分の練習 (予定が無い日に案内する。v1.68) */
-  nextPractice?: Entry | null;
-  onJump?: (date: DateString) => void;
   onSelect: (event: MyEvent) => void;
   onClaim: (slot: DayBlock, range: TimeRange) => void;
   onShowRooms: () => void;
@@ -1941,26 +2111,10 @@ function DayContent({
     );
   }
 
-  // 予定が無い日は、次の自分の練習へ飛べるようにする (v1.68。外部レビュー「次の練習」)
-  const nextLink =
-    nextPractice && onJump ? (
-      <button
-        type="button"
-        onClick={() => onJump(nextPractice.date)}
-        className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 text-[15px] text-[var(--tint)] active:opacity-70"
-      >
-        <span className="truncate">
-          次の練習 {formatDateLabel(nextPractice.date)} {nextPractice.startTime} {nextPractice.event.title}
-        </span>
-        <span aria-hidden>›</span>
-      </button>
-    ) : null;
-
   if (mineRows.length === 0 && others.length === 0) {
     return (
       <div className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
         <p>予定はありません</p>
-        {nextLink}
       </div>
     );
   }
@@ -1977,7 +2131,6 @@ function DayContent({
       ) : (
         <div className={`${groupClass} px-4 py-3 text-[15px] text-[var(--muted)]`}>
           <p>自分の予定はありません</p>
-          {nextLink}
         </div>
       )}
       {others.length > 0 ? (
