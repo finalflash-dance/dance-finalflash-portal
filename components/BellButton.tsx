@@ -2,17 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { BUTTON_CLASS } from "@/components/SettingsButton";
+import { onUnreadChange } from "@/lib/unread-notifications";
 
 /**
  * お知らせのベル (SPEC.md §6.7.13 / v1.31)
  *
  * ホームのお知らせ欄をやめ、ここに未読の数を出す。押すと /notifications。
- * 数はレイアウトが描画のたびに数える (お知らせを読んで戻れば減っている)。
+ * 数はレイアウトがサーバーで数える。ただしレイアウトは画面を移っても描き直されない
+ * ので、読んだぶんはその場で減らし、数え直した値が届いたらそちらに合わせる。
  */
-export function BellButton({ unread }: { unread: number }) {
+export function BellButton({
+  unread: counted,
+  countedAt,
+}: {
+  unread: number;
+  /** サーバーが数えた時刻。同じ数でも、数え直したことが分かるように渡す */
+  countedAt: number;
+}) {
   const pathname = usePathname();
+  const [unread, setUnread] = useState(counted);
+  useEffect(() => setUnread(counted), [counted, countedAt]);
+  useEffect(
+    () => onUnreadChange((change) => setUnread((n) => Math.max(0, n + change))),
+    [],
+  );
   const active = pathname === "/notifications";
   return (
     <Link

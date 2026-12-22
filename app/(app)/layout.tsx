@@ -86,7 +86,7 @@ export default async function AppLayout({
         </div>
         {/* ? と歯車 (v1.30 §6.7.8)。どちらも同じ丸い浮いたボタン */}
         <div className="flex shrink-0 items-center gap-2">
-          <BellButton unread={unread} />
+          <BellButton unread={unread} countedAt={Date.now()} />
           <HelpButton />
           <SettingsButton />
         </div>

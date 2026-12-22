@@ -91,7 +91,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `app/(app)/(calendar)/CalendarHome.tsx` | 〃 | ホームの操作部分(今日・自主練できる部屋・週の帯・その日の予定・絞り込み) |
 | `app/(app)/keys` | `/keys/room`・`/keys/club-key` | 練習場所の鍵・部室の鍵と、それぞれの連絡・これまでの記録(`/keys` は `/keys/room` へ移す) |
 | `app/(app)/notifications` | `/notifications` | お知らせ一覧 |
-| `app/(app)/number-cal`・`numbers/[id]` | `/number-cal` `/numbers/…` | ナンバーの一覧・作成・スタ練、ナンバーの詳細 |
+| `app/(app)/number-cal`・`numbers/[id]`・`numbers/[id]/free` | `/number-cal` `/numbers/…` | ナンバーの一覧・作成・スタ練、ナンバーの詳細、ナンバーの空き時間と申請 |
 | `app/(app)/settings` | `/settings` | 設定(カレンダー追加・通知・テーマ・権限) |
 | `app/(app)/coordinator` | `/coordinator` | 折衝係の画面(CSV 取込 → コマ割り表 → 公開) |
 | `app/(app)/manage` | `/manage` | イベント・締切・告知の登録(折衝・3役) |
