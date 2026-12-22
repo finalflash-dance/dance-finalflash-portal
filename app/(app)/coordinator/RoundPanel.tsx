@@ -7,8 +7,9 @@ import { RulesButton } from "@/components/RulesSheet";
 import { confirmAction } from "@/lib/confirm";
 import type { ScheduleRound } from "@/lib/scheduling/round";
 import type { PlanInput } from "@/lib/scheduling/types";
+import { createClient } from "@/lib/supabase/client";
 import { showToast } from "@/lib/toast";
-import { addDays, addMonths, daysBetween, formatDateLabel, parseDate, todayInTokyo } from "@/lib/time";
+import { addDays, addMonths, daysBetween, endOfMonth, formatDateLabel, parseDate, todayInTokyo } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 import { DraftDoneContext, PlanPanel } from "../schedule/ScheduleClient";
@@ -406,22 +407,38 @@ function GenreAnswerBreakdown({ input }: { input: PlanInput }) {
   );
 }
 
+/** その月のまだ公開していないコマの数。数えられなければ null */
+async function countDrafts(month: DateString): Promise<number | null> {
+  const { count, error } = await createClient()
+    .from("slots")
+    .select("id", { count: "exact", head: true })
+    .eq("published", false)
+    .gte("date", month)
+    .lte("date", endOfMonth(month));
+  return error ? null : count;
+}
+
+/** 案を作れるコマがあるか */
+export function canAutoAllocate(plan: MonthPlan): boolean {
+  return (plan.input?.candidates.length ?? 0) > 0;
+}
+
 /** 割り振りの上の「自動で割り振る」。押すと案を作る欄が開く */
 export function AutoAllocate({
   month,
   plan,
-  initialOpen,
+  open,
+  onOpenChange,
   onDrafted,
 }: {
   month: DateString;
   plan: MonthPlan;
-  initialOpen: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onDrafted: () => void;
 }) {
-  const [open, setOpen] = useState(initialOpen);
   const { round, input, loading } = plan;
-  const slots = input?.candidates.length ?? 0;
-  if (loading || slots === 0 || !input) return null;
+  if (loading || !input || !canAutoAllocate(plan)) return null;
 
   // 日程調整をしていない月は名ばかりの回で開く (全員 ○ として計算。v1.45)
   const planRound: ScheduleRound = round ?? {
@@ -440,26 +457,26 @@ export function AutoAllocate({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => onOpenChange(!open)}
         className={`${quietButtonClass} -ml-4`}
       >
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z" />
           <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" />
         </svg>
-        <span className="ml-1.5">自動で割り振る</span>
+        <span className="ml-1.5">{open ? "手で割り振る" : "自動で割り振る"}</span>
       </button>
         <RulesButton />
       </div>
       {open ? (
         <DraftDoneContext.Provider
           value={() => {
-            setOpen(false);
+            onOpenChange(false);
             onDrafted();
           }}
         >
           <div className="mx-auto max-w-3xl">
-            <PlanPanel input={input} round={planRound} showStats={false} />
+            <PlanPanel input={input} round={planRound} showStats={false} countDrafts={() => countDrafts(month)} />
           </div>
         </DraftDoneContext.Provider>
       ) : null}

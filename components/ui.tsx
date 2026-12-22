@@ -109,6 +109,9 @@ export function ErrorMessage({ children }: { children?: React.ReactNode }) {
 export const groupClass =
   "overflow-hidden rounded-xl bg-[var(--cell)] divide-y divide-[var(--separator)]";
 
+/** 区切り線の無いまとまり (v1.85)。行の並びではなく、見出し・欄・ボタンを1つに入れるとき */
+export const cardClass = "overflow-hidden rounded-xl bg-[var(--cell)]";
+
 /** まとまりの上に置く小さな見出し */
 export function GroupHeader({ children }: { children: React.ReactNode }) {
   return (

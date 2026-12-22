@@ -79,13 +79,12 @@ export function SlotTimes({
   async function saveAll() {
     setPending(true);
     const base = groups[0].periods;
-    let ok = await periods.saveBase(base);
-    if (ok) {
-      ok = await periods.saveOverrides(
-        groups.slice(1).flatMap((group) => entriesFor(group.section, group.periods, group.exceptions)),
-        base,
-      );
-    }
+    // 基準を後に保存する。先だと、読み直した一瞬だけほかの建物も同じ時間に見える
+    let ok = await periods.saveOverrides(
+      groups.slice(1).flatMap((group) => entriesFor(group.section, group.periods, group.exceptions)),
+      base,
+    );
+    if (ok) ok = await periods.saveBase(base);
     setPending(false);
     if (!ok) return;
     setDrafts({});

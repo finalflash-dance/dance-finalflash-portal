@@ -80,6 +80,7 @@ import { useSlotPeriods } from "./useSlotPeriods";
 export function SlotStep({
   month,
   header,
+  boardHidden = false,
   availability = null,
   answered = false,
   onTimesSaved,
@@ -94,6 +95,8 @@ export function SlotStep({
   onPublish?: () => void;
   /** 表の上に置くもの (自動の割り振り。v1.47) */
   header?: React.ReactNode;
+  /** 自動の割り振りの案を見ているあいだは、表を出さない (v1.85) */
+  boardHidden?: boolean;
   /** 出られる人の数 (v1.47) */
   availability?: AvailabilityLookup | null;
 }) {
@@ -725,6 +728,8 @@ export function SlotStep({
     });
   }
 
+  if (boardHidden) return <>{header}</>;
+
   return (
     <div className={`space-y-4 ${onPublish && hasDraft ? "pb-24" : ""}`}>
       {header}
@@ -787,39 +792,6 @@ export function SlotStep({
         onMerge={mergeSplitReservations}
       />
 
-      {/*
-        対象期とコマの時間は月に1度決めれば済むので、畳んでおく (v1.45)。
-        表を開いてすぐ埋め始められるように
-      */}
-      <details className="group rounded-2xl bg-[var(--cell)] px-4 py-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
-          <span>対象期とコマの時間</span>
-          <span aria-hidden className="text-[var(--muted)] transition-transform group-open:rotate-90">›</span>
-        </summary>
-        <div className="mt-3 space-y-4">
-        {periodMode ? (
-          <PeriodSummary periods={generationPeriods.periods} month={month} />
-        ) : generationPeriods.available === false ? (
-          <MonthGenerationPicker
-            candidates={generations}
-            value={monthGenerations}
-            genreSlotCount={derived.count}
-            mixed={derived.mixed}
-            disabled={pending || loading}
-            onToggle={toggleMonthGeneration}
-          />
-        ) : null}
-        <SlotTimes
-          month={month}
-          days={reservationDays}
-          periods={periods}
-          answered={answered}
-          disabled={pending}
-          onSaved={() => onTimesSaved?.()}
-        />
-        </div>
-      </details>
-
       {view === "board" ? (
         reservations.length === 0 ? (
           <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
@@ -868,6 +840,39 @@ export function SlotStep({
           />
         </>
       )}
+
+      {/*
+        対象期とコマの時間は月に1度決めれば済むので、畳んでおく (v1.45)。
+        表のじゃまにならないよう、下に置く (v1.85)
+      */}
+      <details className="group rounded-2xl bg-[var(--cell)] px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
+          <span>対象期とコマの時間</span>
+          <span aria-hidden className="text-[var(--muted)] transition-transform group-open:rotate-90">›</span>
+        </summary>
+        <div className="mt-3 space-y-4">
+        {periodMode ? (
+          <PeriodSummary periods={generationPeriods.periods} month={month} />
+        ) : generationPeriods.available === false ? (
+          <MonthGenerationPicker
+            candidates={generations}
+            value={monthGenerations}
+            genreSlotCount={derived.count}
+            mixed={derived.mixed}
+            disabled={pending || loading}
+            onToggle={toggleMonthGeneration}
+          />
+        ) : null}
+        <SlotTimes
+          month={month}
+          days={reservationDays}
+          periods={periods}
+          answered={answered}
+          disabled={pending}
+          onSaved={() => onTimesSaved?.()}
+        />
+        </div>
+      </details>
 
       {editing ? (
         <SlotEditor
