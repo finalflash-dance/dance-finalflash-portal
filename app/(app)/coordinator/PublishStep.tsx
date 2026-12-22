@@ -130,8 +130,7 @@ export function PublishStep({
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-28">
-      <h2 className="text-[34px] font-bold leading-tight">公開する</h2>
+    <div className="space-y-5 pb-28">
       <ErrorMessage>{error}</ErrorMessage>
       {result ? (
         <p role="status" className="rounded-[20px] bg-[var(--cell)] px-4 py-3 text-[15px]">

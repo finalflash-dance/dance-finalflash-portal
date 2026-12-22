@@ -7,7 +7,7 @@ import { CheckMark } from "@/components/motion/CheckMark";
 import { RollingNumber } from "@/components/motion/RollingNumber";
 import { RulesButton } from "@/components/RulesSheet";
 import { SlotExplainSheet } from "@/components/SlotExplainSheet";
-import { ErrorMessage, GroupHeader, Segmented, actionButtonClass, groupClass, mediumButtonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, Segmented, actionButtonClass, cardClass, mediumButtonClass } from "@/components/ui";
 import { GENRE_COLORS, ROOM_BY_ID, type GenreCode } from "@/lib/constants";
 import { explainSlot } from "@/lib/scheduling/explain";
 import learned from "@/lib/scheduling/learned.json";
@@ -504,11 +504,14 @@ export function PlanPanel({
   input,
   round,
   showStats = true,
+  countDrafts,
 }: {
   input: PlanInput;
   round: ScheduleRound;
   /** 回答した人・締切・予約したコマ。折衝の画面は手順のボタンに出すので出さない (v1.47) */
   showStats?: boolean;
+  /** 押したときの下書きの数を数える。数えられないとき (null) は、消えることを確かめる (v1.85) */
+  countDrafts?: () => Promise<number | null>;
 }) {
   const [settings, setSettings] = useState<PlanSettings>(() => ({
     ...DEFAULT_SETTINGS,
@@ -580,7 +583,7 @@ export function PlanPanel({
         </>
       ) : null}
 
-      <section className={`${groupClass} space-y-4 p-4`}>
+      <section className={`${cardClass} space-y-4 p-4`}>
         <h2 className="text-[17px] font-bold">各ジャンルのコマ数</h2>
         <div className="flex items-center justify-center gap-4">
           <StepButton label="減らす" onClick={() => setSettings({ ...settings, perGenre: Math.max(0, settings.perGenre - 1) })}>−</StepButton>
@@ -714,7 +717,7 @@ export function PlanPanel({
       </section>
 
       {result && !pending ? (
-        <ResultView input={input} result={result} settings={settings} month={round.month} />
+        <ResultView input={input} result={result} settings={settings} month={round.month} answered={round.answeredCount > 0} countDrafts={countDrafts} />
       ) : null}
     </div>
   );
@@ -874,12 +877,17 @@ function ResultView({
   result,
   settings,
   month,
+  answered,
+  countDrafts,
 }: {
   input: PlanInput;
   result: PlanResult;
   settings: PlanSettings;
+  /** 希望を答えた人がいるか */
+  answered: boolean;
   /** 案を下書きにする月 */
   month: string;
+  countDrafts?: () => Promise<number | null>;
 }) {
   const [inspectId, setInspectId] = useState<string | null>(null);
   const genreCode = new Map(input.genres.map((g) => [g.id, g.code]));
@@ -906,15 +914,15 @@ function ResultView({
 
   return (
     <div className="space-y-4">
-      <section className={`${groupClass} space-y-3 p-4`}>
+      <section className={`${cardClass} space-y-3 p-4`}>
         <div className="flex items-baseline justify-between gap-2">
           {/* 計算中の印から、できあがりのチェックへ (§12「動き」/ v1.36) */}
           <h2 className="flex items-center gap-1.5 text-[17px] font-bold">
             <CheckMark size={20} className="text-[#34c759]" />案
           </h2>
-          <span className="text-[13px] text-[var(--muted)] tabular-nums">
-            {result.status === "optimal" ? "最適(差 0.5% 以内)" : "制限時間内で一番良い案"} ・ {(result.elapsedMs / 1000).toFixed(1)}秒
-          </span>
+          {result.status === "optimal" ? null : (
+            <span className="text-[13px] text-[var(--muted)]">時間内で一番良い案</span>
+          )}
         </div>
         <ul className="grid grid-cols-3 gap-2">
           {result.perGenre.map((g, i) => {
@@ -941,12 +949,13 @@ function ResultView({
         {result.message ? (
           <p className="rounded-lg bg-[var(--fill)] px-3 py-2 text-[14px]">{result.message}</p>
         ) : null}
-        <Scorecard metrics={measure(input, settings, result)} />
+        {/* 希望を集めていない月は、誰が来られるか分からないので出さない (v1.85) */}
+        {answered ? <Scorecard metrics={measure(input, settings, result)} /> : null}
         <p className="text-[14px] text-[var(--muted)]">
           {below > 0 ? `人数の基準に届かないコマ ${below}件(赤い枠)。` : ""}
           {overlaps > 0 ? `1ジャンと2・3ジャンが重なったコマ ${overlaps}件(「重なり」)。` : "1ジャンと2・3ジャンの重なりはありません。"}
         </p>
-        <DraftButton input={input} result={result} month={month} />
+        <DraftButton input={input} result={result} month={month} countDrafts={countDrafts} />
       </section>
 
       {dates.map((date) => (
@@ -972,7 +981,17 @@ function ResultView({
  * 案をコマ割りの下書きにする (§6.8.4 / v1.36)。その月の公開していないコマを
  * 消してから作るので、押す前に確かめる。作ったら折衝ワークフローの②へ移る
  */
-function DraftButton({ input, result, month }: { input: PlanInput; result: PlanResult; month: string }) {
+function DraftButton({
+  input,
+  result,
+  month,
+  countDrafts,
+}: {
+  input: PlanInput;
+  result: PlanResult;
+  month: string;
+  countDrafts?: () => Promise<number | null>;
+}) {
   const router = useRouter();
   const onDone = useContext(DraftDoneContext);
   const [pending, setPending] = useState(false);
@@ -985,10 +1004,13 @@ function DraftButton({ input, result, month }: { input: PlanInput; result: PlanR
   const monthLabel = `${Number(month.slice(5, 7))}月`;
 
   async function makeDraft() {
+    // 消えるものが無ければ聞かない
+    const draftCount = (await countDrafts?.()) ?? null;
     if (
+      draftCount !== 0 &&
       !(await confirmAction({
-        message: `${monthLabel}の公開していないコマを消して、この案のコマ ${slots.length}件を下書きで作ります。`,
-        confirmLabel: "下書きを作る",
+        message: `${monthLabel}のいまの下書き${draftCount ? `${draftCount}コマ` : ""}を消して、この案の${slots.length}コマに置き換えます。`,
+        confirmLabel: "置き換える",
         destructive: true,
       }))
     ) {

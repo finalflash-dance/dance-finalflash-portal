@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { GroupHeader, groupClass } from "@/components/ui";
+import { GroupHeader, cardClass } from "@/components/ui";
 import { isSpanReady, sheetDateLabel, type SheetSpan } from "@/lib/reservation-sheets";
 import { endOfMonth } from "@/lib/time";
 import type { DateString } from "@/lib/types";
@@ -72,7 +72,7 @@ export function ImportSheets({
       <GroupHeader>
         <span id="import-sheets-title">予約表の画像</span>
       </GroupHeader>
-      <div className={`${groupClass} space-y-4 p-4`}>
+      <div className={`${cardClass} space-y-4 p-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[15px]">AI に渡したスクショを同じ順で選ぶ</p>
           <FilePick

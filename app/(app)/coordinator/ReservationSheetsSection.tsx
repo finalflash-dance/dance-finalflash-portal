@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ReservationSheetViewer } from "@/components/ReservationSheetButton";
-import { ErrorMessage, GroupHeader, groupClass, mediumButtonClass } from "@/components/ui";
+import { ErrorMessage, GroupHeader, cardClass, mediumButtonClass } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
 import {
@@ -158,7 +158,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
       <GroupHeader>
         <span id="reservation-sheets-title">{monthNumber}月の予約表</span>
       </GroupHeader>
-      <div className={`${groupClass} space-y-4 p-4`}>
+      <div className={`${cardClass} space-y-4 p-4`}>
         {sheets === null ? (
           <p className="text-[15px] text-[var(--muted)]">読み込み中</p>
         ) : sheets.length === 0 ? (

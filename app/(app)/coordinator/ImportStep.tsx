@@ -55,11 +55,14 @@ interface ParseResponse {
 }
 
 export function ImportStep({
+  children,
   onImported,
   onSheetsAdded,
   onNext,
   nextLabel = "日程調整へ",
 }: {
+  /** 登録してある予約表。CSV を確かめているあいだは隠す */
+  children?: React.ReactNode;
   /** 確定した予約枠の月 (一番多い月)。②③の対象の月をこれに合わせる (v1.32.6) */
   onImported: (month: DateString) => void;
   /** 予約表の画像を登録した (下の一覧を読み直す。v1.85) */
@@ -182,17 +185,13 @@ export function ImportStep({
         return;
       }
 
-      const learned = body.learnedAliases
-        ? ` / 部屋の対応付けを${body.learnedAliases}件おぼえました`
-        : "";
       // つながっている行は1本にまとめて登録される (v1.29.1)。
       // 黙ってまとめると「入れたはずの行が無い」と見えるので必ず出す
-      const merged = body.merged
-        ? ` / 時間がつながっている${body.merged}行を前の行にまとめました`
-        : "";
-      setResult(
-        `登録 ${body.inserted}件 / 重複スキップ ${body.skipped}件${merged}${learned}`,
-      );
+      const lines = [
+        `予約を${body.inserted}件入れました。`,
+        body.skipped ? `もう入っていた${body.skipped}件は飛ばしました。` : "",
+        body.merged ? `時間がつながっている${body.merged}行は、前の行にまとめました。` : "",
+      ];
       // 予約はもう入っている。画像でつまずいても予約の結果は残し、
       // 送れなかった画像は下の「◯月の予約表」から足せるようにする
       let sent = 0;
@@ -207,9 +206,11 @@ export function ImportStep({
         sent += 1;
       }
       if (sent > 0) {
-        setResult((prev) => `${prev} / 予約表 ${sent}枚`);
+        lines.push(`予約表を${sent}枚付けました。`);
         onSheetsAdded();
       }
+      // 画像を送り終えるまで、次の手順のボタンは出さない
+      setResult(lines.filter(Boolean).join("\n"));
       setImages([]);
       const month = mostCommonMonth(rows.map((row) => row.date.trim()));
       if (month) onImported(month);
@@ -297,7 +298,7 @@ export function ImportStep({
       <ErrorMessage>{error}</ErrorMessage>
       {result ? (
         <div className="space-y-4 rounded-[20px] bg-[var(--cell)] px-5 py-6 text-center">
-          <p role="status" className="text-[15px]">{result}</p>
+          <p role="status" className="whitespace-pre-line text-[15px]">{result}</p>
           <button type="button" onClick={onNext} className={actionButtonClass}>
             {nextLabel}
           </button>
@@ -389,6 +390,8 @@ export function ImportStep({
           </div>
         </section>
       ) : null}
+
+      {rows.length === 0 ? children : null}
 
       {editing ? (
         <EditModal
