@@ -8,6 +8,7 @@ import {
   type KeyHolderRow,
 } from "@/lib/club-key";
 import { Initial, KeysHistory } from "@/components/KeysHistory";
+import { RoundReportButton } from "@/components/RoundReportButton";
 import { GroupHeader } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -32,6 +33,7 @@ import { showToast } from "@/lib/toast";
  *
  * v1.64: 出すのは「今だれが持っているか」「受け取った」「これまでの記録」だけ。
  * 前の所持者の矢印・経過時間・連絡の欄は外した (多すぎて読みにくかった)
+ * v1.78: ボタンは上の真ん中の大きな丸にした (練習場所の開け閉めと同じ形)
  */
 
 /** 施錠状況ボードと同じ間隔で見直す。**15秒** (SPEC §6.1.1 / v1.14) */
@@ -76,7 +78,7 @@ export function ClubKeyBoard({
   async function claim() {
     if (
       !await confirmAction(
-        "あなたが部室の鍵を持っていることにします。\n全員の画面に所持者として表示されます。",
+        "あなたが部室の鍵を持っていることにします。\n現役全員に通知が届きます。",
       )
     ) {
       return;
@@ -125,54 +127,75 @@ export function ClubKeyBoard({
 
   return (
     <>
-    {/* v1.65 (Figma B5): 持っている人のカード → これまでの記録 → 下に大きな「受け取った」 */}
-    <section>
-      <GroupHeader>いま持っている人</GroupHeader>
-      {error ? (
-        <p role="alert" className="px-4 pb-2 text-[13px] text-[var(--danger-fg)]">
-          {error}
-        </p>
+      {/*
+       * v1.78: 上の真ん中に丸いボタン → いま持っている人 → これまでの記録。
+       * 練習場所の開け閉めの窓と同じ形にそろえる。自分が持っているあいだは
+       * 緑になり押せない。閲覧のみ (v1.30) は鍵を受け取らないので、ボタンごと出さない
+       */}
+      {canWrite ? (
+        <section className="flex flex-col items-center gap-4 pb-6 pt-4">
+          <RoundReportButton
+            label={isMine ? "部室の鍵は自分が持っています" : "部室の鍵を受け取ったと報告する"}
+            active={isMine}
+            disabled={pending || isMine}
+            onClick={claim}
+          >
+            <KeyIcon size={52} />
+          </RoundReportButton>
+          <p className="text-[17px] font-semibold">
+            {isMine ? "自分が持っています" : "受け取った"}
+          </p>
+        </section>
       ) : null}
-      <div className="flex min-h-16 items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-3">
-        {holder ? (
-          <>
-            <Initial name={holder.username} strong />
-            <p className="min-w-0 flex-1 truncate text-[17px] font-semibold">
-              {holder.username}
-              {isMine ? (
-                <span className="ml-1 text-[14px] font-normal text-[var(--muted)]">(自分)</span>
-              ) : null}
-            </p>
-            <p className="shrink-0 text-[14px] tabular-nums text-[var(--muted)]">
-              {formatAsTokyoDateTime(holder.takenAt)}から
-            </p>
-          </>
-        ) : (
-          <p className="text-[15px] text-[var(--muted)]">まだ登録されていません</p>
-        )}
-      </div>
-    </section>
 
-    <KeysHistory kind="club-key" revision={historyRevision} />
+      <section>
+        <GroupHeader>いま持っている人</GroupHeader>
+        {error ? (
+          <p role="alert" className="px-4 pb-2 text-[13px] text-[var(--danger-fg)]">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex min-h-16 items-center gap-3 rounded-2xl bg-[var(--cell)] px-4 py-3">
+          {holder ? (
+            <>
+              <Initial name={holder.username} strong />
+              <p className="min-w-0 flex-1 truncate text-[17px] font-semibold">
+                {holder.username}
+                {isMine ? (
+                  <span className="ml-1 text-[14px] font-normal text-[var(--muted)]">(自分)</span>
+                ) : null}
+              </p>
+              <p className="shrink-0 text-[14px] tabular-nums text-[var(--muted)]">
+                {formatAsTokyoDateTime(holder.takenAt)}から
+              </p>
+            </>
+          ) : (
+            <p className="text-[15px] text-[var(--muted)]">まだ登録されていません</p>
+          )}
+        </div>
+      </section>
 
-    {/*
-     * 文言は押すと何が起きるかを書く (v1.31.11)。
-     * 閲覧のみ (v1.30) は鍵を受け取らないので、ボタンごと出さない
-     */}
-    {canWrite ? (
-      <button
-        type="button"
-        onClick={claim}
-        disabled={pending || isMine}
-        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[var(--tint-solid)] text-[17px] font-semibold text-white transition-transform active:scale-[0.98] disabled:bg-[var(--fill)] disabled:text-[var(--muted)]"
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="8" cy="15" r="4" />
-          <path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2" />
-        </svg>
-        {isMine ? "自分が持っています" : "受け取った"}
-      </button>
-    ) : null}
+      <KeysHistory kind="club-key" revision={historyRevision} />
     </>
+  );
+}
+
+/** 鍵の絵 */
+function KeyIcon({ size }: { size: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="8" cy="15.5" r="4.5" />
+      <path d="M11.2 12.3L20 3.5M16.2 7.3l3 3" />
+    </svg>
   );
 }
