@@ -11,7 +11,7 @@ import { IconButton } from "./ReservationSheetsSection";
 import { SectionChips, datePillClass } from "./SheetFields";
 
 /**
- * CSV と一緒に入れる予約表の画像 (SPEC.md §6.2 Step1-5 / §6.11 / v1.80)
+ * CSV と一緒に入れる予約表の画像 (SPEC.md §6.2 Step1-5 / §6.11 / v1.85)
  *
  * AI に渡したスクショを同じ順で選ぶと、CSV の image 列 (何枚目か) から
  * 写っている所在と日を埋める。AI は番号を間違えることがあるので、

@@ -148,7 +148,7 @@ export function sheetViewerTitle(sections: readonly string[], month: DateString)
   return `${place ? `${place} ` : ""}${monthNumber}月の予約表`;
 }
 
-// ---------- CSV と一緒に入れる (v1.80) ----------
+// ---------- CSV と一緒に入れる (v1.85) ----------
 
 /** 1枚の画像を「どの月の・どの所在の・いつからいつまで」として登録するか */
 export interface SheetSpan {

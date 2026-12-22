@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { CenterCard } from "@/components/CenterCard";
 import { CloseGlyph } from "@/components/Glyphs";
 import {
   GroupHeader,
@@ -29,11 +30,10 @@ import {
 } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
-import { CenterDialog } from "./CenterDialog";
 import type { useSlotPeriods } from "./useSlotPeriods";
 
 /**
- * コマの時間 (SPEC.md §6.2 Step2-2 / v1.80)
+ * コマの時間 (SPEC.md §6.2 Step2-2 / v1.85)
  *
  * 予約枠は「09:00〜21:30」のように長いので、何時から何時を1コマにするかを
  * 建物ごとに決める。日程調整で聞く時間も、割り振りの表の行も、ここで決まる。
@@ -185,8 +185,8 @@ function TimesDialog({
   }
 
   return (
-    <CenterDialog title={`${section}のコマの時間`} onClose={onClose}>
-      <ol className="space-y-2">
+    <CenterCard title={`${section}のコマの時間`} label={`${section}のコマの時間`} onClose={onClose}>
+      <ol className="mt-4 space-y-2">
         {draft.map((period, index) => (
           <li key={index} className="flex items-center gap-2">
             <span className="w-5 text-[13px] text-[var(--muted)] tabular-nums">{index + 1}</span>
@@ -233,6 +233,6 @@ function TimesDialog({
           決定
         </button>
       </div>
-    </CenterDialog>
+    </CenterCard>
   );
 }

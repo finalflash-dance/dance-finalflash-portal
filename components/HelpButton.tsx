@@ -389,9 +389,9 @@ export function HelpButton() {
                     <p className="text-[13px] text-[var(--muted)]">コマを押すたびに切り替わります。曜日ごとの一括入力もあります。</p>
                   </HelpCard>
 
-                  <HelpCard title="折衝の6段階フロー" icon="M4 6h16M4 12h10M4 18h7">
-                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-semibold sm:grid-cols-6" aria-hidden>
-                      {["① 予約入力", "② 希望募集", "③ 希望集計", "④ 自動割振", "⑤ 確認直し", "⑥ 予定反映"].map((s) => (
+                  <HelpCard title="折衝の流れ" icon="M4 6h16M4 12h10M4 18h7">
+                    <div className="grid grid-cols-2 gap-1.5 text-center text-[12px] font-semibold sm:grid-cols-4" aria-hidden>
+                      {["1 予約を入れる", "2 希望を集める", "3 割り振る", "4 公開する"].map((s) => (
                         <span key={s} className="rounded-lg bg-[var(--background)] px-1.5 py-2">{s}</span>
                       ))}
                     </div>

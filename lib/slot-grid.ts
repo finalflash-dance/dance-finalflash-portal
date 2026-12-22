@@ -168,7 +168,7 @@ function fromMinutes(minutes: number): TimeString {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` as TimeString;
 }
 
-/** その建物で、その月に一番多く使うコマの時間と、違う時間の日の数 (v1.80) */
+/** その建物で、その月に一番多く使うコマの時間と、違う時間の日の数 (v1.85) */
 export interface SectionTimes {
   section: string;
   periods: SlotPeriod[];
@@ -177,7 +177,7 @@ export interface SectionTimes {
 }
 
 /**
- * コマの時間を建物ごとにまとめる (v1.80)。
+ * コマの時間を建物ごとにまとめる (v1.85)。
  *
  * 時間は日×建物で持っているが、折衝が決めるのは「7号館は90分を2つ」のような
  * 建物ごとの形で、日ごとに違うのは例外なので、一番多い形を代表にする。

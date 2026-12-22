@@ -37,7 +37,7 @@ export function useMonthPlan(month: DateString, demo?: { round: ScheduleRound; i
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う (v1.80)
+  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う (v1.85)
   const latest = useRef(0);
 
   const reload = useCallback(async () => {
@@ -336,7 +336,7 @@ export function RoundStep({
   );
 }
 
-/** まだ答えていない人 (v1.80)。声をかける相手が分かるように、1ジャンごとに名前を出す */
+/** まだ答えていない人 (v1.85)。声をかける相手が分かるように、1ジャンごとに名前を出す */
 function UnansweredMembers({ input }: { input: PlanInput }) {
   const waiting = input.members.filter((m) => Object.keys(input.answers[m.id] ?? {}).length === 0);
   if (waiting.length === 0) return null;

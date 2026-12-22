@@ -24,7 +24,7 @@ import { useMonthReservations } from "./useMonthReservations";
 /**
  * 折衝の画面 (SPEC.md §6.2 / v1.47)
  *
- * 仕事の順に 1 予約を入れる → 2 希望を集める → 3 割り振る → 4 公開する (v1.80 で4つにそろえた)。
+ * 仕事の順に 1 予約を入れる → 2 希望を集める → 3 割り振る → 4 公開する (v1.85 で4つにそろえた)。
  * URL の ?step= は前の6つの名前 (recruit・tally・auto・review など) も読む。
  * **月は一番上で1つだけ選び、全部の手順で共有する。** 手順のボタンにはその月の状態と済んだ印を出す。
  *
@@ -104,7 +104,7 @@ export function CoordinatorClient({
   const [slotRevision, setSlotRevision] = useState(0);
   const [, setFlowId] = useState<FlowId | null>(null);
   const [autoKey, setAutoKey] = useState(0);
-  // CSV と一緒に予約表を入れたら、下の一覧を読み直す (v1.80)
+  // CSV と一緒に予約表を入れたら、下の一覧を読み直す (v1.85)
   const [sheetsKey, setSheetsKey] = useState(0);
 
   // ?month=…&step=… で来たらその月・手順から (割り振りの案を下書きにしたあと等)

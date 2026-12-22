@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { CenterCard } from "@/components/CenterCard";
 import { ErrorMessage, actionButtonClass, mediumButtonClass, quietButtonClass } from "@/components/ui";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
 import { COORDINATOR_PROMPT, CSV_HEADER_LINE } from "@/lib/import";
@@ -20,7 +21,6 @@ import {
 } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
-import { CenterDialog } from "./CenterDialog";
 import { ImportSheets, spansOf, type SheetImage } from "./ImportSheets";
 import { ImportTimeline } from "./ImportTimeline";
 import { effectiveRoomRaw, findConflicts, rowError, type Row } from "./rows";
@@ -61,7 +61,7 @@ export function ImportStep({
 }: {
   /** 確定した予約枠の月 (一番多い月)。②③の対象の月をこれに合わせる (v1.32.6) */
   onImported: (month: DateString) => void;
-  /** 予約表の画像を登録した (下の一覧を読み直す。v1.80) */
+  /** 予約表の画像を登録した (下の一覧を読み直す。v1.85) */
   onSheetsAdded: () => void;
   onNext: () => void;
   /** 次の手順のボタンの文字 (日程調整の無い DB では「割り振りへ」。v1.49) */
@@ -97,7 +97,7 @@ export function ImportStep({
   const overlapCount = conflictValues.filter((v) => v === "overlap").length;
   const duplicateCount = conflictValues.filter((v) => v === "duplicate").length;
 
-  // 予約表の画像 (v1.80)。日付と部屋が決まった行から、何枚目に何が写っているかを埋める
+  // 予約表の画像 (v1.85)。日付と部屋が決まった行から、何枚目に何が写っているかを埋める
   const sheetRows = validRows.map((row) => ({
     fileId: row.importFileId,
     image: row.image,
@@ -467,7 +467,7 @@ function EditModal({
   const roomById = useRoomById();
 
   return (
-    <CenterDialog title="予約を直す" onClose={onClose}>
+    <CenterCard label="予約を直す" onClose={onClose}>
         <RowCard
           row={row}
           no={no}
@@ -479,7 +479,7 @@ function EditModal({
             onClose();
           }}
         />
-    </CenterDialog>
+    </CenterCard>
   );
 }
 

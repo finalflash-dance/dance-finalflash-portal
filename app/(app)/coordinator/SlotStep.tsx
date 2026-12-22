@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CenterCard } from "@/components/CenterCard";
 import { PeriodSummary, useGenerationPeriods } from "@/components/GenerationPeriods";
 import {
   ErrorMessage,
@@ -48,7 +49,6 @@ import {
 import type { DateString, SlotStatus } from "@/lib/types";
 
 import { DayBoard } from "./DayBoard";
-import { CenterDialog } from "./CenterDialog";
 import {
   SlotGrid,
   type Brush,
@@ -68,7 +68,7 @@ import { useSlotPeriods } from "./useSlotPeriods";
  *
  * 予約枠(第1層)を公式練・空き・使用不可のコマ(第2層)に割る。
  *
- * 表示は2つ (v1.80。前は時間・場所・日ごと・表の4つ):
+ * 表示は2つ (v1.85。前は時間・場所・日ごと・表の4つ):
  *   **日ごと** … 1日1枚のカードに、建物ごとの部屋とコマを並べる (DayBoard)
  *   **表** … 折衝係が Excel で作っているコマ割り表と同じ形 (SlotGrid)
  * コマの時刻を1つだけ変える・予約枠を取り消すのは、コマを押した窓の「時刻を変える」から。
@@ -90,7 +90,7 @@ export function SlotStep({
   answered?: boolean;
   /** コマの時間を変えた (自動の割り振りの候補を読み直す) */
   onTimesSaved?: () => void;
-  /** 下の「公開へ進む」(v1.67。Figma D3)。下書きがあるときだけ出す (v1.80) */
+  /** 下の「公開へ進む」(v1.67。Figma D3)。下書きがあるときだけ出す (v1.85) */
   onPublish?: () => void;
   /** 表の上に置くもの (自動の割り振り。v1.47) */
   header?: React.ReactNode;
@@ -125,13 +125,13 @@ export function SlotStep({
     gap: { startTime: string; endTime: string };
   } | null>(null);
   const [pending, setPending] = useState(false);
-  /** 元に戻すための記録。新しいものが後ろ (v1.80) */
+  /** 元に戻すための記録。新しいものが後ろ (v1.85) */
   const [history, setHistory] = useState<PaintChange[][]>([]);
 
   // 公式練は月・水・木にしか入らないので既定でその3曜日だけ出す。
   // ただし他の曜日の枠にも「空き」コマを置きたい場合があるため隠しきらない
   const [practiceDaysOnly, setPracticeDaysOnly] = useState(true);
-  // 予約の1つも無い建物・部屋は、表の列にも出さない (v1.80)
+  // 予約の1つも無い建物・部屋は、表の列にも出さない (v1.85)
   const usedRooms = useMemo(() => {
     const ids = new Set(reservations.map((r) => r.roomId));
     return ids.size > 0 ? rooms.filter((room) => ids.has(room.id)) : rooms;
@@ -955,9 +955,9 @@ function SplitReservationNotice({
 }
 
 /**
- * 表示の切り替え (SPEC §6.2 Step2 / v1.28・v1.80)
+ * 表示の切り替え (SPEC §6.2 Step2 / v1.28・v1.85)
  */
-/** 日ごと (既定。v1.80) / 表 */
+/** 日ごと (既定。v1.85) / 表 */
 type View = "board" | "grid";
 
 /** 置く前の中身。before が null なら、まだ何も置いていなかった */
@@ -1162,12 +1162,13 @@ function SlotEditor({
   }
 
   return (
-    <CenterDialog
+    <CenterCard
       title={draft.id ? "コマを直す" : "コマを作る"}
-      subtitle={`${formatDateLabel(reservation.date)} ${roomById.get(reservation.roomId)?.name ?? ""}・予約 ${formatTimeRange(reservation.startTime, reservation.endTime)}`}
+      label="コマを直す"
       onClose={onClose}
     >
-      <div className="space-y-4">
+      <p className="mt-0.5 text-[14px] text-[var(--muted)] tabular-nums">{`${formatDateLabel(reservation.date)} ${roomById.get(reservation.roomId)?.name ?? ""}・予約 ${formatTimeRange(reservation.startTime, reservation.endTime)}`}</p>
+      <div className="mt-4 space-y-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <input
@@ -1306,7 +1307,7 @@ function SlotEditor({
           </div>
         </div>
       </div>
-    </CenterDialog>
+    </CenterCard>
   );
 }
 

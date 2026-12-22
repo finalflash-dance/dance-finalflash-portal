@@ -110,7 +110,7 @@ const row = (image: number | null, date: string, section: string, fileId: string
   section,
 });
 
-test("CSV の行から、何枚目に何が写っているかを組み立てる (v1.80)", () => {
+test("CSV の行から、何枚目に何が写っているかを組み立てる (v1.85)", () => {
   const spans = sheetSpansFromRows([
     row(1, "2027-01-06", "7号館"),
     row(1, "2027-01-11", "講堂"),

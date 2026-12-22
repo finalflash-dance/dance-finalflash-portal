@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { parseCsv } from "./csv";
 import { parseImageNumber } from "./import";
 
-test("何枚目かの書き方の揺れを読む (v1.80)", () => {
+test("何枚目かの書き方の揺れを読む (v1.85)", () => {
   assert.equal(parseImageNumber("2"), 2);
   assert.equal(parseImageNumber("２枚目"), 2);
   assert.equal(parseImageNumber(""), null);

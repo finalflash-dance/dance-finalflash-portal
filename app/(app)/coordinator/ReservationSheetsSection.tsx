@@ -216,7 +216,7 @@ export function ReservationSheetsSection({ month }: { month: DateString }) {
         )}
 
         <ErrorMessage>{error}</ErrorMessage>
-        {/* ふだんは CSV と一緒に入れるので、あとから足す欄は畳んでおく (v1.80) */}
+        {/* ふだんは CSV と一緒に入れるので、あとから足す欄は畳んでおく (v1.85) */}
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-[15px] font-medium text-[var(--tint)] [&::-webkit-details-marker]:hidden">
             画像だけ足す

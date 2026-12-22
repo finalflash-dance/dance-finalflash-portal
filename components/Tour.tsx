@@ -107,7 +107,7 @@ const COORDINATOR_STEPS: Step[] = [
   {
     target: "coord-steps",
     title: "折衝の流れ",
-    body: "「流れ」の行を上から順に進めます。月は見出しの横の ‹ › で変えます。",
+    body: "「手順」を上から順に進めます。月は見出しの横の ‹ › で変えます。",
   },
   {
     target: "coord-body",

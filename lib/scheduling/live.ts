@@ -107,7 +107,7 @@ interface PeriodRow {
 }
 
 /**
- * 保存してあるコマの時間 (月の基準と、日×建物の例外)。どちらも無い月は null (v1.80)。
+ * 保存してあるコマの時間 (月の基準と、日×建物の例外)。どちらも無い月は null (v1.85)。
  * 読めなかったときに null で進めると、長い予約枠が1コマとして全員に聞かれてしまうので投げる
  */
 async function loadPeriodTable(month: DateString): Promise<PeriodTable | null> {

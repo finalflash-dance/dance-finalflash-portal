@@ -27,7 +27,7 @@ const base = [
   { position: 2, startTime: "19:40", endTime: "21:10" },
 ];
 
-test("長い予約枠は、決めたコマの時間で区切る (v1.80)", () => {
+test("長い予約枠は、決めたコマの時間で区切る (v1.85)", () => {
   const c = candidatesFromReservations(
     [
       { date: "2027-01-06", startTime: "09:00", endTime: "21:30", roomId: 1, section: "7号館" },

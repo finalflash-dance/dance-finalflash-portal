@@ -703,7 +703,7 @@ export function PlanPanel({
           </div>
         ) : null}
 
-        {/* 案ができたあとの主ボタンは「この案を下書きにする」なので、作り直すほうは目立たせない (v1.80) */}
+        {/* 案ができたあとの主ボタンは「この案を下書きにする」なので、作り直すほうは目立たせない (v1.85) */}
         <div className="flex justify-center">
           <button type="button" onClick={run} disabled={pending} className={result ? mediumButtonClass : actionButtonClass}>
             {pending ? "計算しています…" : result ? "条件を変えて作り直す" : "案を作る"}

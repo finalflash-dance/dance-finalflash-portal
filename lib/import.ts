@@ -20,7 +20,7 @@ import type { DateString, TimeString } from "@/lib/types";
 
 /** SPEC §9.2 のヘッダ。この4列が揃っていなければファイル単位でエラー */
 export const CSV_HEADER = ["date", "start", "end", "room"] as const;
-/** 何枚目のスクショに写っていたか (v1.80)。無い CSV もそのまま受け取る */
+/** 何枚目のスクショに写っていたか (v1.85)。無い CSV もそのまま受け取る */
 export const CSV_IMAGE_COLUMN = "image";
 export const CSV_HEADER_LINE = [...CSV_HEADER, CSV_IMAGE_COLUMN].join(",");
 
@@ -97,7 +97,7 @@ export interface ParsedRow {
   start: TimeString;
   end: TimeString;
   roomRaw: string;
-  /** 何枚目のスクショに写っていたか (v1.80)。書いていない・読めないときは null */
+  /** 何枚目のスクショに写っていたか (v1.85)。書いていない・読めないときは null */
   image: number | null;
   /** 行単位の不備。null なら妥当 */
   error: string | null;

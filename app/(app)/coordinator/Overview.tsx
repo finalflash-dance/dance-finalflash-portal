@@ -6,7 +6,7 @@ import { addMonths, formatDateLabel, parseDate } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
 /**
- * 折衝の最初の画面 (SPEC.md §6.2 / v1.67・v1.80)
+ * 折衝の最初の画面 (SPEC.md §6.2 / v1.67・v1.85)
  *
  * 上のカードに**いまやることを1つだけ**主ボタンで出し、下に4つの手順を並べる。
  * 手順の数と番号はいつも同じ (1 予約を入れる → 2 希望を集める → 3 割り振る → 4 公開する)。
@@ -33,7 +33,7 @@ export function CoordinatorOverview({
   accepting: boolean;
   /** 日程調整の表がある DB か (0028 から) */
   showRound: boolean;
-  /** 入れた予約の数。コマを割り振る前でも数える (v1.80) */
+  /** 入れた予約の数。コマを割り振る前でも数える (v1.85) */
   reservationCount: number;
   /** 割り振ったコマの数 */
   genreSlots: number;

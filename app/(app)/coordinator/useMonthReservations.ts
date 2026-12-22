@@ -60,7 +60,7 @@ export function useMonthReservations(month: DateString) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う (v1.80)
+  // 月を続けて変えると、前の月の返事があとから届くことがある。最後に頼んだものだけ使う (v1.85)
   const latest = useRef(0);
 
   const load = useCallback(async () => {
