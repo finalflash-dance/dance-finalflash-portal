@@ -117,6 +117,8 @@ export default async function AppLayout({
           vapidPublicKey={VAPID_PUBLIC_KEY}
           // デモ (Supabase 未設定) は現役として出す
           isActiveMember={profile ? isActiveMember(profile.role) : true}
+          userId={profile?.user_id ?? "demo"}
+          mainGenreId={profile?.main_genre_id ?? 1}
         />
       ) : null}
 
