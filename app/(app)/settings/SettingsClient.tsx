@@ -213,6 +213,30 @@ export function SettingsClient({
           </p>
         )}
 
+        {/*
+          TimeTree は購読URLを直接は読めず、スマホの標準カレンダーに入った予定を表示する
+          (§6.4.1)。手順は TimeTree の公式ヘルプ (2026/10/22 更新) から。実機では未確認
+        */}
+        <details className="rounded-lg bg-[var(--fill)] p-3 text-[15px]">
+          <summary className="cursor-pointer font-medium">TimeTree で見る</summary>
+          <div className="mt-3 space-y-3">
+            <ol className="list-decimal space-y-1.5 pl-5">
+              <li>上のボタンで iPhone か Google のカレンダーに追加する</li>
+              <li>
+                スマホの設定で、TimeTree にカレンダーへのアクセスを許可する(iPhone は「フルアクセス」)
+              </li>
+              <li>TimeTree の左下のカレンダーを開き、右上の切り替えボタンから絞り込みの設定を開く</li>
+              <li>追加したカレンダーをオンにして保存する</li>
+            </ol>
+            <p className="text-[var(--muted)]">
+              見えるのは自分だけです。共有カレンダーのメンバーには見えず、Web版の TimeTree にも出ません。
+            </p>
+            <p className="text-[var(--muted)]">
+              TimeTree の公式ヘルプをもとにした手順で、実機ではまだ確かめていません。
+            </p>
+          </div>
+        </details>
+
         <details className="rounded-lg bg-[var(--fill)] p-3 text-[15px]">
           <summary className="cursor-pointer font-medium">
             URL を直接使う・再発行する
