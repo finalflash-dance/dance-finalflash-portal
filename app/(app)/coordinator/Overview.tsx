@@ -2,8 +2,10 @@
 
 import { GroupHeader, actionButtonClass } from "@/components/ui";
 import type { ScheduleRound } from "@/lib/scheduling/round";
-import { addMonths, formatDateLabel, parseDate } from "@/lib/time";
+import { formatDateLabel, parseDate } from "@/lib/time";
 import type { DateString } from "@/lib/types";
+
+import { MonthNav } from "./MonthNav";
 
 /**
  * 折衝の最初の画面 (SPEC.md §6.2 / v1.67・v1.85)
@@ -90,12 +92,9 @@ export function CoordinatorOverview({
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 pb-8">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <h1 className="text-[34px] font-bold leading-tight">{monthNumber}月の練習</h1>
-        <div className="mb-1 flex shrink-0 gap-2">
-          <MonthButton label="前の月" onClick={() => onMonthChange(addMonths(month, -1))} flip />
-          <MonthButton label="次の月" onClick={() => onMonthChange(addMonths(month, 1))} />
-        </div>
+        <MonthNav month={month} onChange={onMonthChange} showMonth={false} />
       </div>
 
       {loading ? (
@@ -185,21 +184,6 @@ function nextAction({
   }
   if (round || !showRound) return { title: "割り振りを始められます", button: "割り振る", target: "auto" };
   return { title: "予約が入りました", button: "希望を集める", target: "recruit" };
-}
-
-function MonthButton({ label, onClick, flip = false }: { label: string; onClick: () => void; flip?: boolean }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="glass glass-press grid h-9 w-9 place-items-center rounded-full"
-    >
-      <svg viewBox="0 0 8 14" width="7" height="12" aria-hidden className={flip ? "rotate-180" : ""}>
-        <path d="M1.5 1.5L6.5 7l-5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  );
 }
 
 function Check() {

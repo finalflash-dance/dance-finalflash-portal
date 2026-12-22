@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { COORDINATOR_OVERVIEW_EVENT } from "@/components/BackButton";
-import { RulesButton } from "@/components/RulesSheet";
 import { useRoomById } from "@/lib/rooms";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { buildAvailability } from "@/lib/scheduling/availability";
@@ -37,7 +36,7 @@ type Step = "import" | "round" | "allocate" | "publish";
 const STEP_TITLES: Record<Step, string> = {
   import: "予約を入れる",
   round: "希望を集める",
-  allocate: "割り振り",
+  allocate: "割り振る",
   publish: "公開する",
 };
 
@@ -242,19 +241,12 @@ export function CoordinatorClient({
       {step === "publish" ? (
         <h1 className="sr-only">折衝</h1>
       ) : (
-        <h1 className="mx-auto max-w-3xl text-[34px] font-bold leading-tight">
-          {STEP_TITLES[step]}
-        </h1>
+        // 手順の切り替えは最初の画面へ (v1.67)。ここには月と決まりだけ
+        <header className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${wide ? "" : "mx-auto max-w-3xl"}`}>
+          <h1 className="flex-1 whitespace-nowrap text-[34px] font-bold leading-tight">{STEP_TITLES[step]}</h1>
+          <MonthNav month={month} onChange={setMonth} />
+        </header>
       )}
-      {/* 手順の切り替えは最初の画面の「流れ」へ (v1.67)。ここには月と決まりだけ */}
-      <div className={`mx-auto max-w-3xl space-y-3 ${step === "publish" ? "hidden" : ""}`}>
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <MonthNav month={month} onChange={setMonth} />
-          </div>
-          <RulesButton />
-        </div>
-      </div>
 
       <div className={wide ? "" : "mx-auto max-w-3xl"} data-tour="coord-body">
         {step === "import" ? (

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { CenterCard } from "@/components/CenterCard";
 import { ErrorMessage, actionButtonClass, mediumButtonClass, quietButtonClass } from "@/components/ui";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
-import { COORDINATOR_PROMPT, CSV_HEADER_LINE } from "@/lib/import";
+import { COORDINATOR_PROMPT } from "@/lib/import";
 import {
   datesWithoutSheet,
   isSpanReady,
@@ -21,6 +21,7 @@ import {
 } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
+import { FilePick } from "./FilePick";
 import { ImportSheets, spansOf, type SheetImage } from "./ImportSheets";
 import { ImportTimeline } from "./ImportTimeline";
 import { effectiveRoomRaw, findConflicts, rowError, type Row } from "./rows";
@@ -69,7 +70,6 @@ export function ImportStep({
 }) {
   const roomById = useRoomById();
   const nextKey = useRef(0);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const [rows, setRows] = useState<Row[]>([]);
   const [fileNotes, setFileNotes] = useState<ParseResponse["files"]>([]);
@@ -116,7 +116,7 @@ export function ImportStep({
   // 「N行目」の表示は解析順のまま数える (CSVと突き合わせられるように)
   const numberOf = new Map(rows.map((row, index) => [row.key, index + 1]));
 
-  async function parse(files: FileList) {
+  async function parse(files: File[]) {
     setPending(true);
     setError(null);
     setResult(null);
@@ -154,8 +154,6 @@ export function ImportStep({
       setImages((prev) => prev.map((image) => ({ ...image, edited: null })));
     } finally {
       setPending(false);
-      // 同じファイルを選び直しても change が発火するようにクリアする
-      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -272,20 +270,12 @@ export function ImportStep({
       <PromptCard />
 
       <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
-        <h2 className="text-[17px] font-semibold">CSV を読み込む</h2>
-        <p className="font-mono text-[12px] text-[var(--muted)]">{CSV_HEADER_LINE}</p>
-        <input
-          ref={fileInput}
-          type="file"
+        <h2 className="text-[17px] font-semibold">2. できた CSV を入れる</h2>
+        <FilePick
+          label="CSV を選ぶ"
           accept=".csv,text/csv"
-          multiple
           disabled={pending}
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              parse(e.target.files);
-            }
-          }}
-          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-[var(--border)] file:bg-[var(--surface)] file:px-3 file:py-2 file:text-sm"
+          onPick={parse}
         />
 
         {fileNotes.map((file) => (
@@ -432,13 +422,13 @@ function PromptCard() {
     // 予約完了ページのスクショと一緒に自分の AI へ渡すプロンプト (§9.3)。
     // 中身は畳んでおく。コピーして渡すだけなので、毎回読むものではない
     <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
-      <h2 className="text-[17px] font-semibold">スクショから CSV を作る</h2>
+      <h2 className="text-[17px] font-semibold">1. スクショを AI に渡す</h2>
       <button type="button" onClick={copy} className={mediumButtonClass}>
-        {copied ? "コピーしました" : "AI に渡すプロンプトをコピー"}
+        {copied ? "コピーしました" : "頼む文をコピー"}
       </button>
       <details className="group">
         <summary className="cursor-pointer list-none text-[13px] text-[var(--muted)] [&::-webkit-details-marker]:hidden">
-          プロンプトを見る <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
+          文を見る <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
         </summary>
         <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[var(--surface)] p-3 text-xs whitespace-pre-wrap">
           {COORDINATOR_PROMPT}
