@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
   RESERVATION_SHEET_BUCKET,
@@ -20,7 +21,7 @@ import type { DateString } from "@/lib/types";
 /**
  * 施設の予約表 (SPEC.md §6.11 / v1.70)
  *
- * コマの窓に置くボタンと、押すと開く中央の窓 (v1.71 で全画面から変更)。その日・その所在の画像が無ければ何も出さない
+ * コマの窓に置くボタンと、押すと開く中央の窓 (v1.71)。その日・その所在の画像が無ければ何も出さない
  * (v1.72 から、写っている日を持つ画像はその日が入るときだけ出す)
  * (0040 が無い DB でも読めないだけで、ボタンが出ないだけになる)。
  */
@@ -106,9 +107,29 @@ export function ReservationSheetButton({
   );
 }
 
+/** 押したときに広げる倍率。施設の一覧の小さな字がスマホで読める大きさ */
+const ZOOM = 2.5;
+
 /**
- * 画面の中央に浮かぶガラスの窓 (v1.71)。画像を縦に並べ、押すと2倍に拡大する。
+ * 窓の外側に残す余白と、1枚をまるごと収める高さ (v1.91)。
+ * 画面をできるだけ広く使いつつ、下には「外側を押して閉じる」ための余白を親指の幅だけ残す。
+ * --sheet-fit は窓の高さから見出しと画像の説明のぶんを引いたもの
+ */
+const viewerEdges = {
+  "--sheet-top": "calc(max(env(safe-area-inset-top), 16px) + 8px)",
+  "--sheet-bottom": "calc(max(env(safe-area-inset-bottom), 8px) + 56px)",
+  "--sheet-fit": "calc(100dvh - var(--sheet-top) - var(--sheet-bottom) - 84px)",
+  paddingTop: "var(--sheet-top)",
+  paddingBottom: "var(--sheet-bottom)",
+} as React.CSSProperties;
+
+/**
+ * 画面の中央に浮かぶガラスの窓 (v1.71)。画像を縦に並べ、押すと押した所を中心に拡大する。
  * 窓の外側を押すと閉じる (バツは置かない。v1.71.1)
+ *
+ * **body の直下に描く (v1.91)。** 呼ぶ側の窓 (.dialog-float) は backdrop-filter を持ち、
+ * その中の position: fixed は画面ではなくその窓が基準になる。中に描くと、空きコマの
+ * 小さな窓に閉じ込められて上下が切れていた
  */
 export function ReservationSheetViewer({
   sheets,
@@ -121,7 +142,10 @@ export function ReservationSheetViewer({
 }) {
   const [urls, setUrls] = useState<Record<string, string> | null>(null);
   const [failed, setFailed] = useState(false);
-  const [zoomed, setZoomed] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  /** 拡大・縮小のあとも指の下に残す点。画像の中の割合と、画面の上の位置 */
+  const anchor = useRef<{ image: Element; fx: number; fy: number; x: number; y: number } | null>(null);
   const pathKey = sheets.map((sheet) => sheet.path).join("|");
 
   useEffect(() => {
@@ -165,35 +189,63 @@ export function ReservationSheetViewer({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
-  return (
-    // 画面の中央に浮かぶガラスの窓 (v1.71)。外側を押すと閉じる (バツは置かない。v1.71.1)
+  function toggleZoom(event: React.MouseEvent<HTMLButtonElement>) {
+    const image = event.currentTarget.querySelector("img");
+    if (image) {
+      const box = image.getBoundingClientRect();
+      // キーボードで押したときは座標が無いので、画像の真ん中を基準にする
+      const byPointer = event.detail > 0;
+      const x = byPointer ? event.clientX : box.left + box.width / 2;
+      const y = byPointer ? event.clientY : box.top + box.height / 2;
+      anchor.current = {
+        image,
+        fx: (x - box.left) / (box.width || 1),
+        fy: (y - box.top) / (box.height || 1),
+        x,
+        y,
+      };
+    }
+    setZoomed((value) => !value);
+  }
+
+  // 大きさが変わった直後、描く前に、押した点が元の位置に来るまで送る
+  useLayoutEffect(() => {
+    const from = anchor.current;
+    const el = scroller.current;
+    anchor.current = null;
+    if (!from || !el) return;
+    const box = from.image.getBoundingClientRect();
+    el.scrollLeft += box.left + from.fx * box.width - from.x;
+    el.scrollTop += box.top + from.fy * box.height - from.y;
+  }, [zoomed]);
+
+  return createPortal(
     <div
       data-no-swipe
-      className="backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-[max(env(safe-area-inset-top),12px)]"
+      // React のイベントは body の直下に描いても呼んだ側の窓へ上がるので、ここで止める
+      onClick={(e) => e.stopPropagation()}
+      className="backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-2"
+      style={viewerEdges}
     >
       <button
         type="button"
         aria-label="閉じる"
         tabIndex={-1}
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={(e) => {
-          // 下の出欠の窓まで閉じないよう、ここで止める
-          e.stopPropagation();
-          onClose();
-        }}
+        // 外側をなぞっても後ろの画面を動かさない (2本指の拡大は止めない)
+        className="absolute inset-0 h-full w-full cursor-default touch-pinch-zoom"
+        onClick={onClose}
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className="dialog-pop glass relative z-10 flex max-h-[86dvh] w-full max-w-xl flex-col overflow-hidden rounded-[28px]"
+        className="dialog-pop glass relative z-10 flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-[24px]"
       >
-        <header className="flex shrink-0 items-center px-5 pb-3 pt-4">
+        <header className="flex shrink-0 items-center px-4 pb-2 pt-3">
           <h2 className="min-w-0 flex-1 truncate text-[17px] font-bold">{title}</h2>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-auto overscroll-contain px-1.5 pb-1.5">
           {urls === null ? (
             <p className="px-5 py-10 text-center text-[15px] text-[var(--muted)]">読み込み中</p>
           ) : failed ? (
@@ -201,23 +253,23 @@ export function ReservationSheetViewer({
               予約表を読み込めませんでした。通信を確かめてから開き直してください。
             </p>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2" style={{ width: zoomed ? `${ZOOM * 100}%` : "100%" }}>
               {sheets.map((sheet, index) => {
                 const url = urls[sheet.path];
-                const isZoomed = zoomed === sheet.id;
                 const label = `${title} ${index + 1}枚目${sheet.caption ? ` ${sheet.caption}` : ""}`;
                 return (
-                  <figure key={sheet.id} className={`rounded-2xl bg-white ${isZoomed ? "overflow-x-auto" : "overflow-hidden"}`}>
+                  <figure key={sheet.id} className="overflow-clip rounded-[18px] bg-white">
                     {sheet.caption ? (
-                      <figcaption className="px-3 pb-1 pt-2 text-[13px] text-[var(--muted)]">{sheet.caption}</figcaption>
+                      <figcaption className="sticky left-0 w-fit px-3 pb-1 pt-2 text-[13px] text-[var(--muted)]">
+                        {sheet.caption}
+                      </figcaption>
                     ) : null}
                     {url ? (
                       <button
                         type="button"
-                        onClick={() => setZoomed(isZoomed ? null : sheet.id)}
-                        aria-label={isZoomed ? `${label}を元の大きさに戻す` : `${label}を拡大する`}
-                        className={`block ${isZoomed ? "cursor-zoom-out" : "w-full cursor-zoom-in"}`}
-                        style={isZoomed ? { width: "200%" } : undefined}
+                        onClick={toggleZoom}
+                        aria-label={zoomed ? `${label}を元の大きさに戻す` : `${label}を拡大する`}
+                        className={`block w-full ${zoomed ? "cursor-zoom-out" : "cursor-zoom-in"}`}
                       >
                         {/* 署名付きURLの画像なので next/image の最適化は通さない */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -226,12 +278,10 @@ export function ReservationSheetViewer({
                           alt={label}
                           width={sheet.width ?? undefined}
                           height={sheet.height ?? undefined}
-                          // 拡大していないときは1枚がまるごと窓に収まるように縮める (v1.71.2)
-                          className={
-                            isZoomed
-                              ? "block h-auto w-full"
-                              : "mx-auto block h-auto max-h-[calc(86dvh-88px)] w-auto max-w-full object-contain"
-                          }
+                          // 横幅いっぱいに出す。それで縦が窓に入りきらない形なら、
+                          // 1枚がまるごと収まる幅まで縮める (v1.71.2)
+                          className="mx-auto block h-auto"
+                          style={{ width: sheetImageWidth(sheet, zoomed ? ZOOM : 1) }}
                         />
                       </button>
                     ) : (
@@ -244,6 +294,13 @@ export function ReservationSheetViewer({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
+}
+
+/** 縦横の大きさが分からない古い画像は、横幅いっぱいに出す */
+function sheetImageWidth(sheet: ReservationSheet, zoom: number): string {
+  if (!sheet.width || !sheet.height) return "100%";
+  return `min(100%, calc(var(--sheet-fit) * ${((sheet.width / sheet.height) * zoom).toFixed(4)}))`;
 }

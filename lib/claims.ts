@@ -146,6 +146,20 @@ export function freeRanges(slot: TimeRange, claims: ClaimInfo[]): TimeRange[] {
     .map(({ startTime, endTime }) => ({ startTime, endTime }));
 }
 
+/**
+ * これ以下の長さの空きは「空き」として画面に並べない (SPEC §6.1 / v1.91)。
+ * 練習の合間の10分や枠の端の20分は、空いていても練習に使えない
+ */
+export const SHORT_FREE_MINUTES = 30;
+
+/**
+ * 空きとして画面に並べる長さがあるか。並べるかどうかだけの基準で、申請の決まりは変えない
+ * (申請シートの選択肢は freeRanges() のまま)。
+ */
+export function isListedFree(range: TimeRange): boolean {
+  return toMinutes(range.endTime) - toMinutes(range.startTime) > SHORT_FREE_MINUTES;
+}
+
 /** いまの日付と時刻 (日本時間)。空きのうち、過ぎた時間を落とすのに使う */
 export interface Clock {
   today: DateString;

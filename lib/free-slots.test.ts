@@ -51,6 +51,30 @@ describe("空き時間の一覧", () => {
     ]);
   });
 
+  it("30分以下の空きは出さない(30分ちょうどは出さず、31分は出す)", () => {
+    const blocks = [
+      open("a", 1, "19:30", "19:40"),
+      open("b", 2, "18:00", "18:30"),
+      open("c", 3, "18:00", "18:31"),
+    ];
+    assert.deepEqual(ranges(upcomingFreeRows(blocks, { date: "2027-01-11", today, now: "15:00" })), [
+      "3 18:00-18:31",
+    ]);
+  });
+
+  it("今日は、過ぎた時刻を除いた残りの長さで見る", () => {
+    const blocks = [open("a", 1, "09:00", "21:30")];
+    assert.deepEqual(ranges(upcomingFreeRows(blocks, { date: today, today, now: "20:50" })), ["1 20:50-21:30"]);
+    assert.deepEqual(upcomingFreeRows(blocks, { date: today, today, now: "20:51" }), []);
+  });
+
+  it("申請で細切れになった残りも、30分以下なら出さない", () => {
+    const blocks = [open("a", 1, "18:00", "21:30", [["18:20", "19:30"], ["20:20", "21:00"]])];
+    assert.deepEqual(ranges(upcomingFreeRows(blocks, { date: "2027-01-11", today, now: "15:00" })), [
+      "1 19:30-20:20",
+    ]);
+  });
+
   it("過ぎた日は出さない", () => {
     assert.deepEqual(upcomingFreeRows([open("a", 1, "09:00", "12:00")], { date: "2027-01-09", today, now: "00:00" }), []);
   });
@@ -64,5 +88,6 @@ describe("空き時間の一覧", () => {
       { today, now: "12:00" },
     );
     assert.deepEqual([...counts], [["2027-01-11", 2]]);
+    assert.equal(freeRoomCounts({ "2027-01-11": [open("a", 1, "19:30", "19:40")] }, { today, now: "12:00" }).size, 0);
   });
 });

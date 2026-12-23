@@ -279,7 +279,7 @@ export function AttendanceTable({
       </ul>
 
       {pickedRow && pickedMember && pickedEvent ? (
-        <p className="rounded-xl bg-[var(--cell)] px-3 py-2 text-[14px]" aria-live="polite">
+        <p className="rounded-xl bg-[var(--cell)] px-3 py-2 text-[14px] [overflow-wrap:anywhere]" aria-live="polite">
           {pickedMember.username}・{formatDateLabel(pickedEvent.date)}:{" "}
           {ATTENDANCE_LABELS[pickedRow.status]}
           {pickedRow.time_value ? ` ${pickedRow.time_value.slice(0, 5)}` : ""}
