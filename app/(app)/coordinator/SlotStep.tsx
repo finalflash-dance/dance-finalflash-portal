@@ -989,6 +989,7 @@ function SplitReservationNotice({
  * コマの時間に合わない予約 (SPEC §6.2 Step2-8 / v1.90)
  *
  * 日ごとにも表にも押せるセルが無い。ここから開けないと、読み取りミスの予約を取り消せない。
+ * まだ割り振っていない月は何十件にもなるので、件数だけ出して畳んでおく。
  */
 function UnfitReservations({
   reservations,
@@ -1004,8 +1005,11 @@ function UnfitReservations({
   if (reservations.length === 0) return null;
 
   return (
-    <section aria-label="コマの時間に合わない予約" className="rounded-2xl bg-[var(--cell)]">
-      <h3 className="px-4 pt-3 text-[15px] font-semibold">コマの時間に合わない予約</h3>
+    <details className="group rounded-2xl bg-[var(--cell)]">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 px-4 text-[15px] [&::-webkit-details-marker]:hidden">
+        コマの時間に合わない予約({reservations.length}件)
+        <span aria-hidden className="inline-block text-[var(--muted)] transition-transform group-open:rotate-90">›</span>
+      </summary>
       <ul>
         {reservations.map((reservation) => (
           <li key={reservation.id}>
@@ -1024,7 +1028,7 @@ function UnfitReservations({
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }
 
