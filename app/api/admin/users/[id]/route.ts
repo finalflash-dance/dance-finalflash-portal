@@ -4,7 +4,7 @@ import { graduateToOb, makeViewer, writeAuditLog } from "@/lib/admin";
 import { dummyEmail } from "@/lib/auth/email";
 import { requireRole } from "@/lib/auth/guard";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
-import { GENRES, isActiveMember } from "@/lib/constants";
+import { GENRES, ROLE_LABELS, isActiveMember } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Profile, Role } from "@/lib/types";
 
@@ -184,9 +184,12 @@ export async function PATCH(
     update.role = patch.role;
   }
 
-  // OB・閲覧のみにしたときは DB のトリガ (0043) が外すので、ここでは触らない
+  // OB・閲覧のみにしたときは DB のトリガ (0043) が外すので、ここでは触らない。
+  // 送られてこなければ書かない (読んだあとに別の3役が変えていても、戻さないため)
   const nextOrganizer = isActiveMember(nextRole) && (patch.isOrganizer ?? target.is_organizer ?? false);
-  if (hasOrganizer && isActiveMember(nextRole)) update.is_organizer = nextOrganizer;
+  if (hasOrganizer && isActiveMember(nextRole) && patch.isOrganizer !== undefined) {
+    update.is_organizer = nextOrganizer;
+  }
 
   const { error: updateError } = await admin
     .from("profiles")
@@ -220,21 +223,42 @@ export async function PATCH(
 
     if (authError) {
       // username は3項目から組み立てるものなので、まとめて戻さないと
-      // 「IDだけ旧姓で中身は新しい」不整合が残る。role は戻さない
-      // (OB化の削除処理は取り消せないため、ここで現役に戻すほうが害が大きい)
-      await admin
+      // 「IDだけ旧姓で中身は新しい」不整合が残る。権限も、この操作で変えた分は戻す
+      // (OB化・閲覧のみ化は除く。片付けを取り消せないため、ここで現役に戻すほうが害が大きい)
+      const moved = graduating || toViewer;
+      const rollback: Record<string, unknown> = {
+        username: target.username,
+        display_name: target.display_name,
+        generation: target.generation,
+        main_genre_id: target.main_genre_id,
+      };
+      if ("role" in update) rollback.role = target.role;
+      if ("is_organizer" in update) rollback.is_organizer = target.is_organizer;
+      const { error: rollbackError } = await admin
         .from("profiles")
-        .update({
-          username: target.username,
-          display_name: target.display_name,
-          generation: target.generation,
-          main_genre_id: target.main_genre_id,
-        })
+        .update(rollback)
         .eq("user_id", id);
+
+      // 残った変更は記録する。黙って残すと、誰がいつ変えたのか引けない
+      if (moved || rollbackError) {
+        await writeAuditLog(admin, {
+          actorId: actor.user_id,
+          targetUserId: id,
+          action: graduating ? "graduate_ob" : toViewer ? "make_viewer" : "update_profile",
+          detail: {
+            before: { username: target.username, role: target.role },
+            after: { username: rollbackError ? nextUsername : target.username, role: nextRole },
+            auth_error: authError.message,
+          },
+        });
+      }
+      const state = rollbackError
+        ? "元に戻せませんでした。画面を開き直して確かめてください"
+        : moved
+          ? `${ROLE_LABELS[nextRole]}への変更は済んでいます。ほかは変更前のままです`
+          : "変更前の状態に戻しました";
       return Response.json(
-        {
-          error: `ログインIDの変更に失敗しました(変更前の状態に戻しました): ${authError.message}`,
-        },
+        { error: `ログインIDの変更に失敗しました(${state}): ${authError.message}` },
         { status: 500 },
       );
     }
@@ -242,6 +266,8 @@ export async function PATCH(
 
   // ---- 新しい1ジャンと同じサブジャンルは重複するので消す (SPEC §6.5.1) ----
   // OB化・閲覧のみ化した場合はサブジャンルごと消えているので不要
+  // ここまでの変更は済んでいるので、消せなくても失敗にはせず、記録を残して知らせる
+  const warnings: string[] = [];
   if (patch.mainGenreId !== undefined && !graduating && !toViewer) {
     const { error: subgenreError } = await admin
       .from("user_subgenres")
@@ -250,16 +276,13 @@ export async function PATCH(
       .eq("genre_id", nextGenreId);
 
     if (subgenreError) {
-      return Response.json(
-        {
-          error: `1ジャンと重複するサブジャンルを削除できませんでした: ${subgenreError.message}`,
-        },
-        { status: 500 },
+      warnings.push(
+        `1ジャンと重複するサブジャンルを削除できませんでした: ${subgenreError.message}`,
       );
     }
   }
 
-  const warning = await writeAuditLog(admin, {
+  const auditWarning = await writeAuditLog(admin, {
     actorId: actor.user_id,
     targetUserId: id,
     action: graduating
@@ -292,6 +315,8 @@ export async function PATCH(
     },
   });
 
+  if (auditWarning) warnings.push(auditWarning);
+
   return Response.json({
     username: nextUsername,
     role: nextRole,
@@ -299,6 +324,6 @@ export async function PATCH(
     mainGenreId: nextGenreId,
     displayName: nextDisplayName,
     ...(hasOrganizer ? { isOrganizer: nextOrganizer } : {}),
-    ...(warning ? { warning } : {}),
+    ...(warnings.length > 0 ? { warning: warnings.join("\n") } : {}),
   });
 }

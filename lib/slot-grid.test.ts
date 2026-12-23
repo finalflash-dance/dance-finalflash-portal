@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { buildGrid, cellKey, periodsWithSlots, type SlotPeriod } from "./slot-grid";
+import { buildGrid, cellKey, periodsWithSlots, reservationsWithoutPeriod, type SlotPeriod } from "./slot-grid";
 import type { SlotInfo } from "./slots";
 
 const periods: SlotPeriod[] = [
@@ -32,5 +32,22 @@ describe("日ごとのカードの行 (v1.85)", () => {
     assert.equal(cells.get(cellKey(date, 7, 2))?.kind, "genre");
     assert.equal(cells.get(cellKey(date, 7, 1))?.kind, "conflict");
     assert.equal(offGrid.length, 0);
+  });
+});
+
+describe("コマの時間に合わない予約 (v1.90)", () => {
+  const reservation = (startTime: string, endTime: string, slots: unknown[] = []) => ({ startTime, endTime, slots });
+  const unfit = (...reservations: ReturnType<typeof reservation>[]) =>
+    reservationsWithoutPeriod(reservations, () => periods).map((r) => `${r.startTime}-${r.endTime}`);
+
+  it("一部しか重ならない予約と、まったく重ならない予約を出す", () => {
+    assert.deepEqual(unfit(reservation("17:30", "19:00"), reservation("13:00", "15:00")), ["17:30-19:00", "13:00-15:00"]);
+  });
+
+  it("コマが1つでも入る予約と、もうコマを置いた予約は出さない", () => {
+    assert.deepEqual(
+      unfit(reservation("09:00", "21:30"), reservation("17:00", "19:00"), reservation("13:00", "15:00", [{}])),
+      [],
+    );
   });
 });

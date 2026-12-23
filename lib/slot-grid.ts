@@ -231,6 +231,25 @@ export function periodsWithSlots(
   );
 }
 
+/**
+ * どのコマの時間も丸ごとは入らず、コマも置いていない予約枠 (v1.90)。
+ *
+ * 日ごとにも表にも押せるセルが出ないので、別に並べて直せるようにする。
+ */
+export function reservationsWithoutPeriod<
+  R extends { startTime: string; endTime: string; slots: readonly unknown[] },
+>(reservations: readonly R[], periodsOf: (reservation: R) => readonly SlotPeriod[]): R[] {
+  return reservations.filter(
+    (r) =>
+      r.slots.length === 0 &&
+      !periodsOf(r).some(
+        (p) =>
+          toMinutes(r.startTime) <= toMinutes(p.startTime) &&
+          toMinutes(p.endTime) <= toMinutes(r.endTime),
+      ),
+  );
+}
+
 /** コマの時間が同じかを比べるための文字列 */
 export function periodsKey(periods: readonly SlotPeriod[]): string {
   return periods.map((p) => `${p.startTime}-${p.endTime}`).join(",");

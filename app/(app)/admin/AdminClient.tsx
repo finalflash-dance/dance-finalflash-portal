@@ -16,6 +16,7 @@ import {
   isActiveMember,
   roleLabel,
 } from "@/lib/constants";
+import { changedFields } from "@/lib/profile-patch";
 import type { Role } from "@/lib/types";
 
 /**
@@ -429,12 +430,14 @@ function EditPanel({
   const organizerAvailable = user.isOrganizer !== undefined && isActiveMember(role);
   const nextOrganizer = organizerAvailable && organizer;
 
-  const changed =
-    nextOrganizer !== (user.isOrganizer ?? false) ||
-    displayName.trim() !== user.displayName ||
-    generationNumber !== user.generation ||
-    mainGenreId !== user.mainGenreId ||
-    role !== user.role;
+  const patch = changedFields(user, {
+    displayName: displayName.trim(),
+    generation: generationNumber,
+    mainGenreId,
+    role,
+    isOrganizer: organizerAvailable ? organizer : undefined,
+  });
+  const changed = Object.keys(patch).length > 0;
 
   async function save() {
     if (!valid) {
@@ -496,13 +499,7 @@ function EditPanel({
       const res = await fetch(`/api/admin/users/${user.userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          displayName: displayName.trim(),
-          generation: generationNumber,
-          mainGenreId,
-          role,
-          ...(organizerAvailable ? { isOrganizer: organizer } : {}),
-        }),
+        body: JSON.stringify(patch),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {

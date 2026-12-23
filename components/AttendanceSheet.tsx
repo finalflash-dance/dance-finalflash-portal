@@ -377,7 +377,7 @@ export function AttendanceSheet({
     }
     showToast(
       response.status === 207
-        ? "空きにしました(お知らせは送れませんでした)"
+        ? (body?.error ?? "空きにしましたが、お知らせは送れませんでした")
         : `空きにしました。${body?.notified ?? 0}人にお知らせしました`,
     );
     onClose();

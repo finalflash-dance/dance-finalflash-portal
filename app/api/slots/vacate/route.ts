@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateLabel, formatTimeRange, todayInTokyo } from "@/lib/time";
 import type { DateString } from "@/lib/types";
+import { vacatePractice } from "@/lib/vacate";
 
 /**
  * POST /api/slots/vacate  (SPEC.md §6.4.2 / §8.16 / v1.82)
@@ -96,25 +97,54 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const audience = await loadGenreAudience(admin, genreId, first.target_generations, date);
 
-  const { error: updateError } = await supabase
-    .from("slots")
-    .update({ status: "open", genre_id: null })
-    .in("id", ids)
-    .eq("status", "genre");
-  if (updateError) {
+  const result = await vacatePractice(ids.length, {
+    // 読んだときと同じ公式練のままのコマだけを変える。2人が同時に押したら、後の人は0件になる
+    vacate: async () => {
+      const { data: rows, error } = await supabase
+        .from("slots")
+        .update({ status: "open", genre_id: null })
+        .in("id", ids)
+        .eq("status", "genre")
+        .eq("genre_id", genreId)
+        .eq("date", date)
+        .eq("published", true)
+        .select("id");
+      return { ids: (rows ?? []).map((row) => row.id as string), error: error?.message };
+    },
+    removeAttendances: async () => {
+      const { data: rows, error } = await admin
+        .from("attendances")
+        .delete()
+        .in("slot_id", ids)
+        .select("user_id");
+      return { count: (rows ?? []).length, error: error?.message };
+    },
+    // 対象期は DB のトリガ (0030) が入れ直す。0030 が無い DB のために値も渡す
+    restore: async (vacatedIds) => {
+      const { data: rows, error } = await supabase
+        .from("slots")
+        .update({ status: "genre", genre_id: genreId, target_generations: first.target_generations })
+        .in("id", vacatedIds)
+        .eq("status", "open")
+        .select("id");
+      if (error) return { error: error.message };
+      return (rows ?? []).length === vacatedIds.length ? {} : { error: "コマが変わっていました" };
+    },
+  });
+
+  if (result.kind === "conflict") {
     return Response.json(
-      { error: `空きにできませんでした: ${updateError.message}` },
+      { error: "ほかの人が先に変えたため、空きにできませんでした。画面を開き直してください。" },
+      { status: 409 },
+    );
+  }
+  if (result.kind === "failed") {
+    return Response.json(
+      { error: `空きにできませんでした。${result.error}` },
       { status: 500 },
     );
   }
-
-  // 空きのコマに出欠は付かない。残すと集計や出欠表に幽霊の行が出る
-  const { data: removedRows, error: removeError } = await admin
-    .from("attendances")
-    .delete()
-    .in("slot_id", ids)
-    .select("user_id");
-  const removedAttendances = removeError ? 0 : (removedRows ?? []).length;
+  const removedAttendances = result.removed;
 
   const genreCode = GENRE_BY_ID.get(genreId)?.code ?? "";
   const startTime = slots.map((s) => s.start_time.slice(0, 5)).sort()[0];
@@ -128,17 +158,14 @@ export async function POST(request: Request) {
     ? []
     : audience.people.map((p) => p.userId).filter((id) => id !== guard.user_id);
 
-  const partial = (message: string) =>
+  const partial = (message: string, notified = 0) =>
     Response.json(
-      { vacated: ids.length, removedAttendances, notified: 0, error: message },
+      { vacated: ids.length, removedAttendances, notified, error: message },
       { status: 207 },
     );
 
   if (audience.error) {
-    return partial(`空きにしましたが、お知らせの宛先を引けませんでした: ${audience.error}`);
-  }
-  if (removeError) {
-    return partial(`空きにしましたが、出欠の記録を消せませんでした: ${removeError.message}`);
+    return partial("空きにしましたが、お知らせは送れませんでした");
   }
 
   if (recipients.length > 0) {
@@ -151,7 +178,7 @@ export async function POST(request: Request) {
       })),
     );
     if (notifyError) {
-      return partial(`空きにしましたが、お知らせを配れませんでした: ${notifyError.message}`);
+      return partial("空きにしましたが、お知らせは送れませんでした");
     }
 
     // 端末の通知は応答のあとで送る (人数ぶんの送信を待たせない。SPEC §6.6)
@@ -162,6 +189,11 @@ export async function POST(request: Request) {
         payload: { title, url: `/?date=${date}`, tag: `vacate-${ids[0]}` },
       });
     });
+  }
+
+  // 空きにはなっているので、お知らせは配ったうえで伝える
+  if (result.attendanceError !== undefined) {
+    return partial("空きにしましたが、出欠の記録が残りました", recipients.length);
   }
 
   return Response.json({

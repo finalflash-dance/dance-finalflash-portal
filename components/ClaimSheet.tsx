@@ -18,12 +18,16 @@ import {
   EVENT_CLAIM_LABELS,
   freeRanges,
   isEventClaim,
+  isPastStart,
+  remainingRange,
   stepOptions,
   validateClaim,
   validateClaimTarget,
   type ClaimChoice,
   type ClaimGenreOption,
   type ClaimNumberOption,
+  type Clock,
+  type TimeRange,
 } from "@/lib/claims";
 import {
   GENRE_BY_ID,
@@ -41,7 +45,9 @@ import {
   formatDateLabel,
   formatTimeRange,
   fromMinutes,
+  nowTimeInTokyo,
   toMinutes,
+  todayInTokyo,
 } from "@/lib/time";
 import { eventBlockStyle } from "@/lib/event-style";
 import { showToast } from "@/lib/toast";
@@ -66,6 +72,19 @@ const CHECK_VIOLATION = "23514";
 const INSUFFICIENT_PRIVILEGE = "42501";
 
 const BAR_HEIGHT = 260;
+
+function readClock(): Clock {
+  return { today: todayInTokyo(), now: nowTimeInTokyo() };
+}
+
+/** 選べる時刻と、最初に選んでおく開始・終了 (先頭の刻み1つぶん) */
+function initialTimes(range: TimeRange): { startTime: string; endTime: string } {
+  const options = stepOptions(range);
+  return {
+    startTime: options[0] ?? range.startTime,
+    endTime: options[1] ?? options[options.length - 1] ?? range.endTime,
+  };
+}
 
 export function ClaimSheet({
   date,
@@ -248,7 +267,7 @@ export function ClaimSheet({
   );
 
   // タップした区間を含む空き範囲。ここから外は選ばせない
-  const range = useMemo(() => {
+  const freeRange = useMemo(() => {
     const ranges = freeRanges(slot, roomClaims);
     return (
       ranges.find(
@@ -260,11 +279,14 @@ export function ClaimSheet({
     );
   }, [slot, roomClaims, initialRange]);
 
+  // 今日の空きは、今より前を選ばせない (§6.1-3)。null ならもう終わっている
+  const [clock, setClock] = useState(readClock);
+  const remaining = useMemo(() => remainingRange(freeRange, date, clock), [freeRange, date, clock]);
+  const range = remaining ?? freeRange;
+
   const options = useMemo(() => stepOptions(range), [range]);
-  const [startTime, setStartTime] = useState(options[0] ?? range.startTime);
-  const [endTime, setEndTime] = useState(
-    options[1] ?? options[options.length - 1] ?? range.endTime,
-  );
+  const [startTime, setStartTime] = useState(() => initialTimes(range).startTime);
+  const [endTime, setEndTime] = useState(() => initialTimes(range).endTime);
 
   /**
    * 開始を変えたら終了も追従させる。
@@ -280,7 +302,9 @@ export function ClaimSheet({
   }
 
   const room = roomById.get(slot.roomId);
-  const timeValidation = validateClaim(slot, roomClaims, startTime, endTime);
+  const timeValidation = remaining
+    ? validateClaim(slot, roomClaims, startTime, endTime)
+    : { ok: false as const, message: "この空きの時間は終わりました。" };
   const targetValidation = validateClaimTarget(
     usageType === "genre"
       ? { usageType, genreId: selectedGenreId }
@@ -303,6 +327,18 @@ export function ClaimSheet({
 
   async function submit() {
     if (!validation.ok) return;
+    // 開いたまま時間がたっていたら、今から選び直してもらう
+    const current = readClock();
+    if (isPastStart(startTime, date, current)) {
+      const rest = remainingRange(freeRange, date, current);
+      const next = initialTimes(rest ?? freeRange);
+      setClock(current);
+      setStartTime(next.startTime);
+      setEndTime(next.endTime);
+      setConfirming(false);
+      setError(rest ? "開始の時刻を過ぎたため、選び直しました。時刻を確かめてください。" : null);
+      return;
+    }
     setPending(true);
     setError(null);
 

@@ -18,7 +18,7 @@ import {
   splitRange,
   toMinutes,
 } from "@/lib/time";
-import type { ClaimUsageType, TimeString } from "@/lib/types";
+import type { ClaimUsageType, DateString, TimeString } from "@/lib/types";
 
 export interface ClaimInfo {
   id: string;
@@ -144,6 +144,41 @@ export function freeRanges(slot: TimeRange, claims: ClaimInfo[]): TimeRange[] {
       (s) => toMinutes(s.endTime) - toMinutes(s.startTime) >= CLAIM_STEP_MINUTES,
     )
     .map(({ startTime, endTime }) => ({ startTime, endTime }));
+}
+
+/** いまの日付と時刻 (日本時間)。空きのうち、過ぎた時間を落とすのに使う */
+export interface Clock {
+  today: DateString;
+  now: TimeString;
+}
+
+/**
+ * 空きのうち、これから使える時間 (SPEC §6.1-3)。
+ * 今日は「今」を刻みに切り上げた時刻から。刻み1つぶんも残っていなければ null。
+ */
+export function remainingRange(
+  range: TimeRange,
+  date: DateString,
+  { today, now }: Clock,
+): TimeRange | null {
+  if (date !== today) return range;
+  const start = Math.max(
+    toMinutes(range.startTime),
+    Math.ceil(toMinutes(now) / CLAIM_STEP_MINUTES) * CLAIM_STEP_MINUTES,
+  );
+  if (toMinutes(range.endTime) - start < CLAIM_STEP_MINUTES) return null;
+  return { startTime: fromMinutes(start), endTime: range.endTime };
+}
+
+/**
+ * 選んだ開始時刻が、もう過ぎているか。シートを開いたまま時間がたったときに、送る直前で確かめる。
+ * 今の時刻を含む刻み (15:34 なら 15:30) までは通す。確認の窓を読むあいだに弾かれないように。
+ */
+export function isPastStart(startTime: TimeString, date: DateString, { today, now }: Clock): boolean {
+  return (
+    date === today &&
+    toMinutes(startTime) < Math.floor(toMinutes(now) / CLAIM_STEP_MINUTES) * CLAIM_STEP_MINUTES
+  );
 }
 
 /**

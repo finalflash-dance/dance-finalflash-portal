@@ -22,8 +22,10 @@ import type { AvailabilityLookup } from "@/lib/scheduling/availability";
 import {
   cellKey,
   nextPeriod,
+  periodsFor,
   practiceDatesOfMonth,
   renumber,
+  reservationsWithoutPeriod,
 } from "@/lib/slot-grid";
 import {
   SLOT_PRESET_MINUTES,
@@ -151,6 +153,12 @@ export function SlotStep({
     ? reservations.filter((r) => PRACTICE_WEEKDAYS.includes(getWeekday(r.date)))
     : reservations;
   const hiddenCount = reservations.length - visibleReservations.length;
+  // コマの時間を読み終わるまでは、合うかどうか分からない
+  const unfitReservations = periods.loading
+    ? []
+    : reservationsWithoutPeriod(visibleReservations, (r) =>
+        periodsFor(periods.table, r.date, roomById.get(r.roomId)?.section ?? ""),
+      );
 
   /**
    * 表の行になる日にち。
@@ -728,6 +736,17 @@ export function SlotStep({
     });
   }
 
+  /** コマの時間に合わない予約。予約の時間いっぱいのコマを作るか、予約ごと取り消す */
+  function editReservation(reservation: ReservationInfo) {
+    const { startTime, endTime } = reservation;
+    setError(null);
+    setEditing({
+      reservation,
+      gap: { startTime, endTime },
+      draft: { id: null, startTime, endTime, status: "genre", genreId: null },
+    });
+  }
+
   if (boardHidden) return <>{header}</>;
 
   return (
@@ -790,6 +809,13 @@ export function SlotStep({
         roomName={(roomId) => roomById.get(roomId)?.name ?? "?"}
         disabled={pending}
         onMerge={mergeSplitReservations}
+      />
+
+      <UnfitReservations
+        reservations={unfitReservations}
+        roomName={(roomId) => roomById.get(roomId)?.name ?? "?"}
+        disabled={pending}
+        onSelect={editReservation}
       />
 
       {view === "board" ? (
@@ -955,6 +981,49 @@ function SplitReservationNotice({
       <button type="button" disabled={disabled} onClick={onMerge} className={mediumButtonClass}>
         1本につなげる
       </button>
+    </section>
+  );
+}
+
+/**
+ * コマの時間に合わない予約 (SPEC §6.2 Step2-8 / v1.90)
+ *
+ * 日ごとにも表にも押せるセルが無い。ここから開けないと、読み取りミスの予約を取り消せない。
+ */
+function UnfitReservations({
+  reservations,
+  roomName,
+  disabled,
+  onSelect,
+}: {
+  reservations: ReservationInfo[];
+  roomName: (roomId: number) => string;
+  disabled: boolean;
+  onSelect: (reservation: ReservationInfo) => void;
+}) {
+  if (reservations.length === 0) return null;
+
+  return (
+    <section aria-label="コマの時間に合わない予約" className="rounded-2xl bg-[var(--cell)]">
+      <h3 className="px-4 pt-3 text-[15px] font-semibold">コマの時間に合わない予約</h3>
+      <ul>
+        {reservations.map((reservation) => (
+          <li key={reservation.id}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSelect(reservation)}
+              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-[15px] active:opacity-70 disabled:opacity-40"
+            >
+              <span className="min-w-0 flex-1 truncate tabular-nums">
+                {formatDateLabel(reservation.date)} {formatTimeRange(reservation.startTime, reservation.endTime)}{" "}
+                {roomName(reservation.roomId)}
+              </span>
+              <span aria-hidden className="text-[var(--muted)]">›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

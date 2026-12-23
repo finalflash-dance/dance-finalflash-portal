@@ -2,12 +2,11 @@
  * 空き時間の一覧 (SPEC.md §6.3 ナンバーの空き時間)
  *
  * 公開済みのコマから「これから申請できる空き」だけを取り出す純粋関数。
- * 区間の切り出しは申請シートと同じ lib/claims.ts の freeRanges() を通す
+ * 区間の切り出しは申請シートと同じ lib/claims.ts の freeRanges() と remainingRange() を通す
  * (一覧に出たのに申請できない、を作らないため)。
  */
 import type { DayBlock } from "@/components/DayGrid";
-import { freeRanges, type TimeRange } from "@/lib/claims";
-import { CLAIM_STEP_MINUTES, fromMinutes, toMinutes } from "@/lib/time";
+import { freeRanges, remainingRange, type TimeRange } from "@/lib/claims";
 import type { DateString, TimeString } from "@/lib/types";
 
 export interface FreeRow {
@@ -21,18 +20,12 @@ export function upcomingFreeRows(
   { date, today, now }: { date: DateString; today: DateString; now: TimeString },
 ): FreeRow[] {
   if (date < today) return [];
-  // 申請は10分単位なので、今日は「今」を10分単位に切り上げた時刻から
-  const earliest =
-    date === today
-      ? Math.ceil(toMinutes(now) / CLAIM_STEP_MINUTES) * CLAIM_STEP_MINUTES
-      : 0;
   return blocks
     .filter((block) => block.status === "open")
     .flatMap((block) =>
       freeRanges(block, block.claims).flatMap((range) => {
-        const start = Math.max(toMinutes(range.startTime), earliest);
-        if (toMinutes(range.endTime) - start < CLAIM_STEP_MINUTES) return [];
-        return [{ block, range: { startTime: fromMinutes(start), endTime: range.endTime } }];
+        const rest = remainingRange(range, date, { today, now });
+        return rest ? [{ block, range: rest }] : [];
       }),
     )
     .sort(
