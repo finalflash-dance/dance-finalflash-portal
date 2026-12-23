@@ -6,7 +6,7 @@
  * (一覧に出たのに申請できない、を作らないため)。
  */
 import type { DayBlock } from "@/components/DayGrid";
-import { freeRanges, remainingRange, type TimeRange } from "@/lib/claims";
+import { freeRanges, isListedFree, remainingRange, type TimeRange } from "@/lib/claims";
 import type { DateString, TimeString } from "@/lib/types";
 
 export interface FreeRow {
@@ -14,7 +14,7 @@ export interface FreeRow {
   range: TimeRange;
 }
 
-/** その日の、これから申請できる空き。早い順。過ぎた日は空、今日は今より前を落とす */
+/** その日の、これから申請できる空き。早い順。過ぎた日は空、今日は今より前を落とす。残りが短いものは並べない (v1.91) */
 export function upcomingFreeRows(
   blocks: readonly DayBlock[],
   { date, today, now }: { date: DateString; today: DateString; now: TimeString },
@@ -25,7 +25,7 @@ export function upcomingFreeRows(
     .flatMap((block) =>
       freeRanges(block, block.claims).flatMap((range) => {
         const rest = remainingRange(range, date, { today, now });
-        return rest ? [{ block, range: rest }] : [];
+        return rest && isListedFree(rest) ? [{ block, range: rest }] : [];
       }),
     )
     .sort(

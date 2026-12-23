@@ -39,6 +39,7 @@ import {
   claimTitle,
   claimVisibleNote,
   freeRanges,
+  isListedFree,
   isEventClaim,
   type ClaimChoice,
   type ClaimGenreOption,
@@ -1094,12 +1095,14 @@ function FreeRoomsToday({
     .flatMap((block) =>
       freeRanges(block, block.claims).flatMap((range) => {
         const start = Math.max(toMinutes(range.startTime), nowStep);
-        // 終わった時間帯と、刻み1つぶんも残っていないものは出さない
-        if (toMinutes(range.endTime) - start < CLAIM_STEP_MINUTES) return [];
+        if (toMinutes(range.endTime) <= start) return [];
+        const rest = { startTime: fromMinutes(start), endTime: range.endTime };
+        // 残りが短いもの (練習の合間など) は出さない (v1.91)
+        if (!isListedFree(rest)) return [];
         return [
           {
             block,
-            range: { startTime: fromMinutes(start), endTime: range.endTime },
+            range: rest,
             current: toMinutes(range.startTime) <= nowMinutes,
           },
         ];
@@ -2079,7 +2082,7 @@ function DayContent({
   if (filter.free) {
     for (const block of blocks) {
       if (block.status !== "open") continue;
-      for (const range of freeRanges(block, block.claims)) {
+      for (const range of freeRanges(block, block.claims).filter(isListedFree)) {
         const key = `${range.startTime}|${range.endTime}`;
         const group = freeGroups.get(key) ?? { block, range, rooms: [] };
         group.rooms.push(roomById.get(block.roomId)?.name ?? "");

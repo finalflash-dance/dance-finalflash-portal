@@ -21,6 +21,7 @@ import {
   claimDisplayLabel,
   claimVisibleNote,
   isEventClaim,
+  isListedFree,
   splitOpenSlot,
   type ClaimChoice,
   type ClaimGenreOption,
@@ -148,20 +149,25 @@ export function DayGrid({
     usageType: ClaimChoice;
   } | null>(null);
 
+  // 短い空き (練習の合間など) は描かない (v1.91)。描くものが無い部屋と時間は、表の列と縦の範囲にも入れない
+  const drawables = blocks
+    .flatMap(toDrawables)
+    .filter((d) => d.segment?.kind !== "free" || isListedFree(d));
+
   const sections = useRoomSections();
   // 縦はその日の予定がある時間帯だけ (1時間単位に丸め、09:00〜22:00 の中で)
   const dayStart = Math.max(
     toMinutes(DAY_START_TIME),
-    Math.floor(Math.min(...blocks.map((b) => toMinutes(b.startTime)), Infinity) / 60) * 60,
+    Math.floor(Math.min(...drawables.map((d) => toMinutes(d.startTime)), Infinity) / 60) * 60,
   );
   const dayEnd = Math.min(
     toMinutes(DAY_END_TIME),
-    Math.ceil(Math.max(...blocks.map((b) => toMinutes(b.endTime)), -Infinity) / 60) * 60,
+    Math.ceil(Math.max(...drawables.map((d) => toMinutes(d.endTime)), -Infinity) / 60) * 60,
   );
   const totalHeight = (dayEnd - dayStart) * PX_PER_MINUTE;
 
-  // その日に slot がある部屋だけを §4.2 の順で、section ごとにまとめる
-  const usedRoomIds = new Set(blocks.map((b) => b.roomId));
+  // その日に描くコマがある部屋だけを §4.2 の順で、section ごとにまとめる
+  const usedRoomIds = new Set(drawables.map((d) => d.roomId));
   const groups = sections
     .map((group) => ({
       section: group.section,
@@ -172,8 +178,6 @@ export function DayGrid({
 
   const ticks: number[] = [];
   for (let m = dayStart; m <= dayEnd; m += TIMELINE_STEP_MINUTES) ticks.push(m);
-
-  const drawables = blocks.flatMap(toDrawables);
 
   if (flatRooms.length === 0) {
     if (hideEmpty) return null;
