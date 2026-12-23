@@ -593,7 +593,7 @@ export function AttendanceSheet({
                     </div>
                   ) : me?.attendance ? (
                     <div className="mt-1.5 flex items-center justify-between gap-3 px-4">
-                      <span className="min-w-0 truncate text-[13px] text-[var(--muted)]">
+                      <span className="min-w-0 text-[13px] leading-snug text-[var(--muted)] [overflow-wrap:anywhere]">
                         {me.attendance.timeValue || me.attendance.reason
                           ? [statusText(me.attendance), me.attendance.reason].filter(Boolean).join("・")
                           : ""}
@@ -650,9 +650,13 @@ export function AttendanceSheet({
                                 {member.name}
                                 {mine ? <span className="sr-only">(自分)</span> : null}
                               </span>
-                              {code || participant.attendance?.reason ? (
-                                <span className="block truncate text-[14px] text-[var(--muted)]">
-                                  {[code, participant.attendance?.reason].filter(Boolean).join("・")}
+                              {code ? (
+                                <span className="block truncate text-[14px] text-[var(--muted)]">{code}</span>
+                              ) : null}
+                              {/* 理由は切らずに全部出す。ほかに読める場所が無い (v1.92) */}
+                              {participant.attendance?.reason ? (
+                                <span className="block text-[14px] leading-snug [overflow-wrap:anywhere]">
+                                  {participant.attendance.reason}
                                 </span>
                               ) : null}
                             </span>
