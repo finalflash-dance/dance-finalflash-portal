@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { RollingNumber } from "@/components/motion/RollingNumber";
 import { ErrorMessage } from "@/components/ui";
-import { ATTENDANCE_LABELS } from "@/lib/attendance";
+import { ATTENDANCE_LABELS, attendsByDefault, countAttendance } from "@/lib/attendance";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useSchemaV2 } from "@/lib/schema-context";
 import { splitMemberName } from "@/lib/member-name";
@@ -40,6 +40,10 @@ export function AttendanceTable({
 }) {
   const today = todayInTokyo();
   const schemaV2 = useSchemaV2();
+  // 答えていない人の読み方は日程ごとに違う (v1.93。12月は未回答・1月からは参加)。
+  // 「出席」を答えられない DB (v1.49) では、いつも参加
+  const defaultStatus = (date: string): AttendanceStatus | null =>
+    !schemaV2 || attendsByDefault(date) ? "present" : null;
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 押したマス。理由などを表の下に出す */
@@ -211,7 +215,8 @@ export function AttendanceTable({
                     {visible.map((e) => {
                       const row = byCell.get(`${m.userId}|${e.id}`);
                       const on = picked?.userId === m.userId && picked.eventId === e.id;
-                      const label = `${m.username} ${formatDateLabel(e.date)} ${row ? ATTENDANCE_LABELS[row.status] : "未回答"}`;
+                      const status = row?.status ?? defaultStatus(e.date);
+                      const label = `${m.username} ${formatDateLabel(e.date)} ${status ? ATTENDANCE_LABELS[status] : "未回答"}`;
                       return (
                         <td key={e.id} className="border-t border-[var(--separator)] p-0 text-center">
                           {row ? (
@@ -226,7 +231,7 @@ export function AttendanceTable({
                             </button>
                           ) : (
                             <span className="mx-auto grid w-fit">
-                              <StatusMark status={schemaV2 ? null : "present"} />
+                              <StatusMark status={status} />
                               <span className="sr-only">{label}</span>
                             </span>
                           )}
@@ -239,22 +244,21 @@ export function AttendanceTable({
                   </tr>
                 );
               })}
-              {/* 日程ごとの「出席と答えた人」と「未回答」(v1.36。分けて出す) */}
+              {/* 日程ごとの「出席」と「未回答」(v1.36。分けて出す)。最初から参加の日程は出席だけ */}
               <tr>
                 <th className="border-t border-[var(--separator)] px-4 py-2.5 text-left text-[15px] font-semibold text-[var(--muted)]">
                   出席
                 </th>
                 {visible.map((e) => {
-                  const statuses = members.map((m) => byCell.get(`${m.userId}|${e.id}`)?.status);
-                  const unanswered = statuses.filter((st) => st === undefined).length;
-                  // 「出席」を答えられない DB (v1.49) では、行が無い人が出席 (前のやり方)
-                  const present =
-                    statuses.filter((st) => st === "present").length + (schemaV2 ? 0 : unanswered);
+                  const fallback = defaultStatus(e.date);
+                  const counts = countAttendance(
+                    members.map((m) => ({ status: byCell.get(`${m.userId}|${e.id}`)?.status ?? fallback })),
+                  );
                   return (
                     <td key={e.id} className="border-t border-[var(--separator)] py-2 text-center tabular-nums">
-                      <RollingNumber value={present} className="block text-[20px] font-bold leading-tight text-[var(--status-present-fg)]" />
-                      {schemaV2 ? (
-                        <span className="block text-[11px] text-[var(--muted)]">未{unanswered}</span>
+                      <RollingNumber value={counts.present} className="block text-[20px] font-bold leading-tight text-[var(--status-present-fg)]" />
+                      {fallback === null ? (
+                        <span className="block text-[11px] text-[var(--muted)]">未{counts.none}</span>
                       ) : null}
                     </td>
                   );
@@ -270,7 +274,10 @@ export function AttendanceTable({
 
       {/* 凡例 */}
       <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[13px] text-[var(--muted)]">
-        {(schemaV2 ? (["present", "late", "absent", null] as const) : (["present", "late", "absent"] as const)).map((status) => (
+        {(visible.some((e) => defaultStatus(e.date) === null)
+          ? (["present", "late", "absent", null] as const)
+          : (["present", "late", "absent"] as const)
+        ).map((status) => (
           <li key={status ?? "none"} className="flex items-center gap-1.5">
             <StatusMark status={status} small />
             {status === null ? "未回答" : status === "late" ? "遅刻・早退" : ATTENDANCE_LABELS[status]}

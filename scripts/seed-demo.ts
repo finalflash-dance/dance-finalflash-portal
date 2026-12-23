@@ -470,7 +470,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     seenSlotTime.add(key);
     for (const m of active) {
       if (m.mainGenreId !== s.genre_id && !m.subgenres.includes(s.genre_id!)) continue;
-      // 来られない人に加え、4割ほどは「出席」と答えている (v1.36)。残りは未回答
+      // 来られない人に加え、4割ほどは「出席」と答えている (v1.36)。残りは未回答 (1月からの練習では参加。v1.93)
       const r = rand();
       if (r > 0.55) continue;
       const status = r < 0.07 ? "absent" : r < 0.1 ? "late" : r < 0.12 ? "leave_early" : "present";

@@ -6,9 +6,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ATTENDANCE_REASON_MAX,
   ATTENDANCE_REASON_PRESETS,
+  attendanceBucket,
+  attendsByDefault,
   buildParticipants,
+  countAttendance,
   defaultAttendanceTime,
   isValidAttendanceTime,
+  type AttendanceBucket,
   type AttendanceRow,
   type Participant,
 } from "@/lib/attendance";
@@ -123,6 +127,8 @@ export function AttendanceSheet({
 
   // 「出席」と理由は DB の 0024・0026 から (v1.49。済んでいない DB では出さない・送らない)
   const schemaV2 = useSchemaV2();
+  // 1月からの練習は、答えていない人も参加 (v1.93)。「出席」を答えられない DB でも同じ
+  const byDefault = attendsByDefault(date) || !schemaV2;
 
   const load = useCallback(async () => {
     if (target.kind === "info") {
@@ -166,7 +172,7 @@ export function AttendanceSheet({
 
     if (attendanceError) {
       if (target.kind === "claim" && isMissingRelation(attendanceError)) {
-        setParticipants(buildParticipants(people.people, []));
+        setParticipants(buildParticipants(people.people, [], byDefault));
         return;
       }
       setError(dbErrorMessage("出欠を取得できませんでした", attendanceError));
@@ -195,8 +201,8 @@ export function AttendanceSheet({
       if (!unique.has(row.userId)) unique.set(row.userId, row);
     }
 
-    setParticipants(buildParticipants(people.people, [...unique.values()]));
-  }, [target, date, schemaV2]);
+    setParticipants(buildParticipants(people.people, [...unique.values()], byDefault));
+  }, [target, date, schemaV2, byDefault]);
 
   useEffect(() => {
     load();
@@ -312,7 +318,19 @@ export function AttendanceSheet({
       return;
     }
     setDraftStatus(null);
+    if (byDefault) showToast("参加に戻しました");
     load();
+  }
+
+  /** 「参加」を押した。最初から参加の練習では行を作らず、欠席などの行を消して戻す (v1.93) */
+  function pickPresent() {
+    if (!byDefault) {
+      save("present", null, "");
+    } else if (me?.status === "present") {
+      setDraftStatus(null);
+    } else {
+      reset();
+    }
   }
 
   async function cancelClaim() {
@@ -385,15 +403,13 @@ export function AttendanceSheet({
   }
 
   // 人数の帯 (v1.45)。状態ごとの人数と、押したら絞り込む
-  const [filter, setFilter] = useState<Bucket | null>(null);
-  // 「出席」を答えられない DB (v1.49) では、行が無い人は出席 (前のやり方)
-  const unanswered: Bucket = schemaV2 ? "none" : "present";
-  const buckets = schemaV2 ? BUCKETS : BUCKETS.filter((b) => b.id !== "none");
-  const counts = countBuckets(participants ?? [], unanswered);
-  const shown = sortForList(participants ?? [], currentUserId, unanswered).filter(
-    (p) => filter === null || bucketOf(p, unanswered) === filter,
+  const [filter, setFilter] = useState<AttendanceBucket | null>(null);
+  const buckets = byDefault ? BUCKETS.filter((b) => b.id !== "none") : BUCKETS;
+  const counts = countAttendance(participants ?? []);
+  const shown = sortForList(participants ?? [], currentUserId).filter(
+    (p) => filter === null || attendanceBucket(p.status) === filter,
   );
-  const current = draftStatus ?? me?.attendance?.status ?? null;
+  const current = draftStatus ?? me?.status ?? null;
 
   return (
     <div
@@ -517,7 +533,7 @@ export function AttendanceSheet({
                     statuses={(schemaV2 ? ["present", "late", "leave_early", "absent"] : ["late", "leave_early", "absent"]) as AttendanceStatus[]}
                     disabled={pending}
                     onPick={(status) =>
-                      status === "present" ? save("present", null, "") : startDraft(status)
+                      status === "present" ? pickPresent() : startDraft(status)
                     }
                   />
 
@@ -591,7 +607,7 @@ export function AttendanceSheet({
                         </button>
                       </div>
                     </div>
-                  ) : me?.attendance ? (
+                  ) : me?.attendance && !(byDefault && me.status === "present") ? (
                     <div className="mt-1.5 flex items-center justify-between gap-3 px-4">
                       <span className="min-w-0 text-[13px] leading-snug text-[var(--muted)] [overflow-wrap:anywhere]">
                         {me.attendance.timeValue || me.attendance.reason
@@ -604,7 +620,7 @@ export function AttendanceSheet({
                         onClick={reset}
                         className="shrink-0 text-[13px] text-[var(--danger-fg)] disabled:opacity-40"
                       >
-                        {schemaV2 ? "回答を取り消す" : "出席に戻す"}
+                        {byDefault ? "参加に戻す" : "回答を取り消す"}
                       </button>
                     </div>
                   ) : null}
@@ -628,7 +644,7 @@ export function AttendanceSheet({
                 ) : (
                   <ul className="overflow-hidden rounded-[20px] bg-[var(--cell)]">
                     {shown.map((participant, index) => {
-                      const bucket = BUCKET_BY_ID[bucketOf(participant, unanswered)];
+                      const bucket = BUCKET_BY_ID[attendanceBucket(participant.status)];
                       const mine = participant.userId === currentUserId;
                       const member = splitMemberName(participant.username);
                       const code = memberCodeLabel(member);
@@ -662,7 +678,7 @@ export function AttendanceSheet({
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-[var(--muted)] tabular-nums">
                               <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: bucket.color }} />
-                              {participant.attendance ? statusText(participant.attendance) : schemaV2 ? "未回答" : "参加"}
+                              {participant.attendance ? statusText(participant.attendance) : bucket.label}
                             </span>
                           </span>
                         </li>
@@ -716,20 +732,18 @@ function Icon({ d }: { d: string }) {
 
 // ---------- 状態の見た目 (v1.45) ----------
 
-type Bucket = "present" | "partial" | "absent" | "none";
-
 /**
  * 人数の帯と参加者の色。遅刻と早退は「一部だけ出る」としてまとめる。
  * 色は globals.css のトークン (v1.50.2。両テーマで AA)。
  * color は帯・丸 (文字を載せない)、fg は soft や面の上の文字
  */
-const BUCKETS: { id: Bucket; label: string; color: string; fg: string; soft: string }[] = [
+const BUCKETS: { id: AttendanceBucket; label: string; color: string; fg: string; soft: string }[] = [
   { id: "present", label: "参加", color: "var(--status-present-dot)", fg: "var(--status-present-fg)", soft: "var(--status-present-bg)" },
   { id: "partial", label: "遅刻・早退", color: "var(--status-partial-dot)", fg: "var(--status-partial-fg)", soft: "var(--status-partial-bg)" },
   { id: "absent", label: "欠席", color: "var(--status-absent-dot)", fg: "var(--status-absent-fg)", soft: "var(--status-absent-bg)" },
   { id: "none", label: "未回答", color: "var(--status-none-dot)", fg: "var(--muted)", soft: "var(--fill)" },
 ];
-const BUCKET_BY_ID = Object.fromEntries(BUCKETS.map((b) => [b.id, b])) as Record<Bucket, (typeof BUCKETS)[number]>;
+const BUCKET_BY_ID = Object.fromEntries(BUCKETS.map((b) => [b.id, b])) as Record<AttendanceBucket, (typeof BUCKETS)[number]>;
 
 /** 切り替えと行に出す言葉 (Figma B2: 出席は「参加」) */
 const STATUS_WORD: Record<AttendanceStatus, string> = {
@@ -797,27 +811,13 @@ function StatusSwitch({
   );
 }
 
-function bucketOf(participant: Participant, unanswered: Bucket): Bucket {
-  const status = participant.attendance?.status;
-  if (!status) return unanswered;
-  if (status === "present") return "present";
-  if (status === "absent") return "absent";
-  return "partial";
-}
-
-function countBuckets(list: Participant[], unanswered: Bucket): Record<Bucket, number> {
-  const counts: Record<Bucket, number> = { present: 0, partial: 0, absent: 0, none: 0 };
-  for (const p of list) counts[bucketOf(p, unanswered)] += 1;
-  return counts;
-}
-
 /** 自分を一番上に、あとは 出席 → 遅刻・早退 → 欠席 → 未回答 の順 */
-function sortForList(list: Participant[], me: string, unanswered: Bucket): Participant[] {
-  const order: Bucket[] = ["present", "partial", "absent", "none"];
+function sortForList(list: Participant[], me: string): Participant[] {
+  const order: AttendanceBucket[] = ["present", "partial", "absent", "none"];
   return [...list].sort((a, b) => {
     if (a.userId === me) return -1;
     if (b.userId === me) return 1;
-    return order.indexOf(bucketOf(a, unanswered)) - order.indexOf(bucketOf(b, unanswered));
+    return order.indexOf(attendanceBucket(a.status)) - order.indexOf(attendanceBucket(b.status));
   });
 }
 
