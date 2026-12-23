@@ -3,18 +3,29 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorMessage, buttonClass, secondaryButtonClass } from "@/components/ui";
+import { CenterCard } from "@/components/CenterCard";
+import { ErrorMessage, actionButtonClass, mediumButtonClass, quietButtonClass } from "@/components/ui";
 import { useRoomById, useRoomSections } from "@/lib/rooms";
-import { COORDINATOR_PROMPT, CSV_HEADER_LINE } from "@/lib/import";
+import { COORDINATOR_PROMPT } from "@/lib/import";
+import {
+  datesWithoutSheet,
+  isSpanReady,
+  sheetSpansFromRows,
+} from "@/lib/reservation-sheets";
 import {
   finalizeTimeInput,
   normalizeDateInput,
   normalizeTimeInput,
+  startOfMonth,
+  todayInTokyo,
 } from "@/lib/time";
 import type { DateString } from "@/lib/types";
 
+import { FilePick } from "./FilePick";
+import { ImportSheets, spansOf, type SheetImage } from "./ImportSheets";
 import { ImportTimeline } from "./ImportTimeline";
 import { effectiveRoomRaw, findConflicts, rowError, type Row } from "./rows";
+import { uploadSheet } from "./upload-sheet";
 
 /**
  * Step1: CSV取込 (SPEC.md §6.2 Step1 / §9)
@@ -37,25 +48,31 @@ interface ParseResponse {
     end: string;
     room_raw: string;
     room_id: number | null;
+    image: number | null;
     error: string | null;
   }[];
   skipped: number;
 }
 
 export function ImportStep({
+  children,
   onImported,
+  onSheetsAdded,
   onNext,
   nextLabel = "日程調整へ",
 }: {
+  /** 登録してある予約表。CSV を確かめているあいだは隠す */
+  children?: React.ReactNode;
   /** 確定した予約枠の月 (一番多い月)。②③の対象の月をこれに合わせる (v1.32.6) */
   onImported: (month: DateString) => void;
+  /** 予約表の画像を登録した (下の一覧を読み直す。v1.85) */
+  onSheetsAdded: () => void;
   onNext: () => void;
   /** 次の手順のボタンの文字 (日程調整の無い DB では「割り振りへ」。v1.49) */
   nextLabel?: string;
 }) {
   const roomById = useRoomById();
   const nextKey = useRef(0);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const [rows, setRows] = useState<Row[]>([]);
   const [fileNotes, setFileNotes] = useState<ParseResponse["files"]>([]);
@@ -64,6 +81,16 @@ export function ImportStep({
   const [result, setResult] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [editingKey, setEditingKey] = useState<number | null>(null);
+  const [images, setImages] = useState<SheetImage[]>([]);
+
+  // 画像の blob: の URL は、画面を離れるときにまとめて手放す
+  const imageUrls = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      for (const url of imageUrls.current) URL.revokeObjectURL(url);
+    },
+    [],
+  );
 
   const invalidRows = rows.filter((row) => rowError(row, roomById) !== null);
   const validRows = rows.filter((row) => rowError(row, roomById) === null);
@@ -72,10 +99,27 @@ export function ImportStep({
   const conflictValues = [...conflicts.values()];
   const overlapCount = conflictValues.filter((v) => v === "overlap").length;
   const duplicateCount = conflictValues.filter((v) => v === "duplicate").length;
+
+  // 予約表の画像 (v1.85)。日付と部屋が決まった行から、何枚目に何が写っているかを埋める
+  const sheetRows = validRows.map((row) => ({
+    fileId: row.importFileId,
+    image: row.image,
+    date: row.date.trim() as DateString,
+    section: roomById.get(row.roomId!)?.section ?? "",
+  }));
+  const spansFromCsv = sheetSpansFromRows(sheetRows);
+  const mainMonth =
+    mostCommonMonth(rows.map((row) => row.date.trim())) ?? startOfMonth(todayInTokyo());
+  const imageSpans = images.map((image, index) =>
+    spansOf(image, index, spansFromCsv, mainMonth),
+  );
+  const missingDates = datesWithoutSheet(sheetRows, imageSpans.flat());
+  const unreadyImages = imageSpans.filter((spans) => !spans.every(isSpanReady)).length;
+
   // 「N行目」の表示は解析順のまま数える (CSVと突き合わせられるように)
   const numberOf = new Map(rows.map((row, index) => [row.key, index + 1]));
 
-  async function parse(files: FileList) {
+  async function parse(files: File[]) {
     setPending(true);
     setError(null);
     setResult(null);
@@ -106,12 +150,13 @@ export function ImportStep({
           end: row.end,
           roomRaw: row.room_raw,
           roomId: row.room_id,
+          image: row.image,
         })),
       );
+      // 前の CSV に合わせて直した所在と日は、新しい CSV には当てはまらない
+      setImages((prev) => prev.map((image) => ({ ...image, edited: null })));
     } finally {
       setPending(false);
-      // 同じファイルを選び直しても change が発火するようにクリアする
-      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -140,17 +185,33 @@ export function ImportStep({
         return;
       }
 
-      const learned = body.learnedAliases
-        ? ` / 部屋の対応付けを${body.learnedAliases}件おぼえました`
-        : "";
       // つながっている行は1本にまとめて登録される (v1.29.1)。
       // 黙ってまとめると「入れたはずの行が無い」と見えるので必ず出す
-      const merged = body.merged
-        ? ` / 時間がつながっている${body.merged}行を前の行にまとめました`
-        : "";
-      setResult(
-        `登録 ${body.inserted}件 / 重複スキップ ${body.skipped}件${merged}${learned}`,
-      );
+      const lines = [
+        `予約を${body.inserted}件入れました。`,
+        body.skipped ? `もう入っていた${body.skipped}件は飛ばしました。` : "",
+        body.merged ? `時間がつながっている${body.merged}行は、前の行にまとめました。` : "",
+      ];
+      // 予約はもう入っている。画像でつまずいても予約の結果は残し、
+      // 送れなかった画像は下の「◯月の予約表」から足せるようにする
+      let sent = 0;
+      for (const [index, image] of images.entries()) {
+        const failed = await uploadSheet(image.file, imageSpans[index]);
+        if (failed) {
+          setError(
+            `${failed}予約の登録は終わっています。残りの${images.length - sent}枚は、下の予約表の欄から追加してください。`,
+          );
+          break;
+        }
+        sent += 1;
+      }
+      if (sent > 0) {
+        lines.push(`予約表を${sent}枚付けました。`);
+        onSheetsAdded();
+      }
+      // 画像を送り終えるまで、次の手順のボタンは出さない
+      setResult(lines.filter(Boolean).join("\n"));
+      setImages([]);
       const month = mostCommonMonth(rows.map((row) => row.date.trim()));
       if (month) onImported(month);
       setRows([]);
@@ -185,11 +246,21 @@ export function ImportStep({
         end: "",
         roomRaw: "",
         roomId: null,
+        image: null,
       },
     ]);
     // 空の行はタイムラインに置けず要修正カードとして下から生えるだけなので、
     // 追加した本人が見失わないよう編集パネルを開いておく
     setEditingKey(key);
+  }
+
+  function addImages(files: File[]) {
+    const added = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      imageUrls.current.push(url);
+      return { key: nextKey.current++, file, url, edited: null };
+    });
+    setImages((prev) => [...prev, ...added]);
   }
 
   const editing = rows.find((row) => row.key === editingKey) ?? null;
@@ -200,20 +271,12 @@ export function ImportStep({
       <PromptCard />
 
       <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
-        <h2 className="text-[17px] font-semibold">CSV を読み込む</h2>
-        <p className="font-mono text-[12px] text-[var(--muted)]">{CSV_HEADER_LINE}</p>
-        <input
-          ref={fileInput}
-          type="file"
+        <h2 className="text-[17px] font-semibold">2. できた CSV を入れる</h2>
+        <FilePick
+          label="CSV を選ぶ"
           accept=".csv,text/csv"
-          multiple
           disabled={pending}
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              parse(e.target.files);
-            }
-          }}
-          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-[var(--border)] file:bg-[var(--surface)] file:px-3 file:py-2 file:text-sm"
+          onPick={parse}
         />
 
         {fileNotes.map((file) => (
@@ -234,9 +297,9 @@ export function ImportStep({
 
       <ErrorMessage>{error}</ErrorMessage>
       {result ? (
-        <div className="space-y-2 rounded-lg bg-[var(--surface)] px-3 py-2 text-sm">
-          <p>{result}</p>
-          <button type="button" onClick={onNext} className={buttonClass}>
+        <div className="space-y-4 rounded-[20px] bg-[var(--cell)] px-5 py-6 text-center">
+          <p role="status" className="whitespace-pre-line text-[15px]">{result}</p>
+          <button type="button" onClick={onNext} className={actionButtonClass}>
             {nextLabel}
           </button>
         </div>
@@ -294,25 +357,41 @@ export function ImportStep({
             type="button"
             disabled={pending}
             onClick={addRow}
-            className={secondaryButtonClass}
+            className={quietButtonClass}
           >
             行を追加する
           </button>
 
-          <div className="space-y-2 border-t border-[var(--border)] pt-4">
+          <ImportSheets
+            images={images}
+            fromCsv={spansFromCsv}
+            month={mainMonth}
+            missingDates={missingDates}
+            disabled={pending}
+            onAdd={addImages}
+            onChange={setImages}
+          />
+
+          <div className="flex justify-center pt-2">
             <button
               type="button"
-              disabled={pending || invalidRows.length > 0}
+              disabled={pending || invalidRows.length > 0 || unreadyImages > 0}
               onClick={confirm}
-              className={buttonClass}
+              className={actionButtonClass}
             >
               {invalidRows.length > 0
                 ? `要修正の行が${invalidRows.length}件あります`
-                : `${rows.length}件を確定する`}
+                : unreadyImages > 0
+                  ? `所在か日の決まっていない予約表が${unreadyImages}枚あります`
+                  : images.length > 0
+                    ? `予約${rows.length}件と予約表${images.length}枚を確定する`
+                    : `${rows.length}件を確定する`}
             </button>
           </div>
         </section>
       ) : null}
+
+      {rows.length === 0 ? children : null}
 
       {editing ? (
         <EditModal
@@ -346,13 +425,13 @@ function PromptCard() {
     // 予約完了ページのスクショと一緒に自分の AI へ渡すプロンプト (§9.3)。
     // 中身は畳んでおく。コピーして渡すだけなので、毎回読むものではない
     <section className="space-y-3 rounded-2xl bg-[var(--cell)] p-4">
-      <h2 className="text-[17px] font-semibold">スクショから CSV を作る</h2>
-      <button type="button" onClick={copy} className={secondaryButtonClass}>
-        {copied ? "コピーしました" : "AI に渡すプロンプトをコピー"}
+      <h2 className="text-[17px] font-semibold">1. スクショを AI に渡す</h2>
+      <button type="button" onClick={copy} className={mediumButtonClass}>
+        {copied ? "コピーしました" : "頼む文をコピー"}
       </button>
       <details className="group">
         <summary className="cursor-pointer list-none text-[13px] text-[var(--muted)] [&::-webkit-details-marker]:hidden">
-          プロンプトを見る <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
+          文を見る <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
         </summary>
         <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-[var(--surface)] p-3 text-xs whitespace-pre-wrap">
           {COORDINATOR_PROMPT}
@@ -380,30 +459,8 @@ function EditModal({
 }) {
   const roomById = useRoomById();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   return (
-    <div
-      data-no-swipe
-      className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
-    >
-      <button
-        type="button"
-        aria-label="閉じる"
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="sheet-in safe-bottom relative z-10 w-full max-w-md rounded-t-2xl bg-[var(--background)] p-4 sm:rounded-2xl"
-      >
+    <CenterCard label="予約を直す" onClose={onClose}>
         <RowCard
           row={row}
           no={no}
@@ -415,15 +472,7 @@ function EditModal({
             onClose();
           }}
         />
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${secondaryButtonClass} mt-3`}
-        >
-          閉じる
-        </button>
-      </div>
-    </div>
+    </CenterCard>
   );
 }
 

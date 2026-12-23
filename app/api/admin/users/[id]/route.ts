@@ -4,14 +4,14 @@ import { graduateToOb, makeViewer, writeAuditLog } from "@/lib/admin";
 import { dummyEmail } from "@/lib/auth/email";
 import { requireRole } from "@/lib/auth/guard";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
-import { GENRES } from "@/lib/constants";
+import { GENRES, ROLE_LABELS, isActiveMember } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Profile, Role } from "@/lib/types";
 
 /**
  * PATCH /api/admin/users/[id]  (SPEC.md §8.9 / §6.5 / §6.5.1)
  *
- * admin が他ユーザーの `role` / `display_name` / `main_genre_id` / `generation`
+ * admin が他ユーザーの `role` / `is_organizer` / `display_name` / `main_genre_id` / `generation`
  * を変更する。**username は `{期}{1ジャンコード}{名前}` なので自動で再生成する** —
  * 3項目のどれが変わってもログインIDが変わるため、呼び出し側は返ってきた
  * username を本人に必ず伝えること。
@@ -31,6 +31,8 @@ const ROLES = ["ob", "member", "coordinator", "admin", "viewer"] as const;
 const schema = z
   .object({
     role: z.enum(ROLES).optional(),
+    /** オーガナイザーの印 (§3.9)。role とは別に付け外しする */
+    isOrganizer: z.boolean().optional(),
     displayName: z
       .string()
       .trim()
@@ -105,6 +107,22 @@ export async function PATCH(
     );
   }
 
+  // オーガナイザーは現役だけ (§3.9)。0043 の列が無い DB では触らない
+  const nextRole: Role = patch.role ?? target.role;
+  const hasOrganizer = target.is_organizer !== undefined;
+  if (patch.isOrganizer && !hasOrganizer) {
+    return Response.json(
+      { error: "オーガナイザーを付けるにはデータベース更新(0043)の適用が必要です。" },
+      { status: 503 },
+    );
+  }
+  if (patch.isOrganizer && !isActiveMember(nextRole)) {
+    return Response.json(
+      { error: "OB/OGと閲覧のみの人はオーガナイザーにできません。" },
+      { status: 400 },
+    );
+  }
+
   // ---- username の再生成と重複チェック ----
   const nextGeneration = patch.generation ?? target.generation;
   const nextGenreId = patch.mainGenreId ?? target.main_genre_id;
@@ -166,6 +184,13 @@ export async function PATCH(
     update.role = patch.role;
   }
 
+  // OB・閲覧のみにしたときは DB のトリガ (0043) が外すので、ここでは触らない。
+  // 送られてこなければ書かない (読んだあとに別の3役が変えていても、戻さないため)
+  const nextOrganizer = isActiveMember(nextRole) && (patch.isOrganizer ?? target.is_organizer ?? false);
+  if (hasOrganizer && isActiveMember(nextRole) && patch.isOrganizer !== undefined) {
+    update.is_organizer = nextOrganizer;
+  }
+
   const { error: updateError } = await admin
     .from("profiles")
     .update(update)
@@ -198,21 +223,42 @@ export async function PATCH(
 
     if (authError) {
       // username は3項目から組み立てるものなので、まとめて戻さないと
-      // 「IDだけ旧姓で中身は新しい」不整合が残る。role は戻さない
-      // (OB化の削除処理は取り消せないため、ここで現役に戻すほうが害が大きい)
-      await admin
+      // 「IDだけ旧姓で中身は新しい」不整合が残る。権限も、この操作で変えた分は戻す
+      // (OB化・閲覧のみ化は除く。片付けを取り消せないため、ここで現役に戻すほうが害が大きい)
+      const moved = graduating || toViewer;
+      const rollback: Record<string, unknown> = {
+        username: target.username,
+        display_name: target.display_name,
+        generation: target.generation,
+        main_genre_id: target.main_genre_id,
+      };
+      if ("role" in update) rollback.role = target.role;
+      if ("is_organizer" in update) rollback.is_organizer = target.is_organizer;
+      const { error: rollbackError } = await admin
         .from("profiles")
-        .update({
-          username: target.username,
-          display_name: target.display_name,
-          generation: target.generation,
-          main_genre_id: target.main_genre_id,
-        })
+        .update(rollback)
         .eq("user_id", id);
+
+      // 残った変更は記録する。黙って残すと、誰がいつ変えたのか引けない
+      if (moved || rollbackError) {
+        await writeAuditLog(admin, {
+          actorId: actor.user_id,
+          targetUserId: id,
+          action: graduating ? "graduate_ob" : toViewer ? "make_viewer" : "update_profile",
+          detail: {
+            before: { username: target.username, role: target.role },
+            after: { username: rollbackError ? nextUsername : target.username, role: nextRole },
+            auth_error: authError.message,
+          },
+        });
+      }
+      const state = rollbackError
+        ? "元に戻せませんでした。画面を開き直して確かめてください"
+        : moved
+          ? `${ROLE_LABELS[nextRole]}への変更は済んでいます。ほかは変更前のままです`
+          : "変更前の状態に戻しました";
       return Response.json(
-        {
-          error: `ログインIDの変更に失敗しました(変更前の状態に戻しました): ${authError.message}`,
-        },
+        { error: `ログインIDの変更に失敗しました(${state}): ${authError.message}` },
         { status: 500 },
       );
     }
@@ -220,6 +266,8 @@ export async function PATCH(
 
   // ---- 新しい1ジャンと同じサブジャンルは重複するので消す (SPEC §6.5.1) ----
   // OB化・閲覧のみ化した場合はサブジャンルごと消えているので不要
+  // ここまでの変更は済んでいるので、消せなくても失敗にはせず、記録を残して知らせる
+  const warnings: string[] = [];
   if (patch.mainGenreId !== undefined && !graduating && !toViewer) {
     const { error: subgenreError } = await admin
       .from("user_subgenres")
@@ -228,17 +276,13 @@ export async function PATCH(
       .eq("genre_id", nextGenreId);
 
     if (subgenreError) {
-      return Response.json(
-        {
-          error: `1ジャンと重複するサブジャンルを削除できませんでした: ${subgenreError.message}`,
-        },
-        { status: 500 },
+      warnings.push(
+        `1ジャンと重複するサブジャンルを削除できませんでした: ${subgenreError.message}`,
       );
     }
   }
 
-  const nextRole: Role = patch.role ?? target.role;
-  const warning = await writeAuditLog(admin, {
+  const auditWarning = await writeAuditLog(admin, {
     actorId: actor.user_id,
     targetUserId: id,
     action: graduating
@@ -258,6 +302,7 @@ export async function PATCH(
         main_genre_id: target.main_genre_id,
         display_name: target.display_name,
         role: target.role,
+        ...(hasOrganizer ? { is_organizer: target.is_organizer } : {}),
       },
       after: {
         username: nextUsername,
@@ -265,9 +310,12 @@ export async function PATCH(
         main_genre_id: nextGenreId,
         display_name: nextDisplayName,
         role: nextRole,
+        ...(hasOrganizer ? { is_organizer: nextOrganizer } : {}),
       },
     },
   });
+
+  if (auditWarning) warnings.push(auditWarning);
 
   return Response.json({
     username: nextUsername,
@@ -275,6 +323,7 @@ export async function PATCH(
     generation: nextGeneration,
     mainGenreId: nextGenreId,
     displayName: nextDisplayName,
-    ...(warning ? { warning } : {}),
+    ...(hasOrganizer ? { isOrganizer: nextOrganizer } : {}),
+    ...(warnings.length > 0 ? { warning: warnings.join("\n") } : {}),
   });
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BoardMessages } from "@/components/BoardMessages";
 import { KeysHistory } from "@/components/KeysHistory";
+import { RoundReportButton } from "@/components/RoundReportButton";
 import { Sheet } from "@/components/Sheet";
 import type { BoardMessage } from "@/lib/board-messages";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -341,17 +342,14 @@ function ReportSheet({
   return (
     <Sheet title={name} onClose={onClose}>
       <div className="flex flex-col items-center gap-4 pb-2 pt-3">
-        <button
-          type="button"
+        <RoundReportButton
+          label={unlock ? `${name}を開けたと報告する` : `${name}を閉めたと報告する`}
+          active={showUnlocked}
           disabled={pressed}
           onClick={() => setPressed(true)}
-          aria-label={unlock ? `${name}を開けたと報告する` : `${name}を閉めたと報告する`}
-          className={`grid h-32 w-32 place-items-center rounded-full text-[var(--background)] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.45)] transition-[background-color,transform] duration-300 active:scale-95 ${
-            showUnlocked ? "bg-[var(--success-fg)]" : "bg-[var(--foreground)]"
-          }`}
         >
           <LockIcon unlocked={showUnlocked} size={52} />
-        </button>
+        </RoundReportButton>
         <p className="text-[17px] font-semibold">{unlock ? "開けたと報告" : "閉めたと報告"}</p>
         <p className="text-[14px] text-[var(--muted)]">現役全員に通知が届きます。</p>
       </div>

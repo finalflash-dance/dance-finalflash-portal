@@ -74,6 +74,7 @@ const GLOSSARY: [string, string][] = [
   ["1ジャン・2ジャン", "メインのジャンルと、ほかに取っているジャンル(3ジャンまで)。"],
   ["期", "入会した代の番号。ユーザーIDの先頭の数字です。"],
   ["折衝・3役", "練習場所の確保と割り振りをする人(折衝)と、サークル運営をする人(3役)。"],
+  ["オーガナイザー", "イベントを開く人。イベントと締切の登録と、バトル・セッション会の空き申請ができます。"],
 ];
 
 function Picto({ d }: { d: string }) {
@@ -328,7 +329,7 @@ export function HelpButton() {
                       <span className="rounded-lg bg-[var(--fill)] px-2 py-1 text-[var(--muted)]">前の人</span>
                       <span className="text-[var(--tint)]">──🔑──▶</span>
                       <span className="rounded-lg bg-[var(--tint-solid)] px-2.5 py-1 font-semibold text-white">今の所持者</span>
-                      <span className="ml-auto rounded-full bg-[var(--fill)] px-2.5 py-1 font-semibold">所持中に変更</span>
+                      <span className="ml-auto rounded-full bg-[var(--fill)] px-2.5 py-1 font-semibold">受け取った</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => closeAndGo("/keys/room")} className="h-9 rounded-full bg-[var(--background)] px-3.5 text-[13px] font-semibold text-[var(--tint)]">
@@ -389,9 +390,9 @@ export function HelpButton() {
                     <p className="text-[13px] text-[var(--muted)]">コマを押すたびに切り替わります。曜日ごとの一括入力もあります。</p>
                   </HelpCard>
 
-                  <HelpCard title="折衝の6段階フロー" icon="M4 6h16M4 12h10M4 18h7">
-                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-semibold sm:grid-cols-6" aria-hidden>
-                      {["① 予約入力", "② 希望募集", "③ 希望集計", "④ 自動割振", "⑤ 確認直し", "⑥ 予定反映"].map((s) => (
+                  <HelpCard title="折衝の流れ" icon="M4 6h16M4 12h10M4 18h7">
+                    <div className="grid grid-cols-2 gap-1.5 text-center text-[12px] font-semibold sm:grid-cols-4" aria-hidden>
+                      {["1 予約を入れる", "2 希望を集める", "3 割り振る", "4 公開する"].map((s) => (
                         <span key={s} className="rounded-lg bg-[var(--background)] px-1.5 py-2">{s}</span>
                       ))}
                     </div>

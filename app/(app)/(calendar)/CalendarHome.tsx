@@ -9,8 +9,9 @@ import {
   type AttendanceTarget,
 } from "@/components/AttendanceSheet";
 import { ClaimSheet } from "@/components/ClaimSheet";
+import { CenterCard } from "@/components/CenterCard";
+import { EventAnswers } from "@/components/EventAnswers";
 import { DayGrid, type DayBlock } from "@/components/DayGrid";
-import { DayTimeline, type TimelineEvent } from "@/components/DayTimeline";
 import { LabelCalendar, todayStyle } from "@/components/LabelCalendar";
 import { DaySwipe } from "@/components/motion/DaySwipe";
 import { FreeSlotMenu } from "@/components/FreeSlotMenu";
@@ -35,8 +36,11 @@ import {
 } from "@/components/ui";
 import {
   claimDisplayLabel,
+  claimTitle,
   claimVisibleNote,
   freeRanges,
+  isEventClaim,
+  type ClaimChoice,
   type ClaimGenreOption,
   type TimeRange,
 } from "@/lib/claims";
@@ -127,7 +131,8 @@ interface Filter {
 }
 const DEFAULT_FILTER: Filter = { genres: [], free: false, claims: false, numbers: [] };
 
-type DayView = "list" | "time" | "rooms";
+/** 「時間」は v1.83 でやめた (Haru「時間ビューは一旦消そう」)。保存済みの "time" は一覧として読む */
+type DayView = "list" | "rooms";
 
 /**
  * 端末に残した表示の選び方 (月表示・一覧/時間/部屋・絞り込み・並び) を、1度読んだら覚えておく (v1.73)。
@@ -190,7 +195,7 @@ export function CalendarHome({
   keysSummary: KeysSummary | null;
   /** 鍵の入口の行き先。デモ画面 (/demo) だけ差し替える */
   keysHref?: string;
-  /** 運営の画面への入口 (折衝・3役だけ。v1.43) */
+  /** 運営の画面への入口 (折衝・3役・オーガナイザーだけ。v1.43) */
   staffHref?: string | null;
   /** 受付中の日程調整 (§6.8 / v1.32.2)。あればホームの一番上にカードを出す */
   scheduleRound?: ScheduleRound | null;
@@ -261,7 +266,7 @@ export function CalendarHome({
     date: DateString;
     slot: DayBlock;
     range: TimeRange;
-    usageType?: "genre" | "number";
+    usageType?: ClaimChoice;
   } | null>(null);
   // 空きコマを押したときの窓 (予約表のボタン → 用途別の申請。v1.77)
   const [freeMenu, setFreeMenu] = useState<{
@@ -288,7 +293,7 @@ export function CalendarHome({
         };
       }
       const view = localStorage.getItem(VIEW_STORAGE_KEY);
-      if (view === "time" || view === "rooms") viewSaved = view;
+      if (view === "rooms") viewSaved = view;
     } catch {}
     const layoutSaved = readHomeLayout();
     homePrefsMemo = {
@@ -332,8 +337,8 @@ export function CalendarHome({
   }
 
   function changeView(view: DayView) {
-    // 押した向きへ中身を流す (v1.31.13)。一覧 → 時間 → 部屋 の並びで右か左か
-    const order: DayView[] = ["list", "time", "rooms"];
+    // 押した向きへ中身を流す (v1.31.13)。一覧 → 部屋 の並びで右か左か
+    const order: DayView[] = ["list", "rooms"];
     if (view !== dayView) {
       setViewDirection(order.indexOf(view) > order.indexOf(dayView) ? "right" : "left");
     }
@@ -495,7 +500,6 @@ export function CalendarHome({
                 size="large"
                 options={[
                   { value: "list", label: "一覧" },
-                  { value: "time", label: "時間" },
                   ...(isOb ? [] : [{ value: "rooms" as const, label: "部屋" }]),
                 ]}
               />
@@ -582,9 +586,27 @@ export function CalendarHome({
             }
           >
             {dayView === "rooms" && !isOb ? (
+              <>
+              {/* 部屋の表に入らない予定 (イベント・締切・ナンバー練・スタ練) を表の上に出す (v1.88。
+                  Haru「部屋だとこういった予定が見えないのを修正したい」) */}
+              <OutsideRoomsList
+                date={selectedDate}
+                entries={entries.filter((entry) => entry.date === selectedDate)}
+                otherNumbers={otherNumberEntries.filter((entry) => entry.date === selectedDate)}
+                blocks={dayBlocks}
+                onSelect={setSelected}
+                onOpenNumber={(id) => router.push(`/numbers/${id}`)}
+              />
               <DayGrid
                 date={selectedDate}
                 blocks={dayBlocks}
+                hideEmpty={hasOutsideRoomEntries(
+                  [
+                    ...entries.filter((entry) => entry.date === selectedDate),
+                    ...otherNumberEntries.filter((entry) => entry.date === selectedDate),
+                  ],
+                  dayBlocks,
+                )}
                 currentUserId={currentUserId}
                 myGenres={myGenres}
                 myNumbers={numbers}
@@ -617,11 +639,7 @@ export function CalendarHome({
                 onOpenClaim={(slot, claim) => {
                   const note = claimVisibleNote(claim);
                   const location = roomById.get(slot.roomId)?.name ?? "";
-                  const label = claimDisplayLabel(claim);
-                  const title =
-                    claim.usageType === "genre" || claim.usageType === "number"
-                      ? `${label}(空き申請)`
-                      : label;
+                  const title = claimTitle(claim);
                   setSelected({
                     kind: "claim",
                     sourceId: claim.id,
@@ -640,11 +658,11 @@ export function CalendarHome({
                   });
                 }}
               />
+              </>
             ) : (
               <DayContent
                 date={selectedDate}
                 today={today}
-                view={dayView === "time" ? "time" : "list"}
                 mine={entries.filter((entry) => entry.date === selectedDate)}
                 blocks={dayBlocks}
                 filter={filter}
@@ -675,7 +693,11 @@ export function CalendarHome({
         .map((key) => <Fragment key={key}>{sections[key]}</Fragment>)}
 
       {selected && (selected.kind === "event" || selected.kind === "deadline") ? (
-        <EventDetailSheet event={selected} onClose={() => setSelected(null)} />
+        <EventDetailSheet
+          event={selected}
+          today={today}
+          currentUserId={currentUserId}
+          onClose={() => setSelected(null)} />
       ) : null}
       {selected && selected.kind !== "event" && selected.kind !== "deadline" ? (
         <AttendanceSheet
@@ -785,6 +807,7 @@ function attendanceTarget(event: MyEvent): AttendanceTarget {
       kind: "info",
       claimId: event.sourceId,
       ownerId: event.claimOwnerId ?? null,
+      eventClaim: isEventClaim(event.claimUsageType),
     };
   }
   return { kind: "info" };
@@ -1200,7 +1223,7 @@ function KeysEntry({ summary, href }: { summary: KeysSummary; href: string }) {
   );
 }
 
-/** 運営の画面への入口 (折衝・3役だけ。SPEC §6.7.13 / v1.43) */
+/** 運営の画面への入口 (折衝・3役・オーガナイザーだけ。SPEC §6.7.13 / v1.43) */
 function StaffEntry({ href }: { href: string }) {
   return (
     <Link
@@ -1873,7 +1896,6 @@ interface Row {
 function DayContent({
   date,
   today,
-  view,
   mine,
   blocks,
   filter,
@@ -1886,7 +1908,6 @@ function DayContent({
 }: {
   date: DateString;
   today: DateString;
-  view: "list" | "time";
   mine: Entry[];
   blocks: DayBlock[];
   filter: Filter;
@@ -2008,16 +2029,15 @@ function DayContent({
       for (const claim of block.claims) {
         if (myClaimIds.has(claim.id)) continue;
         const label = claimDisplayLabel(claim);
-        const title =
-          claim.usageType === "genre" || claim.usageType === "number"
-            ? `${label}(空き申請)`
-            : label;
+        const title = claimTitle(claim);
         const color =
           claim.usageType === "genre" && claim.genreCode
             ? (GENRE_COLORS[claim.genreCode as GenreCode] ?? SLOT_CLAIMED_COLOR)
             : claim.usageType === "number" && !claim.numberMasked && claim.numberId
               ? numberColor(claim.numberId)
-              : SLOT_CLAIMED_COLOR;
+              : isEventClaim(claim.usageType)
+                ? CIRCLE_EVENT_COLOR
+                : SLOT_CLAIMED_COLOR;
         const note = claimVisibleNote(claim);
         otherClaimRows.push({
           key: `other-claim-${claim.id}`,
@@ -2085,32 +2105,6 @@ function DayContent({
     a.startTime.localeCompare(b.startTime),
   );
 
-  if (view === "time") {
-    const actions = new Map<string, () => void>();
-    const toItem = (row: Row): TimelineEvent => {
-      if (row.onClick) actions.set(row.key, row.onClick);
-      return {
-        key: row.key,
-        startTime: row.startTime,
-        endTime: row.endTime,
-        title: `${row.important ? "【大事】" : ""}${row.shortTitle ?? row.title}`,
-        subtitle: row.subtitle,
-        color: row.color,
-        pale: row.pale,
-        side: row.side,
-        filler: row.filler,
-      };
-    };
-    return (
-      <DayTimeline
-        date={date}
-        events={[...mineRows.filter((r) => !r.wholeDay), ...others].map(toItem)}
-        allDay={mineRows.filter((r) => r.wholeDay).map(toItem)}
-        onSelect={(item) => actions.get(item.key)?.()}
-      />
-    );
-  }
-
   if (mineRows.length === 0 && others.length === 0) {
     return (
       <div className={`${groupClass} px-4 py-4 text-center text-[15px] text-[var(--muted)]`}>
@@ -2144,6 +2138,93 @@ function DayContent({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 部屋の表に描けない予定 (v1.88)。イベント・締切 (サークル全体のもの、終日や複数日も)、
+ * ナンバー練 (場所は自由に書く)、スタ練 (学外のスタジオ)。
+ * 部屋で申請したナンバー練は表に同じナンバーのコマが出るので、ここでは重ねて出さない
+ */
+function outsideRoomEntries(entries: Entry[], blocks: DayBlock[]): Entry[] {
+  const claimedNumbers = new Set(
+    blocks.flatMap((block) =>
+      block.claims
+        .filter((claim) => claim.usageType === "number" && claim.numberId)
+        .map((claim) => `${claim.numberId}|${claim.startTime}|${claim.endTime}`),
+    ),
+  );
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const event = entry.event;
+    if (event.kind !== "event" && event.kind !== "deadline" && event.kind !== "number" && event.kind !== "studio") {
+      return false;
+    }
+    if (
+      event.kind === "number" &&
+      claimedNumbers.has(`${event.numberId}|${entry.startTime}|${entry.endTime}`)
+    ) {
+      return false;
+    }
+    const key = `${event.kind}-${event.sourceId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function hasOutsideRoomEntries(entries: Entry[], blocks: DayBlock[]): boolean {
+  return outsideRoomEntries(entries, blocks).length > 0;
+}
+
+function OutsideRoomsList({
+  date,
+  entries,
+  otherNumbers,
+  blocks,
+  onSelect,
+  onOpenNumber,
+}: {
+  date: DateString;
+  entries: Entry[];
+  /** 3役が足した、参加していないナンバーの練習。押すと一覧と同じくナンバーの画面へ */
+  otherNumbers: Entry[];
+  blocks: DayBlock[];
+  onSelect: (event: MyEvent) => void;
+  onOpenNumber: (numberId: string) => void;
+}) {
+  const others = new Set(otherNumbers);
+  const list = sortEntries(outsideRoomEntries([...entries, ...otherNumbers], blocks));
+  if (list.length === 0) return null;
+  const rows: Row[] = list.map((entry) => {
+    const event = entry.event;
+    const note = event.lastDate
+      ? multiDayNote(event, date)
+      : spanNote(entry.part, event.startTime, event.endTime);
+    const dueNote =
+      event.kind === "deadline" ? (event.dueTime ? `${event.dueTime}まで` : "この日中") : null;
+    return {
+      key: `${event.kind}-${event.sourceId}-${entry.date}`,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      wholeDay: isWholeDayEntry(entry),
+      title: event.title,
+      subtitle: [event.location, note, dueNote].filter(Boolean).join(" · "),
+      color: eventColor(event),
+      pale: false,
+      important: event.important,
+      onClick:
+        others.has(entry) && event.numberId
+          ? () => onOpenNumber(event.numberId!)
+          : () => onSelect(event),
+    };
+  });
+  return (
+    <ul className={`${groupClass} mb-3`}>
+      {rows.map((row) => (
+        <ListRow key={row.key} row={row} />
+      ))}
+    </ul>
   );
 }
 
@@ -2197,7 +2278,17 @@ function ListRow({ row }: { row: Row }) {
 
 // ---------- イベント・締切の詳細 ----------
 
-function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => void }) {
+function EventDetailSheet({
+  event,
+  today,
+  currentUserId,
+  onClose,
+}: {
+  event: MyEvent;
+  today: DateString;
+  currentUserId: string;
+  onClose: () => void;
+}) {
   const days = event.lastDate
     ? `${formatDateLabel(event.date)}〜${formatDateLabel(event.lastDate)}`
     : formatDateLabel(event.date);
@@ -2210,28 +2301,19 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
         ? "終日"
         : `${event.startTime}〜${event.endTime}`;
 
+  // 画面の中央の窓 (v1.83。Haru「画面中央に情報を表示して、外側をタップしたら消えるようにしたい」)
   return (
-    <Sheet
-      title={event.kind === "deadline" ? "締切" : "イベント"}
-      onClose={onClose}
-      footer={
-        event.url ? (
-          <a
-            href={event.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={primaryButtonClass}
-          >
-            リンクを開く
-          </a>
-        ) : undefined
-      }
-    >
-      <div className="space-y-3">
-        <p className="flex items-center gap-2 text-[20px] font-semibold">
+    <CenterCard
+      label={event.kind === "deadline" ? "締切" : "イベント"}
+      title={
+        <span className="flex items-center gap-2">
           {event.important ? <ImportantBadge /> : null}
           {event.title.replace(/^締切: /, "")}
-        </p>
+        </span>
+      }
+      onClose={onClose}
+    >
+      <div className="mt-3 space-y-3">
         <dl className={`${groupClass} text-[16px]`}>
           <div className="flex justify-between gap-3 px-4 py-2.5">
             <dt className="text-[var(--muted)]">
@@ -2254,7 +2336,24 @@ function EventDetailSheet({ event, onClose }: { event: MyEvent; onClose: () => v
             </div>
           ) : null}
         </dl>
+        {event.url ? (
+          <a
+            href={event.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={primaryButtonClass}
+          >
+            リンクを開く
+          </a>
+        ) : null}
+        {event.kind === "event" ? (
+          <EventAnswers
+            eventId={event.sourceId}
+            currentUserId={currentUserId}
+            closed={(event.lastDate ?? event.date) < today}
+          />
+        ) : null}
       </div>
-    </Sheet>
+    </CenterCard>
   );
 }

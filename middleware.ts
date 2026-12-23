@@ -46,6 +46,7 @@ function demoPath(pathname: string): string | null {
     "/schedule/plan": "/demo/schedule/plan",
   };
   if (exact[pathname]) return exact[pathname];
+  if (/^\/numbers\/[^/]+\/free$/.test(pathname)) return "/demo/number/free";
   if (pathname.startsWith("/numbers/")) return "/demo/number";
   return null;
 }

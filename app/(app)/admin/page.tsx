@@ -34,14 +34,21 @@ export default async function AdminPage() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("profiles")
-    .select("user_id, username, generation, main_genre_id, display_name, role")
+    // is_organizer は 0043 から。列を名指しすると無い DB で名簿ごと読めなくなるので全部読む
+    .select("*")
     .order("generation", { ascending: false })
     .order("username");
 
   const rows = (
     (data ?? []) as Pick<
       Profile,
-      "user_id" | "username" | "generation" | "main_genre_id" | "display_name" | "role"
+      | "user_id"
+      | "username"
+      | "generation"
+      | "main_genre_id"
+      | "display_name"
+      | "role"
+      | "is_organizer"
     >[]
   );
   const counts = await passkeyCounts(rows.map((row) => row.user_id), profile.user_id);
@@ -52,6 +59,7 @@ export default async function AdminPage() {
     mainGenreId: row.main_genre_id,
     displayName: row.display_name,
     role: row.role,
+    isOrganizer: row.is_organizer,
     passkeyCount: counts.get(row.user_id),
   }));
 

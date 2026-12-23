@@ -22,6 +22,9 @@ import type { SlotStatus, TimeString } from "@/lib/types";
 /** コマ長のプリセット (SPEC §6.2 Step2-3: 70分・90分・110分・手入力。v1.9で70分を追加) */
 export const SLOT_PRESET_MINUTES = [70, 90, 110] as const;
 
+/** コマとコマの間の入れ替えの休憩。これ以下のすき間は公開しても空きにしない (SPEC §6.2 Step3 / v1.89) */
+export const SLOT_BREAK_MINUTES = 10;
+
 export const SLOT_STATUS_LABELS: Record<SlotStatus, string> = {
   genre: "公式練",
   open: "空き",
@@ -62,6 +65,9 @@ export interface TimeRange {
  * 申請の最小粒度に満たない隙間は返さない。申請できないコマを作っても
  * カレンダーが賑やかになるだけで、むしろ「空きなのに取れない」と誤解を生む。
  * 判定は lib/claims.ts の freeRanges() と同じ閾値にしてある。
+ *
+ * コマとコマの間の入れ替えの休憩 (SLOT_BREAK_MINUTES 以下) も返さない (v1.89)。
+ * 枠の最初と最後に余った時間は短くても返す。
  */
 export function unassignedRanges(
   reservation: TimeRange,
@@ -69,12 +75,12 @@ export function unassignedRanges(
   minimumMinutes: number = CLAIM_STEP_MINUTES,
 ): TimeRange[] {
   return splitRange(reservation, slots)
-    .filter((segment) => segment.kind === "gap")
-    .filter(
-      (segment) =>
-        toMinutes(segment.endTime) - toMinutes(segment.startTime) >=
-        minimumMinutes,
-    )
+    .filter((segment, index, all) => {
+      if (segment.kind !== "gap") return false;
+      const minutes = toMinutes(segment.endTime) - toMinutes(segment.startTime);
+      const betweenSlots = index > 0 && index < all.length - 1;
+      return minutes >= minimumMinutes && !(betweenSlots && minutes <= SLOT_BREAK_MINUTES);
+    })
     .map(({ startTime, endTime }) => ({ startTime, endTime }));
 }
 

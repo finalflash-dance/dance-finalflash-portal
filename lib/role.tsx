@@ -21,20 +21,33 @@ import type { Role } from "@/lib/types";
  */
 
 const RoleContext = createContext<Role | null>(null);
+const ClaimForEventContext = createContext(false);
 
 export function RoleProvider({
   role,
+  canClaimForEvent = false,
   children,
 }: {
   role: Role;
+  /** バトル・セッション会を申請できるか (SPEC §3.9) */
+  canClaimForEvent?: boolean;
   children: React.ReactNode;
 }) {
-  return <RoleContext.Provider value={role}>{children}</RoleContext.Provider>;
+  return (
+    <RoleContext.Provider value={role}>
+      <ClaimForEventContext.Provider value={canClaimForEvent}>{children}</ClaimForEventContext.Provider>
+    </RoleContext.Provider>
+  );
 }
 
 /** 今のロール。レイアウトの外では null */
 export function useRole(): Role | null {
   return useContext(RoleContext);
+}
+
+/** バトル・セッション会を申請・取り消しできるか (折衝・3役・オーガナイザー) */
+export function useCanClaimForEvent(): boolean {
+  return useContext(ClaimForEventContext);
 }
 
 /** 書き込みのボタンを出してよいか。閲覧のみなら false */

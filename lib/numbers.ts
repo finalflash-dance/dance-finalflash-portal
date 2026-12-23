@@ -7,6 +7,7 @@
 
 import { NUMBER_COLORS } from "@/lib/constants";
 import { daysBetween } from "@/lib/time";
+import type { DateString, MyEvent } from "@/lib/types";
 
 /**
  * ナンバーの表示色。**id から決定的に決める**。
@@ -34,4 +35,37 @@ export function performanceCountdown(date: string, today: string): string {
   if (days === 0) return "今日";
   if (days < 0) return "終了";
   return `あと${days}日`;
+}
+
+/**
+ * ナンバーの練習を月表示 (LabelCalendar) に出す形にする。マスには開始時刻を入れる
+ * (1つのナンバーの中なので、名前を並べても見分けにならない)
+ */
+export function practicesByDate(
+  numberId: string,
+  practices: readonly {
+    id: string;
+    date: DateString;
+    startTime: string;
+    endTime: string;
+    place: string;
+  }[],
+): Map<DateString, MyEvent[]> {
+  const map = new Map<DateString, MyEvent[]>();
+  for (const practice of practices) {
+    const event: MyEvent = {
+      kind: "number",
+      sourceId: practice.id,
+      sourceIds: [practice.id],
+      date: practice.date,
+      startTime: practice.startTime,
+      endTime: practice.endTime,
+      title: practice.startTime,
+      location: practice.place,
+      numberId,
+      genreCode: null,
+    };
+    map.set(practice.date, [...(map.get(practice.date) ?? []), event]);
+  }
+  return map;
 }

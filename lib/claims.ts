@@ -18,7 +18,7 @@ import {
   splitRange,
   toMinutes,
 } from "@/lib/time";
-import type { ClaimUsageType, TimeString } from "@/lib/types";
+import type { ClaimUsageType, DateString, TimeString } from "@/lib/types";
 
 export interface ClaimInfo {
   id: string;
@@ -50,7 +50,48 @@ export interface ClaimNumberOption {
 
 export type ClaimTargetInput =
   | { usageType: "genre"; genreId: number | null; numberId?: null }
-  | { usageType: "number"; genreId?: null; numberId: string | null };
+  | { usageType: "number"; genreId?: null; numberId: string | null }
+  | { usageType: EventClaimType; genreId?: null; numberId?: null };
+
+/** 申請シートで選べる用途 */
+export type ClaimChoice = Exclude<ClaimUsageType, "legacy">;
+export type EventClaimType = "battle" | "session";
+
+/**
+ * サークルの催しとしての用途 (SPEC §6.1)。申請・取り消しできるのは折衝・3役・オーガナイザー (§3.9)
+ */
+export const EVENT_CLAIM_LABELS: Record<EventClaimType, string> = {
+  battle: "バトル",
+  session: "セッション会",
+};
+
+export function isEventClaim(
+  usageType: ClaimUsageType | null | undefined,
+): usageType is EventClaimType {
+  return usageType === "battle" || usageType === "session";
+}
+
+/** 空きコマの窓に並べる申請のボタン */
+export function claimChoices(
+  canClaimForEvent: boolean,
+): { usageType: ClaimChoice; label: string }[] {
+  return [
+    { usageType: "genre", label: "ジャンル練を申請" },
+    { usageType: "number", label: "ナンバー練を申請" },
+    ...(canClaimForEvent
+      ? ([
+          { usageType: "battle", label: "バトルを申請" },
+          { usageType: "session", label: "セッション会を申請" },
+        ] as const)
+      : []),
+  ];
+}
+
+/** 窓の見出し。旧データの申請は用途が分からないので、表示名だけ */
+export function claimTitle(claim: Parameters<typeof claimDisplayLabel>[0]): string {
+  const label = claimDisplayLabel(claim);
+  return claim.usageType && claim.usageType !== "legacy" ? `${label}(空き申請)` : label;
+}
 
 export interface TimeRange {
   startTime: TimeString;
@@ -103,6 +144,41 @@ export function freeRanges(slot: TimeRange, claims: ClaimInfo[]): TimeRange[] {
       (s) => toMinutes(s.endTime) - toMinutes(s.startTime) >= CLAIM_STEP_MINUTES,
     )
     .map(({ startTime, endTime }) => ({ startTime, endTime }));
+}
+
+/** いまの日付と時刻 (日本時間)。空きのうち、過ぎた時間を落とすのに使う */
+export interface Clock {
+  today: DateString;
+  now: TimeString;
+}
+
+/**
+ * 空きのうち、これから使える時間 (SPEC §6.1-3)。
+ * 今日は「今」を刻みに切り上げた時刻から。刻み1つぶんも残っていなければ null。
+ */
+export function remainingRange(
+  range: TimeRange,
+  date: DateString,
+  { today, now }: Clock,
+): TimeRange | null {
+  if (date !== today) return range;
+  const start = Math.max(
+    toMinutes(range.startTime),
+    Math.ceil(toMinutes(now) / CLAIM_STEP_MINUTES) * CLAIM_STEP_MINUTES,
+  );
+  if (toMinutes(range.endTime) - start < CLAIM_STEP_MINUTES) return null;
+  return { startTime: fromMinutes(start), endTime: range.endTime };
+}
+
+/**
+ * 選んだ開始時刻が、もう過ぎているか。シートを開いたまま時間がたったときに、送る直前で確かめる。
+ * 今の時刻を含む刻み (15:34 なら 15:30) までは通す。確認の窓を読むあいだに弾かれないように。
+ */
+export function isPastStart(startTime: TimeString, date: DateString, { today, now }: Clock): boolean {
+  return (
+    date === today &&
+    toMinutes(startTime) < Math.floor(toMinutes(now) / CLAIM_STEP_MINUTES) * CLAIM_STEP_MINUTES
+  );
 }
 
 /**
@@ -177,6 +253,7 @@ export function validateClaimTarget(
   myGenres: readonly ClaimGenreOption[],
   myNumbers: readonly ClaimNumberOption[],
 ): ClaimValidation {
+  if (isEventClaim(target.usageType)) return { ok: true };
   if (target.usageType === "genre") {
     if (target.genreId === null) {
       return { ok: false, message: "ジャンルを選んでください。" };
@@ -235,6 +312,7 @@ export function claimDisplayLabel(
     if (claim.numberMasked) return "ナンバー練";
     return claim.numberName?.trim() || "ナンバー練";
   }
+  if (isEventClaim(claim.usageType)) return EVENT_CLAIM_LABELS[claim.usageType];
   return claim.purpose?.trim() || "空き申請";
 }
 

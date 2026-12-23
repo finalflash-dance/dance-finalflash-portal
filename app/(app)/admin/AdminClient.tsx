@@ -5,10 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
 import { FilterMenu } from "@/components/FilterMenu";
-import { ErrorMessage, Field, inputClass, secondaryButtonClass } from "@/components/ui";
+import { ErrorMessage, Field, Switch, inputClass, secondaryButtonClass } from "@/components/ui";
 import { buildUsernameFromGenreId } from "@/lib/auth/username";
 import { confirmAction } from "@/lib/confirm";
-import { GENRES, GENRE_BY_ID, ROLE_LABELS, isActiveMember } from "@/lib/constants";
+import {
+  GENRES,
+  GENRE_BY_ID,
+  ORGANIZER_LABEL,
+  ROLE_LABELS,
+  isActiveMember,
+  roleLabel,
+} from "@/lib/constants";
+import { changedFields } from "@/lib/profile-patch";
 import type { Role } from "@/lib/types";
 
 /**
@@ -29,6 +37,8 @@ export interface AdminUser {
   mainGenreId: number;
   displayName: string;
   role: Role;
+  /** オーガナイザーの印 (SPEC §3.9)。0043 の列が無い DB では undefined で、欄を出さない */
+  isOrganizer?: boolean;
   passkeyCount?: number;
 }
 
@@ -74,6 +84,7 @@ export function AdminClient({
   const [genreId, setGenreId] = useState<number | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment>("active");
   const [withoutPasskeys, setWithoutPasskeys] = useState(false);
+  const [organizersOnly, setOrganizersOnly] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const generations = [...new Set(users.map((u) => u.generation))].sort(
@@ -91,6 +102,7 @@ export function AdminClient({
             : isActiveMember(u.role),
     )
     .filter((u) => !withoutPasskeys || u.passkeyCount === 0)
+    .filter((u) => !organizersOnly || u.isOrganizer)
     .filter((u) => generation === null || u.generation === generation)
     .filter((u) => genreId === null || u.mainGenreId === genreId)
     .filter((u) => matchesQuery(u, query));
@@ -156,7 +168,9 @@ export function AdminClient({
         onGraduated={(ids) =>
           setUsers((prev) =>
             prev.map((u) =>
-              ids.includes(u.userId) ? { ...u, role: "ob" } : u,
+              ids.includes(u.userId)
+                ? { ...u, role: "ob", isOrganizer: u.isOrganizer === undefined ? undefined : false }
+                : u,
             ),
           )
         }
@@ -187,6 +201,7 @@ export function AdminClient({
               generation !== null ? `${generation}期` : null,
               genreId !== null ? GENRES.find((g) => g.id === genreId)?.code : null,
               withoutPasskeys ? "パスキー未登録" : null,
+              organizersOnly ? ORGANIZER_LABEL : null,
             ].filter(Boolean).join("・")}
             sections={[
               {
@@ -198,6 +213,15 @@ export function AdminClient({
                   onSelect: () => setEnrollment(value),
                 })),
               },
+              ...(users.some((user) => user.isOrganizer !== undefined)
+                ? [{
+                    label: "権限",
+                    options: [
+                      { key: "all", label: "すべて", on: !organizersOnly, onSelect: () => setOrganizersOnly(false) },
+                      { key: "organizer", label: ORGANIZER_LABEL, on: organizersOnly, onSelect: () => setOrganizersOnly(true) },
+                    ],
+                  }]
+                : []),
               ...(users.some((user) => user.passkeyCount !== undefined)
                 ? [{
                     label: "パスキー",
@@ -270,7 +294,7 @@ export function AdminClient({
                       {GENRE_BY_ID.get(user.mainGenreId)?.code ?? "-"}
                     </span>
                   </span>
-                  <RoleBadge role={user.role} />
+                  <RoleBadge role={user.role} isOrganizer={user.isOrganizer} />
                   {user.passkeyCount !== undefined ? (
                     <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-1 text-[12px] text-[var(--muted)]">
                       パスキー {user.passkeyCount}件
@@ -339,11 +363,11 @@ function groupByGeneration(list: AdminUser[]): [number, AdminUser[]][] {
     .map(([gen, members]) => [gen, members.sort((x, y) => x.username.localeCompare(y.username, "ja"))]);
 }
 
-function RoleBadge({ role }: { role: Role }) {
+function RoleBadge({ role, isOrganizer }: { role: Role; isOrganizer?: boolean }) {
   // OB は名簿に残り続けるので、現役と一目で区別が付く必要がある (SPEC §3.6)。
   // 色の付いた文字だけにする (枠で囲んだ札にしない。v1.39)。メンバーは出さない。
   // 閲覧のみ (v1.30) は灰色にして、名簿に居ても数に入らない人だと分かるようにする
-  if (role === "member") return null;
+  if (role === "member" && !isOrganizer) return null;
   const color =
     role === "ob"
       ? "text-[var(--ob)]"
@@ -354,7 +378,9 @@ function RoleBadge({ role }: { role: Role }) {
           : "text-[var(--info)]";
 
   return (
-    <span className={`shrink-0 text-[12px] font-semibold ${color}`}>{ROLE_LABELS[role]}</span>
+    <span className={`shrink-0 text-[12px] font-semibold ${color}`}>
+      {roleLabel({ role, is_organizer: isOrganizer })}
+    </span>
   );
 }
 
@@ -383,6 +409,7 @@ function EditPanel({
   const [generation, setGeneration] = useState(String(user.generation));
   const [mainGenreId, setMainGenreId] = useState(user.mainGenreId);
   const [role, setRole] = useState<Role>(user.role);
+  const [organizer, setOrganizer] = useState(user.isOrganizer ?? false);
   const [pending, setPending] = useState(false);
   /** 発行した仮パスワード。画面から離れると読めなくなるので消さずに出しておく */
   const [tempPassword, setTempPassword] = useState<string | null>(null);
@@ -399,11 +426,18 @@ function EditPanel({
     ? buildUsernameFromGenreId(generationNumber, mainGenreId, displayName)
     : user.username;
 
-  const changed =
-    displayName.trim() !== user.displayName ||
-    generationNumber !== user.generation ||
-    mainGenreId !== user.mainGenreId ||
-    role !== user.role;
+  // オーガナイザーは現役だけ (§3.9)。OB・閲覧のみへ移すと外れる
+  const organizerAvailable = user.isOrganizer !== undefined && isActiveMember(role);
+  const nextOrganizer = organizerAvailable && organizer;
+
+  const patch = changedFields(user, {
+    displayName: displayName.trim(),
+    generation: generationNumber,
+    mainGenreId,
+    role,
+    isOrganizer: organizerAvailable ? organizer : undefined,
+  });
+  const changed = Object.keys(patch).length > 0;
 
   async function save() {
     if (!valid) {
@@ -447,6 +481,15 @@ function EditPanel({
           "削除済みの申請・出欠は戻りません。",
       );
     }
+    if (nextOrganizer && !user.isOrganizer) {
+      lines.push(
+        "\nオーガナイザーにすると、イベントと締切の登録・編集・削除と、" +
+          "バトル・セッション会の空き申請ができるようになります。",
+      );
+    }
+    if (!nextOrganizer && user.isOrganizer) {
+      lines.push("\nオーガナイザーの権限が外れます。登録済みのイベントや申請は残ります。");
+    }
     if (!await confirmAction(lines.join("\n"))) return;
 
     setPending(true);
@@ -456,12 +499,7 @@ function EditPanel({
       const res = await fetch(`/api/admin/users/${user.userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          displayName: displayName.trim(),
-          generation: generationNumber,
-          mainGenreId,
-          role,
-        }),
+        body: JSON.stringify(patch),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -476,6 +514,7 @@ function EditPanel({
         mainGenreId: body.mainGenreId,
         displayName: body.displayName,
         role: body.role,
+        isOrganizer: body.isOrganizer,
         passkeyCount: user.passkeyCount,
       });
       onNotice(
@@ -616,6 +655,13 @@ function EditPanel({
           ))}
         </select>
       </Field>
+
+      {organizerAvailable ? (
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-[16px]">{ORGANIZER_LABEL}</span>
+          <Switch label={ORGANIZER_LABEL} checked={organizer} onChange={setOrganizer} disabled={pending} />
+        </div>
+      ) : null}
 
       <p className="text-[13px] text-[var(--muted)]">
         変更後のログインID:{" "}

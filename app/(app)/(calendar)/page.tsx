@@ -1,14 +1,17 @@
 import { redirect } from "next/navigation";
 
-import type { DayBlock } from "@/components/DayGrid";
 import { SetupNotice } from "@/components/SetupNotice";
-import { canUseCoordinator } from "@/lib/auth/guard";
+import { canUseEvents } from "@/lib/auth/guard";
 import { getCurrentProfile } from "@/lib/auth/session";
-import {
-  claimVisibleNote,
-  type ClaimGenreOption,
-} from "@/lib/claims";
+import type { ClaimGenreOption } from "@/lib/claims";
 import { GENRE_BY_ID, isActiveMember } from "@/lib/constants";
+import {
+  SLOT_COLUMNS_V1,
+  SLOT_COLUMNS_V2,
+  readPublishedSlots,
+  toBlocksByDate,
+  type SlotRow,
+} from "@/lib/day-blocks-server";
 import { hasSupabaseEnv } from "@/lib/env";
 import { getMyEvents, getMyGenreIds } from "@/lib/events";
 import { isMissingRelation } from "@/lib/schema-errors";
@@ -23,7 +26,7 @@ import {
   startOfMonth,
   todayInTokyo,
 } from "@/lib/time";
-import type { ClaimUsageType, DateString, MyEvent, SlotStatus } from "@/lib/types";
+import type { DateString, MyEvent } from "@/lib/types";
 import { UPCOMING_EVENT_DAYS, sortUpcomingEvents, type UpcomingEvent } from "@/lib/upcoming-events";
 
 import { CalendarHome, type KeysSummary, type UpcomingDeadline } from "./CalendarHome";
@@ -42,82 +45,6 @@ import { CalendarHome, type KeysSummary, type UpcomingDeadline } from "./Calenda
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** 「近い締切」に並べる範囲 (§6.7.2) */
 const UPCOMING_DEADLINE_DAYS = 14;
-
-type ClaimRow = {
-  id: string;
-  user_id: string;
-  start_time: string;
-  end_time: string;
-  purpose: string | null;
-  usage_type?: ClaimUsageType | null;
-  genre_id?: number | null;
-  number_id?: string | null;
-  numbers?: { name: string } | null;
-  profiles: { username: string } | null;
-};
-
-type SlotRow = {
-  id: string;
-  date: DateString;
-  start_time: string;
-  end_time: string;
-  room_id: number;
-  status: SlotStatus;
-  genre_id: number | null;
-  target_generations: number[] | null;
-  note: string | null;
-  claims: ClaimRow[] | null;
-};
-
-const SLOT_COLUMNS_V2 =
-  "id, date, start_time, end_time, room_id, status, genre_id, target_generations, note," +
-  " claims(id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), profiles(username))";
-
-const SLOT_COLUMNS_V1 =
-  "id, date, start_time, end_time, room_id, status, genre_id, target_generations, note," +
-  " claims(id, user_id, start_time, end_time, purpose, profiles(username))";
-
-/** 公開済みのコマを [from, to] で全部読む。月ごとに並行で、各月は1000行ごとに読み足す */
-async function readPublishedSlots(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  from: DateString,
-  to: DateString,
-) {
-  const fetchWithColumns = async (columns: string) => {
-    const months: { start: DateString; end: DateString }[] = [];
-    for (let month = startOfMonth(from); month <= to; month = addMonths(month, 1)) {
-      const end = endOfMonth(month);
-      months.push({ start: month < from ? from : month, end: end > to ? to : end });
-    }
-    const results = await Promise.all(
-      months.map(({ start, end }) =>
-        selectAll((rowFrom, rowTo) =>
-          supabase
-            .from("slots")
-            .select(columns)
-            .eq("published", true)
-            .gte("date", start)
-            .lte("date", end)
-            .order("date")
-            .order("start_time")
-            .order("id")
-            .range(rowFrom, rowTo),
-        ),
-      ),
-    );
-    return {
-      data: results.flatMap((r) => r.data) as unknown[],
-      error: results.find((r) => r.error)?.error ?? null,
-    };
-  };
-
-  const v2 = await fetchWithColumns(SLOT_COLUMNS_V2);
-  if (isMissingRelation(v2.error)) {
-    const v1 = await fetchWithColumns(SLOT_COLUMNS_V1);
-    return { ...v1, v2: false };
-  }
-  return { ...v2, v2: true };
-}
 
 async function readTodaySlots(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -400,117 +327,12 @@ export default async function HomePage({
         upcomingDeadlines={upcomingDeadlines}
         upcomingEvents={upcomingEvents}
         keysSummary={keysSummary}
-        staffHref={canUseCoordinator(profile) ? "/staff" : null}
+        staffHref={canUseEvents(profile) ? "/staff" : null}
         otherNumbers={otherNumbers}
         otherNumberEvents={otherNumberEvents}
       />
     </main>
   );
-}
-
-/** コマを日付ごとにまとめる。クライアントは選んだ日で引くだけで済む */
-function toBlocksByDate(
-  rows: SlotRow[],
-  viewer: {
-    currentUserId: string;
-    isAdmin: boolean;
-    myGenreIdSet: Set<number>;
-    myNumberIdSet: Set<string>;
-    snapshotMap: Map<string, string>;
-  },
-): Record<DateString, DayBlock[]> {
-  const byDate: Record<DateString, DayBlock[]> = {};
-  const seen = new Set<string>();
-  for (const row of rows) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    (byDate[row.date] ??= []).push({
-      id: row.id,
-      roomId: row.room_id,
-      startTime: normalizeTime(row.start_time),
-      endTime: normalizeTime(row.end_time),
-      status: row.status,
-      genreCode: row.genre_id
-        ? (GENRE_BY_ID.get(row.genre_id)?.code ?? null)
-        : null,
-      targetGenerations: row.target_generations,
-      note: row.note,
-      claims: (row.claims ?? []).map((claim) => {
-        const usageType: ClaimUsageType = claim.usage_type ?? "legacy";
-        const isMine = claim.user_id === viewer.currentUserId;
-        const username = claim.profiles?.username ?? "(不明)";
-        const startTime = normalizeTime(claim.start_time);
-        const endTime = normalizeTime(claim.end_time);
-
-        if (usageType === "number") {
-          const isMember =
-            claim.number_id != null && viewer.myNumberIdSet.has(claim.number_id);
-          const canSee = viewer.isAdmin || isMember;
-          const numberMasked = !canSee;
-          return {
-            id: claim.id,
-            userId: claim.user_id,
-            username,
-            startTime,
-            endTime,
-            usageType,
-            genreId: null,
-            genreCode: null,
-            numberId: canSee ? (claim.number_id ?? null) : null,
-            numberName: canSee
-              ? (claim.numbers?.name ?? viewer.snapshotMap.get(claim.id) ?? null)
-              : null,
-            numberMasked,
-            isMine,
-            isParticipant: isMember,
-            purpose: claimVisibleNote({
-              usageType,
-              numberMasked,
-              purpose: claim.purpose,
-            }),
-          };
-        }
-
-        if (usageType === "genre") {
-          const genreId = claim.genre_id ?? null;
-          return {
-            id: claim.id,
-            userId: claim.user_id,
-            username,
-            startTime,
-            endTime,
-            usageType,
-            genreId,
-            genreCode: genreId != null ? (GENRE_BY_ID.get(genreId)?.code ?? null) : null,
-            numberId: null,
-            numberName: null,
-            numberMasked: false,
-            isMine,
-            isParticipant: genreId != null && viewer.myGenreIdSet.has(genreId),
-            purpose: claim.purpose,
-          };
-        }
-
-        return {
-          id: claim.id,
-          userId: claim.user_id,
-          username,
-          startTime,
-          endTime,
-          usageType: "legacy",
-          genreId: null,
-          genreCode: null,
-          numberId: null,
-          numberName: null,
-          numberMasked: false,
-          isMine,
-          isParticipant: isMine,
-          purpose: claim.purpose,
-        };
-      }),
-    });
-  }
-  return byDate;
 }
 
 /**

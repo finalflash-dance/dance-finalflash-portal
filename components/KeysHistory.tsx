@@ -66,22 +66,34 @@ export function KeysHistory({ kind, revision }: { kind: Kind; revision: number }
   const [roomId, setRoomId] = useState<number | null>(null);
   return (
     <section>
-      <GroupHeader>これまでの記録</GroupHeader>
       {kind === "room" ? (
-        <div role="group" aria-label="履歴の部屋絞り込み" className="mb-3 flex gap-1.5 overflow-x-auto pb-1" data-no-swipe>
-          {[{ id: null, name: "すべての部屋" }, ...rooms].map((room) => (
-            <button
-              key={room.id ?? "all"}
-              type="button"
-              aria-pressed={roomId === room.id}
-              onClick={() => setRoomId(room.id)}
-              className="min-h-9 shrink-0 rounded-full bg-[var(--fill)] px-3 text-[13px] text-[var(--muted)] aria-pressed:bg-[var(--tint-solid)] aria-pressed:text-white"
+        // 部屋の絞り込みは見出しの右のプルダウン1つ (v1.84。前は部屋の数だけボタンが横に並んでいた)
+        // 幅は選んだ部屋の名前に合わせる。select のままだと一番長い名前の幅になるので、上に透明で重ねる
+        <div className="flex items-end justify-between gap-3 pb-2">
+          <div className="shrink-0"><GroupHeader>これまでの記録</GroupHeader></div>
+          <div className="relative flex h-9 min-w-0 items-center gap-1.5 rounded-full bg-[var(--fill)] pl-4 pr-3 text-[15px] font-medium text-[var(--tint)] focus-within:ring-2 focus-within:ring-[var(--tint)]">
+            <span aria-hidden className="truncate">
+              {rooms.find((room) => room.id === roomId)?.name ?? "すべての部屋"}
+            </span>
+            <svg aria-hidden viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+            <select
+              aria-label="部屋で絞り込む"
+              value={roomId ?? ""}
+              onChange={(event) => setRoomId(event.target.value ? Number(event.target.value) : null)}
+              className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-[16px] opacity-0"
             >
-              {room.name}
-            </button>
-          ))}
+              <option value="">すべての部屋</option>
+              {rooms.map((room) => (
+                <option key={room.id} value={room.id}>{room.name}</option>
+              ))}
+            </select>
+          </div>
         </div>
-      ) : null}
+      ) : (
+        <GroupHeader>これまでの記録</GroupHeader>
+      )}
       <HistoryTimeline key={roomId ?? "all"} kind={kind} roomId={roomId} revision={revision} />
     </section>
   );
@@ -201,7 +213,7 @@ function HistoryTimeline({ kind, roomId, revision }: { kind: Kind; roomId: numbe
                 <time dateTime={item.at} className="w-11 shrink-0 pt-3 text-[13px] tabular-nums text-[var(--muted)]">
                   {formatAsTokyoTime(item.at)}
                 </time>
-                <div className="flex min-w-0 flex-1 items-start gap-3 rounded-xl border-l-2 border-[var(--border)] bg-[var(--cell)] px-3 py-2.5">
+                <div className="flex min-w-0 flex-1 items-start gap-3 rounded-2xl bg-[var(--cell)] px-4 py-2.5">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
                       {kind === "room" ? (

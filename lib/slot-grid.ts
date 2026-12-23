@@ -168,6 +168,93 @@ function fromMinutes(minutes: number): TimeString {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` as TimeString;
 }
 
+/** その建物で、その月に一番多く使うコマの時間と、違う時間の日の数 (v1.85) */
+export interface SectionTimes {
+  section: string;
+  periods: SlotPeriod[];
+  /** その建物に予約のある日のうち、periods と違う時間の日 */
+  exceptions: DateString[];
+}
+
+/**
+ * コマの時間を建物ごとにまとめる (v1.85)。
+ *
+ * 時間は日×建物で持っているが、折衝が決めるのは「7号館は90分を2つ」のような
+ * 建物ごとの形で、日ごとに違うのは例外なので、一番多い形を代表にする。
+ */
+export function timesBySection(
+  table: PeriodTable,
+  days: readonly { date: DateString; section: string }[],
+): SectionTimes[] {
+  const datesOf = new Map<string, Set<DateString>>();
+  for (const { date, section } of days) {
+    datesOf.set(section, (datesOf.get(section) ?? new Set()).add(date));
+  }
+  return [...datesOf].map(([section, set]) => {
+    const dates = [...set].sort();
+    const shapes = new Map<string, { periods: SlotPeriod[]; dates: DateString[] }>();
+    for (const date of dates) {
+      const periods = periodsFor(table, date, section);
+      const key = periodsKey(periods);
+      const shape = shapes.get(key) ?? { periods, dates: [] };
+      shape.dates.push(date);
+      shapes.set(key, shape);
+    }
+    const common = [...shapes.values()].reduce((a, b) => (b.dates.length > a.dates.length ? b : a));
+    return {
+      section,
+      periods: common.periods,
+      exceptions: dates.filter((date) => !common.dates.includes(date)),
+    };
+  });
+}
+
+/**
+ * 決めた時間に、もう置いてあるコマの時間を足す (v1.85)。
+ *
+ * 日ごとのカードは、コマの時間を後から変えた月や、時刻を1つだけ変えたコマも
+ * そのままの時間で出す (表では区切りが揃わないので ⚠ になる)。
+ */
+export function periodsWithSlots(
+  periods: readonly SlotPeriod[],
+  slots: readonly { startTime: string; endTime: string }[],
+): SlotPeriod[] {
+  const rows = new Map(periods.map((p) => [`${p.startTime}-${p.endTime}`, p]));
+  for (const { startTime, endTime } of slots) {
+    const key = `${startTime}-${endTime}`;
+    if (!rows.has(key)) rows.set(key, { position: 0, startTime, endTime });
+  }
+  return renumber(
+    [...rows.values()].sort(
+      (a, b) => toMinutes(a.startTime) - toMinutes(b.startTime) || toMinutes(a.endTime) - toMinutes(b.endTime),
+    ),
+  );
+}
+
+/**
+ * どのコマの時間も丸ごとは入らず、コマも置いていない予約枠 (v1.90)。
+ *
+ * 日ごとにも表にも押せるセルが出ないので、別に並べて直せるようにする。
+ */
+export function reservationsWithoutPeriod<
+  R extends { startTime: string; endTime: string; slots: readonly unknown[] },
+>(reservations: readonly R[], periodsOf: (reservation: R) => readonly SlotPeriod[]): R[] {
+  return reservations.filter(
+    (r) =>
+      r.slots.length === 0 &&
+      !periodsOf(r).some(
+        (p) =>
+          toMinutes(r.startTime) <= toMinutes(p.startTime) &&
+          toMinutes(p.endTime) <= toMinutes(r.endTime),
+      ),
+  );
+}
+
+/** コマの時間が同じかを比べるための文字列 */
+export function periodsKey(periods: readonly SlotPeriod[]): string {
+  return periods.map((p) => `${p.startTime}-${p.endTime}`).join(",");
+}
+
 // ---------- 日にち ----------
 
 /**

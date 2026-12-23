@@ -15,18 +15,26 @@ import {
   secondaryButtonClass,
 } from "@/components/ui";
 import {
+  EVENT_CLAIM_LABELS,
   freeRanges,
+  isEventClaim,
+  isPastStart,
+  remainingRange,
   stepOptions,
   validateClaim,
   validateClaimTarget,
+  type ClaimChoice,
   type ClaimGenreOption,
   type ClaimNumberOption,
+  type Clock,
+  type TimeRange,
 } from "@/lib/claims";
 import {
   GENRE_BY_ID,
   GENRE_COLORS,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
+import { useCanClaimForEvent } from "@/lib/role";
 import { useRoomById } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/client";
@@ -37,7 +45,9 @@ import {
   formatDateLabel,
   formatTimeRange,
   fromMinutes,
+  nowTimeInTokyo,
   toMinutes,
+  todayInTokyo,
 } from "@/lib/time";
 import { eventBlockStyle } from "@/lib/event-style";
 import { showToast } from "@/lib/toast";
@@ -48,7 +58,8 @@ import type { DateString } from "@/lib/types";
  *
  * 1. 対象部屋の当日タイムバー(9〜22時)を描画。不可・公式練・申請済は塞がった表示
  * 2. 空き範囲内で開始/終了を10分刻みで選択(同日・同部屋の既存申請すべてと重複させない)
- * 3. 用途は「ジャンル練(自分の1・2・3ジャン)」か「ナンバー練(参加中ナンバー)」のみ
+ * 3. 用途は「ジャンル練(自分の1・2・3ジャン)」か「ナンバー練(参加中ナンバー)」。
+ *    折衝・3役・オーガナイザーには「バトル」「セッション会」も出す (§3.9)
  * 4. 確認画面: 申請場所 / 申請日時 / 用途 / メモ →「はい/いいえ」
  * 5. claims へ insert。排他制約違反(23P01)は必ず起こりうるので最新状態を取り直す
  */
@@ -62,6 +73,19 @@ const INSUFFICIENT_PRIVILEGE = "42501";
 
 const BAR_HEIGHT = 260;
 
+function readClock(): Clock {
+  return { today: todayInTokyo(), now: nowTimeInTokyo() };
+}
+
+/** 選べる時刻と、最初に選んでおく開始・終了 (先頭の刻み1つぶん) */
+function initialTimes(range: TimeRange): { startTime: string; endTime: string } {
+  const options = stepOptions(range);
+  return {
+    startTime: options[0] ?? range.startTime,
+    endTime: options[1] ?? options[options.length - 1] ?? range.endTime,
+  };
+}
+
 export function ClaimSheet({
   date,
   slot,
@@ -71,6 +95,7 @@ export function ClaimSheet({
   myGenres,
   myNumbers,
   initialUsageType = "genre",
+  numberOnly = false,
   onClose,
 }: {
   date: DateString;
@@ -87,7 +112,9 @@ export function ClaimSheet({
   /** 参加中のナンバー一覧。未指定時はシート内で取得する */
   myNumbers?: ClaimNumberOption[];
   /** 空きコマの窓で押したボタン (ジャンル練・ナンバー練。v1.73) */
-  initialUsageType?: "genre" | "number";
+  initialUsageType?: ClaimChoice;
+  /** ナンバーの空き時間から開いたとき。用途とナンバーは決まっているので選ばせない (§6.3) */
+  numberOnly?: boolean;
   onClose: () => void;
 }) {
   const roomById = useRoomById();
@@ -96,7 +123,10 @@ export function ClaimSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purpose, setPurpose] = useState("");
-  const [usageType, setUsageType] = useState<"genre" | "number">(initialUsageType);
+  const canClaimForEvent = useCanClaimForEvent();
+  const [usageType, setUsageType] = useState<ClaimChoice>(
+    numberOnly ? "number" : initialUsageType,
+  );
 
   const [fetchedGenres, setFetchedGenres] = useState<ClaimGenreOption[]>(
     () => myGenres ?? [],
@@ -237,7 +267,7 @@ export function ClaimSheet({
   );
 
   // タップした区間を含む空き範囲。ここから外は選ばせない
-  const range = useMemo(() => {
+  const freeRange = useMemo(() => {
     const ranges = freeRanges(slot, roomClaims);
     return (
       ranges.find(
@@ -249,11 +279,14 @@ export function ClaimSheet({
     );
   }, [slot, roomClaims, initialRange]);
 
+  // 今日の空きは、今より前を選ばせない (§6.1-3)。null ならもう終わっている
+  const [clock, setClock] = useState(readClock);
+  const remaining = useMemo(() => remainingRange(freeRange, date, clock), [freeRange, date, clock]);
+  const range = remaining ?? freeRange;
+
   const options = useMemo(() => stepOptions(range), [range]);
-  const [startTime, setStartTime] = useState(options[0] ?? range.startTime);
-  const [endTime, setEndTime] = useState(
-    options[1] ?? options[options.length - 1] ?? range.endTime,
-  );
+  const [startTime, setStartTime] = useState(() => initialTimes(range).startTime);
+  const [endTime, setEndTime] = useState(() => initialTimes(range).endTime);
 
   /**
    * 開始を変えたら終了も追従させる。
@@ -269,11 +302,15 @@ export function ClaimSheet({
   }
 
   const room = roomById.get(slot.roomId);
-  const timeValidation = validateClaim(slot, roomClaims, startTime, endTime);
+  const timeValidation = remaining
+    ? validateClaim(slot, roomClaims, startTime, endTime)
+    : { ok: false as const, message: "この空きの時間は終わりました。" };
   const targetValidation = validateClaimTarget(
     usageType === "genre"
-      ? { usageType: "genre", genreId: selectedGenreId }
-      : { usageType: "number", numberId: selectedNumberId },
+      ? { usageType, genreId: selectedGenreId }
+      : usageType === "number"
+        ? { usageType, numberId: selectedNumberId }
+        : { usageType },
     resolvedGenres,
     resolvedNumbers,
   );
@@ -284,10 +321,24 @@ export function ClaimSheet({
   const targetLabel =
     usageType === "genre"
       ? `${selectedGenre?.code ?? "ジャンル"}練`
-      : selectedNumber?.name ?? "ナンバー練";
+      : isEventClaim(usageType)
+        ? EVENT_CLAIM_LABELS[usageType]
+        : (selectedNumber?.name ?? "ナンバー練");
 
   async function submit() {
     if (!validation.ok) return;
+    // 開いたまま時間がたっていたら、今から選び直してもらう
+    const current = readClock();
+    if (isPastStart(startTime, date, current)) {
+      const rest = remainingRange(freeRange, date, current);
+      const next = initialTimes(rest ?? freeRange);
+      setClock(current);
+      setStartTime(next.startTime);
+      setEndTime(next.endTime);
+      setConfirming(false);
+      setError(rest ? "開始の時刻を過ぎたため、選び直しました。時刻を確かめてください。" : null);
+      return;
+    }
     setPending(true);
     setError(null);
 
@@ -311,7 +362,7 @@ export function ClaimSheet({
 
     // マイグレーション 0034 未適用の環境でも動作させるフォールバック。
     // ナンバー名は平文メモに入れない (非参加者にも見える旧列のため)。
-    if (insertError && isMissingRelation(insertError)) {
+    if (insertError && isMissingRelation(insertError) && !isEventClaim(usageType)) {
       const fallbackPurpose =
         usageType === "genre"
           ? trimmedPurpose
@@ -346,7 +397,9 @@ export function ClaimSheet({
       }
       if (insertError.code === INSUFFICIENT_PRIVILEGE) {
         setError(
-          "所属しているジャンル・ナンバー、または公開中の空き枠の中で申請してください。",
+          isEventClaim(usageType)
+            ? "申請できませんでした。公開中の空き枠の中か、オーガナイザーの権限があるかを確かめてください。"
+            : "所属しているジャンル・ナンバー、または公開中の空き枠の中で申請してください。",
         );
         return;
       }
@@ -418,30 +471,47 @@ export function ClaimSheet({
             <p className="mt-1 text-[15px] text-[var(--muted)]">
               {room?.name} / {formatDateLabel(date)}
             </p>
+            {numberOnly && selectedNumber ? (
+              <p className="mt-1 text-[15px] font-semibold">{selectedNumber.name}</p>
+            ) : null}
             {/* 職員に見せる施設の予約表 (v1.70。§6.11) */}
             {room ? <ReservationSheetButton date={date} sections={[room.section]} /> : null}
 
-            <div className="mt-4">
-              <Segmented
-                label="用途"
-                value={usageType}
-                onChange={(next) => {
-                  setUsageType(next);
-                  setError(null);
-                }}
-                options={[
-                  { value: "genre", label: "ジャンル練" },
-                  { value: "number", label: "ナンバー練" },
-                ]}
-              />
-            </div>
+            {numberOnly ? null : (
+              <div className="mt-4">
+                <Segmented
+                  label="用途"
+                  value={usageType}
+                  onChange={(next) => {
+                    setUsageType(next);
+                    setError(null);
+                  }}
+                  options={[
+                    { value: "genre", label: "ジャンル練" },
+                    { value: "number", label: "ナンバー練" },
+                    ...(canClaimForEvent
+                      ? [
+                          { value: "battle" as const, label: EVENT_CLAIM_LABELS.battle },
+                          { value: "session" as const, label: EVENT_CLAIM_LABELS.session },
+                        ]
+                      : []),
+                  ]}
+                />
+              </div>
+            )}
 
             <div className="mt-4 flex gap-3">
               <TimeBar
                 blocks={roomBlocks}
                 available={range}
                 selected={{ startTime, endTime }}
-                selectedLabel={usageType === "genre" ? "ジャンル練" : "ナンバー練"}
+                selectedLabel={
+                  isEventClaim(usageType)
+                    ? EVENT_CLAIM_LABELS[usageType]
+                    : usageType === "genre"
+                      ? "ジャンル練"
+                      : "ナンバー練"
+                }
               />
 
               <div className="flex-1 space-y-3">
@@ -465,7 +535,7 @@ export function ClaimSheet({
                   />
                 </div>
 
-                {usageType === "genre" ? (
+                {numberOnly || isEventClaim(usageType) ? null : usageType === "genre" ? (
                   <div>
                     <span className="block text-[15px] font-medium">
                       対象ジャンル
@@ -585,7 +655,11 @@ export function ClaimSheet({
                     onChange={(e) => setPurpose(e.target.value)}
                     maxLength={40}
                     placeholder={
-                      usageType === "genre" ? "基礎練など" : "振付確認など"
+                      isEventClaim(usageType)
+                        ? "催しの名前など"
+                        : usageType === "genre"
+                          ? "基礎練など"
+                          : "振付確認など"
                     }
                   />
                 </label>

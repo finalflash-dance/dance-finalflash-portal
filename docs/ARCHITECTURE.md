@@ -91,10 +91,10 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `app/(app)/(calendar)/CalendarHome.tsx` | 〃 | ホームの操作部分(今日・自主練できる部屋・週の帯・その日の予定・絞り込み) |
 | `app/(app)/keys` | `/keys/room`・`/keys/club-key` | 練習場所の鍵・部室の鍵と、それぞれの連絡・これまでの記録(`/keys` は `/keys/room` へ移す) |
 | `app/(app)/notifications` | `/notifications` | お知らせ一覧 |
-| `app/(app)/number-cal`・`numbers/[id]` | `/number-cal` `/numbers/…` | ナンバーの一覧・作成・スタ練、ナンバーの詳細 |
+| `app/(app)/number-cal`・`numbers/[id]`・`numbers/[id]/free` | `/number-cal` `/numbers/…` | ナンバーの一覧・作成・スタ練、ナンバーの詳細、ナンバーの空き時間と申請 |
 | `app/(app)/settings` | `/settings` | 設定(カレンダー追加・通知・テーマ・権限) |
 | `app/(app)/coordinator` | `/coordinator` | 折衝係の画面(CSV 取込 → コマ割り表 → 公開) |
-| `app/(app)/manage` | `/manage` | イベント・締切・告知の登録(折衝・3役) |
+| `app/(app)/manage` | `/manage` | イベント・締切・告知の登録(折衝・3役・オーガナイザー。告知は3役だけ) |
 | `app/(app)/admin` | `/admin` | 3役の管理画面(ユーザー・合言葉) |
 | `app/(app)/demo` | `/demo` | **見本データで画面を見るためのデモ**。Supabase 未設定の手元でだけ開く(本番は 404) |
 
@@ -125,11 +125,11 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `TabBar.tsx`・`SwipeTabs.tsx`・`PageTransition.tsx` | 下のタブ、横スワイプでのタブ移動、画面切り替えの動き |
 | `SettingsButton.tsx`・`HelpButton.tsx`・`BellButton.tsx` | 右上の歯車・?・ベル |
 | `BackButton.tsx` | 左上の「‹ ホーム」などの戻るボタン |
-| `Tour.tsx`・`LaunchPrompts.tsx` | 初回ツアー、ホーム画面追加・通知オンの案内 |
+| `Tour.tsx`・`LaunchPrompts.tsx`・`GenreCheckDialog.tsx` | 初回ツアー、ホーム画面追加・通知オンの案内、締切のあとのジャンルの確認 |
 | `Splash.tsx` | 起動アニメーション |
 | `LabelCalendar.tsx`・`DayTimeline.tsx`・`DayGrid.tsx` | 月カレンダー、その日の時間表、部屋×時間の表 |
 | `ClaimSheet.tsx`・`AttendanceSheet.tsx` | 空き申請の窓、出欠の窓 |
-| `RoomStatusBoard.tsx`・`ClubKeyBoard.tsx`・`BoardMessages.tsx`・`KeysHistory.tsx` | 鍵のボードと連絡欄、これまでの記録 |
+| `RoomStatusBoard.tsx`・`ClubKeyBoard.tsx`・`RoundReportButton.tsx`・`BoardMessages.tsx`・`KeysHistory.tsx` | 鍵のボードと報告の丸いボタン、連絡欄、これまでの記録 |
 | `NotificationList.tsx`・`NumberList.tsx`・`StudioPracticeSection.tsx` | お知らせ一覧・ナンバー一覧・スタ練 |
 | `GenerationPeriods.tsx` | 公式練の対象期の期間の一覧と編集の窓(折衝の ④ 公開と管理画面で使う) |
 | `PullToRefresh.tsx`・`ServiceWorkerRegistrar.tsx` | 引っぱって更新、Service Worker の登録 |
@@ -147,7 +147,9 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `ics.ts` | 予定をカレンダーアプリ用の .ics 形式に書き出す |
 | `push.ts`・`push-client.ts` | 通知を送る(サーバー)/ 端末を登録する(ブラウザ) |
 | `reminders.ts` | 朝のリマインドの文面づくり |
-| `claims.ts` | 空きコマを「申請済み」「空き」に分ける計算 |
+| `claims.ts` | 空きコマを「申請済み」「空き」に分ける計算と、今日の過ぎた時間を落とす計算 |
+| `vacate.ts` | 公式練を空きに戻す手順(同時に押されたとき・途中で失敗したときの扱い) |
+| `profile-patch.ts` | 管理画面で変えた項目だけを取り出す |
 | `slots.ts`・`slot-grid.ts`・`reservations.ts`・`import.ts`・`csv.ts` | 折衝係のコマ割り・予約取込の計算と検証 |
 | `generation-periods.ts` | 対象期の期間の計算(その日の対象期・保存したときに重なる期間がどうなるか・対象期が変わる公開済みのコマ)。DB の関数と同じ規則 |
 | `time.ts`・`day-span.ts`・`timeline.ts` | 日付・時刻の計算(**日本時間で、文字列のまま計算**して日付ずれを防ぐ)、日をまたぐ予定、時間表の配置 |

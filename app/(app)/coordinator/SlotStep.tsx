@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CenterCard } from "@/components/CenterCard";
 import { PeriodSummary, useGenerationPeriods } from "@/components/GenerationPeriods";
 import {
   ErrorMessage,
   Segmented,
-  buttonClass,
-  pillButtonClass,
-  destructiveButtonClass,
-  secondaryButtonClass,
+  actionButtonClass,
+  mediumButtonClass,
+  quietButtonClass,
 } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { dbErrorMessage } from "@/lib/error-message";
@@ -22,8 +22,10 @@ import type { AvailabilityLookup } from "@/lib/scheduling/availability";
 import {
   cellKey,
   nextPeriod,
+  periodsFor,
   practiceDatesOfMonth,
   renumber,
+  reservationsWithoutPeriod,
 } from "@/lib/slot-grid";
 import {
   SLOT_PRESET_MINUTES,
@@ -49,14 +51,14 @@ import {
 import type { DateString, SlotStatus } from "@/lib/types";
 
 import { DayBoard } from "./DayBoard";
-import { PeriodPanel } from "./PeriodPanel";
 import {
   SlotGrid,
   type Brush,
   type PaintTarget,
   type PeriodEdit,
 } from "./SlotGrid";
-import { FEW_PEOPLE, SlotDayViews, slotPeople } from "./SlotDayViews";
+import { SlotTimes } from "./SlotTimes";
+import { FEW_PEOPLE, slotPeople } from "./people";
 import {
   useMonthReservations,
   type ReservationInfo,
@@ -68,12 +70,10 @@ import { useSlotPeriods } from "./useSlotPeriods";
  *
  * 予約枠(第1層)を公式練・空き・使用不可のコマ(第2層)に割る。
  *
- * 表示は4つ (v1.67):
- *   **時間・場所** … 日ごとのカードに時刻の目盛りとコマを置く (SlotDayViews。Figma D3・D3b)。
- *            時間は重なるものを横に並べ、場所は部屋ごとの列に並べる。
- *   日ごと … 予約枠ごとにコマを塗る (DayBoard。v1.48)
- *   表 … 折衝係が Excel で作っているコマ割り表と同じ形 (SlotGrid)
- * 予約枠の取消は、コマを押して開く窓から行う (前はタイムラインの行にあった)。
+ * 表示は2つ (v1.85。前は時間・場所・日ごと・表の4つ):
+ *   **日ごと** … 1日1枚のカードに、建物ごとの部屋とコマを並べる (DayBoard)
+ *   **表** … 折衝係が Excel で作っているコマ割り表と同じ形 (SlotGrid)
+ * コマの時刻を1つだけ変える・予約枠を取り消すのは、コマを押した窓の「時刻を変える」から。
  *
  * 書き込みはブラウザから RLS 経由で直接行う (mod_slots が coordinator 以上を
  * 許可しているため)。検証は lib/slots.ts と DB の制約の二段構え。
@@ -82,14 +82,23 @@ import { useSlotPeriods } from "./useSlotPeriods";
 export function SlotStep({
   month,
   header,
+  boardHidden = false,
   availability = null,
+  answered = false,
+  onTimesSaved,
   onPublish,
 }: {
   month: DateString;
-  /** 下の「公開へ進む」(v1.67。Figma D3) */
+  /** もう希望を答えた人がいるか (コマの時間を変える前に確かめる) */
+  answered?: boolean;
+  /** コマの時間を変えた (自動の割り振りの候補を読み直す) */
+  onTimesSaved?: () => void;
+  /** 下の「公開へ進む」(v1.67。Figma D3)。下書きがあるときだけ出す (v1.85) */
   onPublish?: () => void;
   /** 表の上に置くもの (自動の割り振り。v1.47) */
   header?: React.ReactNode;
+  /** 自動の割り振りの案を見ているあいだは、表を出さない (v1.85) */
+  boardHidden?: boolean;
   /** 出られる人の数 (v1.47) */
   availability?: AvailabilityLookup | null;
 }) {
@@ -110,7 +119,7 @@ export function SlotStep({
     () => [...new Set(rooms.map((room) => room.section))],
     [rooms],
   );
-  const [view, setView] = useState<View>("time");
+  const [view, setView] = useState<View>("board");
   /** 同じセルへの二重書き込みを止める。連打すると重なり制約に当たるため */
   const painting = useRef(new Set<string>());
   const [editing, setEditing] = useState<{
@@ -121,14 +130,35 @@ export function SlotStep({
     gap: { startTime: string; endTime: string };
   } | null>(null);
   const [pending, setPending] = useState(false);
+  /** 元に戻すための記録。新しいものが後ろ (v1.85) */
+  const [history, setHistory] = useState<PaintChange[][]>([]);
 
   // 公式練は月・水・木にしか入らないので既定でその3曜日だけ出す。
   // ただし他の曜日の枠にも「空き」コマを置きたい場合があるため隠しきらない
   const [practiceDaysOnly, setPracticeDaysOnly] = useState(true);
+  // 予約の1つも無い建物・部屋は、表の列にも出さない (v1.85)
+  const usedRooms = useMemo(() => {
+    const ids = new Set(reservations.map((r) => r.roomId));
+    return ids.size > 0 ? rooms.filter((room) => ids.has(room.id)) : rooms;
+  }, [reservations, rooms]);
+  const reservationDays = useMemo(
+    () =>
+      reservations.flatMap((r) => {
+        const section = roomById.get(r.roomId)?.section;
+        return section ? [{ date: r.date, section }] : [];
+      }),
+    [reservations, roomById],
+  );
   const visibleReservations = practiceDaysOnly
     ? reservations.filter((r) => PRACTICE_WEEKDAYS.includes(getWeekday(r.date)))
     : reservations;
   const hiddenCount = reservations.length - visibleReservations.length;
+  // コマの時間を読み終わるまでは、合うかどうか分からない
+  const unfitReservations = periods.loading
+    ? []
+    : reservationsWithoutPeriod(visibleReservations, (r) =>
+        periodsFor(periods.table, r.date, roomById.get(r.roomId)?.section ?? ""),
+      );
 
   /**
    * 表の行になる日にち。
@@ -441,10 +471,59 @@ export function SlotStep({
   async function paint(targets: PaintTarget[], brush: Brush) {
     // 横に結合したセルは複数の部屋を指す。**順に片付ける** —
     // 同時に投げると、失敗したときにどこまで進んだのか分からなくなる
+    const changes: PaintChange[] = [];
+    let undoable = true;
     for (const target of targets) {
-      await paintOne(target, brush);
+      const result = await paintOne(target, brush);
+      if (result === "lost") undoable = false;
+      else if (result) changes.push(result);
+    }
+    // 申請や公開済みのコマが消えた変更は、戻しても元どおりにならない。
+    // その前の分だけ戻せると順番が合わなくなるので、記録ごと空にする
+    if (!undoable) setHistory([]);
+    else if (changes.length > 0) setHistory((prev) => [...prev, changes].slice(-50));
+  }
+
+  /** 最後に置いた (なぞった) 分を元に戻す */
+  async function undo() {
+    const changes = history.at(-1);
+    if (!changes) return;
+    setHistory((prev) => prev.slice(0, -1));
+    for (const { target, before } of [...changes].reverse()) {
+      const { date, room, period } = target;
+      const reservation = reservations.find(
+        (r) =>
+          r.date === date &&
+          r.roomId === room.id &&
+          toMinutes(r.startTime) <= toMinutes(period.startTime) &&
+          toMinutes(r.endTime) >= toMinutes(period.endTime),
+      );
+      const now =
+        reservation?.slots.find((s) => s.startTime === period.startTime && s.endTime === period.endTime) ?? null;
+      if (!reservation || (!now && !before)) continue;
+      await paintOne(
+        { ...target, cell: { ...target.cell, slot: now, reservationId: reservation.id, overlapping: [] } },
+        !before
+          ? { kind: "clear" }
+          : before.status === "genre" && before.genreId !== null
+            ? { kind: "genre", genreId: before.genreId }
+            : { kind: before.status === "unavailable" ? "unavailable" : "open" },
+      );
     }
   }
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      void undoRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   /**
    * 区切りの合わない古いコマを片付ける (v1.29.2)。
@@ -486,20 +565,24 @@ export function SlotStep({
     return true;
   }
 
-  async function paintOne(target: PaintTarget, brush: Brush) {
+  /**
+   * 変えたら前の中身を返す (元に戻すため)。変わらなければ null、
+   * 戻せない変更 (申請・公開済み・区切りの合わないコマが消えた) は "lost"
+   */
+  async function paintOne(target: PaintTarget, brush: Brush): Promise<PaintChange | "lost" | null> {
     const { date, room, period, cell } = target;
     const key = cellKey(date, room.id, period.position);
-    if (painting.current.has(key)) return;
+    if (painting.current.has(key)) return null;
 
     // 消す
     if (brush.kind === "clear") {
       // ぴったりのコマが無くても、重なっている古いコマがあれば片付ける
       if (!cell.slot) {
-        await clearLeftovers(cell.overlapping, key);
-        return;
+        const cleared = cell.overlapping.length > 0 && (await clearLeftovers(cell.overlapping, key));
+        return cleared ? "lost" : null;
       }
       const doomed = invalidatedClaims(cell.slot, null);
-      if (doomed.length > 0 && !(await confirmClaimLoss(doomed))) return;
+      if (doomed.length > 0 && !(await confirmClaimLoss(doomed))) return null;
 
       painting.current.add(key);
       const { error: deleteError } = await supabase
@@ -511,11 +594,11 @@ export function SlotStep({
       if (deleteError) {
         setError(dbErrorMessage("コマを削除できませんでした", deleteError));
         reload();
-        return;
+        return null;
       }
       setError(null);
       dropSlot(cell.slot.id);
-      return;
+      return doomed.length > 0 || cell.slot.published ? "lost" : { target, before: cell.slot };
     }
 
     const status: SlotStatus = brush.kind === "genre" ? "genre" : brush.kind;
@@ -527,7 +610,7 @@ export function SlotStep({
       cell.slot.status === status &&
       cell.slot.genreId === genreId
     ) {
-      return;
+      return null;
     }
 
     const payload = {
@@ -545,7 +628,7 @@ export function SlotStep({
         startTime: period.startTime,
         endTime: period.endTime,
       });
-      if (doomed.length > 0 && !(await confirmClaimLoss(doomed))) return;
+      if (doomed.length > 0 && !(await confirmClaimLoss(doomed))) return null;
 
       const slotId = cell.slot.id;
       const reservationId = reservations.find((r) =>
@@ -553,7 +636,7 @@ export function SlotStep({
       )?.id;
       if (!reservationId) {
         reload();
-        return;
+        return null;
       }
 
       painting.current.add(key);
@@ -566,7 +649,7 @@ export function SlotStep({
       if (writeError) {
         setError(describeSlotError(writeError));
         reload();
-        return;
+        return null;
       }
       setError(null);
       applySlot(reservationId, {
@@ -577,15 +660,15 @@ export function SlotStep({
         genreId,
         targetGenerations: payload.target_generations,
       });
-      return;
+      return doomed.length > 0 ? "lost" : { target, before: cell.slot };
     }
 
-    if (!cell.reservationId) return; // 予約が無いセルは押せない
+    if (!cell.reservationId) return null; // 予約が無いセルは押せない
 
     // **重なっている古いコマを先に片付ける。** 残したまま insert すると
     // 排他制約に当たって「重なっています」とだけ言われ、何が邪魔なのか
     // 分からない (コマの時間を変えた月では必ず起きる)
-    if (!(await clearLeftovers(cell.overlapping, key))) return;
+    if (!(await clearLeftovers(cell.overlapping, key))) return null;
 
     painting.current.add(key);
     const { data, error: writeError } = await supabase
@@ -606,7 +689,7 @@ export function SlotStep({
         writeError ? describeSlotError(writeError) : "コマを作れませんでした。",
       );
       reload();
-      return;
+      return null;
     }
     setError(null);
     applySlot(cell.reservationId, {
@@ -619,6 +702,7 @@ export function SlotStep({
       published: false,
       claims: [],
     });
+    return cell.overlapping.length > 0 ? "lost" : { target, before: null };
   }
 
   const fewSlots = visibleReservations.flatMap((reservation) =>
@@ -627,51 +711,80 @@ export function SlotStep({
       return people !== null && people < FEW_PEOPLE;
     }),
   );
-  const dayView = view === "time" || view === "place";
+  const hasDraft = reservations.some((r) => r.slots.some((slot) => slot.status === "genre" && !slot.published));
 
-  function selectSlot(reservation: ReservationInfo, slot: SlotInfo) {
+  /** コマを押した窓の「時刻を変える」。表の行と違う時刻にも置ける */
+  function editTime(target: PaintTarget) {
+    const { cell, date, room, period } = target;
+    const slot = cell.slot ?? cell.overlapping[0] ?? null;
+    const reservation = reservations.find((r) =>
+      slot ? r.slots.some((s) => s.id === slot.id) : r.id === cell.reservationId && r.date === date && r.roomId === room.id,
+    );
+    if (!reservation) return;
+    const { startTime, endTime } = slot ?? period;
     setError(null);
     setEditing({
       reservation,
-      gap: { startTime: slot.startTime, endTime: slot.endTime },
+      gap: { startTime, endTime },
       draft: {
-        id: slot.id,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        status: slot.status,
-        genreId: slot.genreId,
+        id: slot?.id ?? null,
+        startTime,
+        endTime,
+        status: slot?.status ?? "genre",
+        genreId: slot?.genreId ?? null,
       },
     });
   }
 
-  function selectGap(reservation: ReservationInfo, gap: { startTime: string; endTime: string }) {
+  /** コマの時間に合わない予約。予約の時間いっぱいのコマを作るか、予約ごと取り消す */
+  function editReservation(reservation: ReservationInfo) {
+    const { startTime, endTime } = reservation;
     setError(null);
     setEditing({
       reservation,
-      gap,
-      // 時刻欄は空で開く。予約枠の時間が入ったままだと、
-      // 打ち直すのに一度消す手間がかかるため
-      draft: { id: null, startTime: "", endTime: "", status: "genre", genreId: null },
+      gap: { startTime, endTime },
+      draft: { id: null, startTime, endTime, status: "genre", genreId: null },
     });
   }
 
+  if (boardHidden) return <>{header}</>;
+
   return (
-    <div className={`space-y-4 ${onPublish ? "pb-24" : ""}`}>
+    <div className={`space-y-4 ${onPublish && hasDraft ? "pb-24" : ""}`}>
       {header}
 
-      <Segmented
-        label="表示"
-        value={view}
-        onChange={setView}
-        options={[
-          { value: "time", label: "時間" },
-          { value: "place", label: "場所" },
-          { value: "board", label: "日ごと" },
-          { value: "grid", label: "表" },
-        ]}
-      />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="w-48">
+          <Segmented
+            label="表示"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "board", label: "日ごと" },
+              { value: "grid", label: "表" },
+            ]}
+          />
+        </div>
+        <WeekdayFilter
+          practiceDaysOnly={practiceDaysOnly}
+          hiddenCount={hiddenCount}
+          onChange={setPracticeDaysOnly}
+          disabled={pending}
+        />
+        <button
+          type="button"
+          disabled={history.length === 0 || pending}
+          onClick={() => void undo()}
+          className={`${quietButtonClass} -mr-4 ml-auto`}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" />
+          </svg>
+          <span className="ml-1.5">元に戻す</span>
+        </button>
+      </div>
 
-      {dayView && fewSlots.length > 0 ? (
+      {view === "board" && fewSlots.length > 0 ? (
         <button
           type="button"
           onClick={() =>
@@ -689,15 +802,6 @@ export function SlotStep({
         </button>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <WeekdayFilter
-          practiceDaysOnly={practiceDaysOnly}
-          hiddenCount={hiddenCount}
-          onChange={setPracticeDaysOnly}
-          disabled={pending}
-        />
-      </div>
-
       <ErrorMessage>{error ?? periods.error ?? generationPeriods.error}</ErrorMessage>
 
       <SplitReservationNotice
@@ -707,9 +811,65 @@ export function SlotStep({
         onMerge={mergeSplitReservations}
       />
 
+      <UnfitReservations
+        reservations={unfitReservations}
+        roomName={(roomId) => roomById.get(roomId)?.name ?? "?"}
+        disabled={pending}
+        onSelect={editReservation}
+      />
+
+      {view === "board" ? (
+        reservations.length === 0 ? (
+          <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
+            {loading ? "読み込み中…" : "この月の予約枠はありません"}
+          </p>
+        ) : (
+          <DayBoard
+            dates={gridDates}
+            rooms={usedRooms}
+            table={periods.table}
+            reservations={reservations}
+            disabled={pending}
+            availability={availability}
+            onPaint={paint}
+            onEditTime={editTime}
+          />
+        )
+      ) : (
+        <>
+          {reservations.length === 0 ? (
+            <p className="rounded-2xl bg-[var(--cell)] px-4 py-3 text-center text-sm text-[var(--muted)]">
+              {loading
+                ? "読み込み中…"
+                : "この月の予約枠はありません"}
+            </p>
+          ) : null}
+
+          <SlotGrid
+            availability={availability}
+            dates={gridDates}
+            rooms={usedRooms}
+            table={periods.table}
+            reservations={reservations}
+            disabled={pending}
+            onPaint={paint}
+            onSavePeriods={(edits: PeriodEdit[]) => {
+              void periods.saveOverrides(edits, periods.table.base);
+            }}
+            onChangeRowCount={(date, delta) => {
+              void periods.changeRowCount(date, sectionNames, (list) =>
+                delta > 0
+                  ? [...list, nextPeriod(list)]
+                  : renumber(list.slice(0, Math.max(list.length - 1, 1))),
+              );
+            }}
+          />
+        </>
+      )}
+
       {/*
         対象期とコマの時間は月に1度決めれば済むので、畳んでおく (v1.45)。
-        表を開いてすぐ埋め始められるように
+        表のじゃまにならないよう、下に置く (v1.85)
       */}
       <details className="group rounded-2xl bg-[var(--cell)] px-4 py-3">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
@@ -729,88 +889,16 @@ export function SlotStep({
             onToggle={toggleMonthGeneration}
           />
         ) : null}
-        <PeriodPanel
+        <SlotTimes
           month={month}
-          base={periods.table.base}
-          snapshot={periods.snapshot}
-          onChange={(base) =>
-            periods.setTable((current) => ({ ...current, base }))
-          }
-          onSave={(base) => {
-            void periods.saveBase(base);
-          }}
+          days={reservationDays}
+          periods={periods}
+          answered={answered}
           disabled={pending}
+          onSaved={() => onTimesSaved?.()}
         />
         </div>
       </details>
-
-      {dayView ? (
-        visibleReservations.length === 0 ? (
-          <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
-            {loading
-              ? "読み込み中…"
-              : reservations.length > 0
-                ? "月・水・木の予約枠はありません"
-                : "この月の予約枠はありません"}
-          </p>
-        ) : (
-          <SlotDayViews
-            mode={view}
-            reservations={visibleReservations}
-            roomById={roomById}
-            availability={availability}
-            disabled={pending}
-            onSelectSlot={selectSlot}
-            onSelectGap={selectGap}
-          />
-        )
-      ) : view === "board" ? (
-        reservations.length === 0 ? (
-          <p className="rounded-2xl bg-[var(--cell)] px-4 py-8 text-center text-sm text-[var(--muted)]">
-            {loading ? "読み込み中…" : "この月の予約枠はありません"}
-          </p>
-        ) : (
-          <DayBoard
-            dates={gridDates}
-            rooms={rooms}
-            table={periods.table}
-            reservations={reservations}
-            disabled={pending}
-            availability={availability}
-            onPaint={paint}
-          />
-        )
-      ) : view === "grid" ? (
-        <>
-          {reservations.length === 0 ? (
-            <p className="rounded-2xl bg-[var(--cell)] px-4 py-3 text-center text-sm text-[var(--muted)]">
-              {loading
-                ? "読み込み中…"
-                : "この月の予約枠はありません"}
-            </p>
-          ) : null}
-
-          <SlotGrid
-            availability={availability}
-            dates={gridDates}
-            rooms={rooms}
-            table={periods.table}
-            reservations={reservations}
-            disabled={pending}
-            onPaint={paint}
-            onSavePeriods={(edits: PeriodEdit[]) => {
-              void periods.saveOverrides(edits, periods.table.base);
-            }}
-            onChangeRowCount={(date, delta) => {
-              void periods.changeRowCount(date, sectionNames, (list) =>
-                delta > 0
-                  ? [...list, nextPeriod(list)]
-                  : renumber(list.slice(0, Math.max(list.length - 1, 1))),
-              );
-            }}
-          />
-        </>
-      ) : null}
 
       {editing ? (
         <SlotEditor
@@ -836,14 +924,14 @@ export function SlotStep({
         />
       ) : null}
 
-      {onPublish ? (
+      {onPublish && hasDraft ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
-          <div className="mx-auto max-w-xl">
+          <div className="flex justify-center">
             <button
               type="button"
               onClick={onPublish}
               disabled={pending}
-              className={`${pillButtonClass} pointer-events-auto shadow-lg`}
+              className={`${actionButtonClass} pointer-events-auto shadow-lg`}
             >
               公開へ進む
             </button>
@@ -875,32 +963,22 @@ function SplitReservationNotice({
   if (groups.length === 0) return null;
 
   return (
-    <section className="space-y-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-fg)]">
-      <p className="font-bold">
-        時間がつながっているのに分かれている予約枠が {groups.length}件あります
-      </p>
-      <p>
-        施設の予約ページが続きの枠を別の行で出すことがあります。
-        このままだと<strong>境目をまたぐコマ(例 18:50〜20:00) を置けません</strong>
-        (△ になります)。
-      </p>
-      <ul className="space-y-0.5">
-        {groups.slice(0, 8).map((group, index) => (
-          <li key={index}>
-            {formatDateLabel(group[0].date)} {roomName(group[0].roomId)}{" "}
-            {group
-              .map((r) => formatTimeRange(r.startTime, r.endTime))
-              .join(" + ")}
-          </li>
-        ))}
-        {groups.length > 8 ? <li>…ほか {groups.length - 8}件</li> : null}
-      </ul>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onMerge}
-        className="rounded-lg border border-[var(--danger-border)] bg-[var(--background)] px-3 py-1.5 font-bold disabled:opacity-50"
-      >
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-[var(--cell)] px-4 py-3">
+      <details className="group min-w-0 flex-1 text-[15px]">
+        <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          続いた時間の予約が分かれています({groups.length}件){" "}
+          <span aria-hidden className="inline-block text-[var(--muted)] transition-transform group-open:rotate-90">›</span>
+        </summary>
+        <ul className="mt-2 space-y-0.5 text-[13px] text-[var(--muted)] tabular-nums">
+          {groups.map((group, index) => (
+            <li key={index}>
+              {formatDateLabel(group[0].date)} {roomName(group[0].roomId)}{" "}
+              {group.map((r) => formatTimeRange(r.startTime, r.endTime)).join(" + ")}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <button type="button" disabled={disabled} onClick={onMerge} className={mediumButtonClass}>
         1本につなげる
       </button>
     </section>
@@ -908,14 +986,63 @@ function SplitReservationNotice({
 }
 
 /**
- * 表示の切り替え (SPEC §6.2 Step2 / v1.28)
+ * コマの時間に合わない予約 (SPEC §6.2 Step2-8 / v1.90)
  *
- * 普段は**表**。折衝の手順そのものが「この表を埋める」作業なので、
- * 開いた直後からその形になっている必要がある。
- * タイムラインは、基準のコマに合わない時間のコマを直すときの逃げ道として残す。
+ * 日ごとにも表にも押せるセルが無い。ここから開けないと、読み取りミスの予約を取り消せない。
+ * まだ割り振っていない月は何十件にもなるので、件数だけ出して畳んでおく。
  */
-/** 時間・場所 (既定。v1.67。Figma D3・D3b) / 日ごと (v1.48) / コマ割り表 */
-type View = "time" | "place" | "board" | "grid";
+function UnfitReservations({
+  reservations,
+  roomName,
+  disabled,
+  onSelect,
+}: {
+  reservations: ReservationInfo[];
+  roomName: (roomId: number) => string;
+  disabled: boolean;
+  onSelect: (reservation: ReservationInfo) => void;
+}) {
+  if (reservations.length === 0) return null;
+
+  return (
+    <details className="group rounded-2xl bg-[var(--cell)]">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 px-4 text-[15px] [&::-webkit-details-marker]:hidden">
+        コマの時間に合わない予約({reservations.length}件)
+        <span aria-hidden className="inline-block text-[var(--muted)] transition-transform group-open:rotate-90">›</span>
+      </summary>
+      <ul>
+        {reservations.map((reservation) => (
+          <li key={reservation.id}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSelect(reservation)}
+              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-[15px] active:opacity-70 disabled:opacity-40"
+            >
+              <span className="min-w-0 flex-1 truncate tabular-nums">
+                {formatDateLabel(reservation.date)} {formatTimeRange(reservation.startTime, reservation.endTime)}{" "}
+                {roomName(reservation.roomId)}
+              </span>
+              <span aria-hidden className="text-[var(--muted)]">›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/**
+ * 表示の切り替え (SPEC §6.2 Step2 / v1.28・v1.85)
+ */
+/** 日ごと (既定。v1.85) / 表 */
+type View = "board" | "grid";
+
+/** 置く前の中身。before が null なら、まだ何も置いていなかった */
+interface PaintChange {
+  target: PaintTarget;
+  before: SlotInfo | null;
+}
 
 /**
  * 曜日の絞り込み (SPEC §6.2 Step2-1 / v1.9.1)
@@ -1095,14 +1222,6 @@ function SlotEditor({
   const roomById = useRoomById();
   const [draft, setDraft] = useState<SlotDraft>(initial);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const check = validateSlot(reservation, reservation.slots, draft);
   const cell =
     "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-sm outline-none focus:border-[var(--foreground)]";
@@ -1121,33 +1240,13 @@ function SlotEditor({
   }
 
   return (
-    <div
-      data-no-swipe
-      // 画面の中央に浮かぶ窓 (v1.65 / UI v4)。下はほとんど透けない
-      className="backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+    <CenterCard
+      title={draft.id ? "コマを直す" : "コマを作る"}
+      label="コマを直す"
+      onClose={onClose}
     >
-      <button
-        type="button"
-        aria-label="閉じる"
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="dialog-pop dialog-float relative z-10 max-h-[84dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-[26px] p-5"
-      >
-        <div>
-          <h3 className="text-[17px] font-semibold">
-            {draft.id ? "コマを編集" : "コマを作る"}
-          </h3>
-          <p className="text-xs text-[var(--muted)]">
-            {formatDateLabel(reservation.date)}{" "}
-            {roomById.get(reservation.roomId)?.name} / 予約枠{" "}
-            {formatTimeRange(reservation.startTime, reservation.endTime)}
-          </p>
-        </div>
-
+      <p className="mt-0.5 text-[14px] text-[var(--muted)] tabular-nums">{`${formatDateLabel(reservation.date)} ${roomById.get(reservation.roomId)?.name ?? ""}・予約 ${formatTimeRange(reservation.startTime, reservation.endTime)}`}</p>
+      <div className="mt-4 space-y-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <input
@@ -1270,42 +1369,25 @@ function SlotEditor({
           </p>
         ) : null}
 
-        <div className="space-y-2">
-          <button
-            type="button"
-            disabled={disabled || !check.ok}
-            onClick={() => onSave(draft)}
-            className={buttonClass}
-          >
-            保存する
+        <div className="flex flex-col items-center gap-1 pt-1">
+          <button type="button" disabled={disabled || !check.ok} onClick={() => onSave(draft)} className={actionButtonClass}>
+            保存
           </button>
-          {draft.id ? (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onDelete}
-              className={destructiveButtonClass}
-            >
-              このコマを削除する
+          <div className="flex flex-wrap justify-center">
+            {draft.id ? (
+              <button type="button" disabled={disabled} onClick={onDelete} className={dangerTextClass}>
+                このコマを消す
+              </button>
+            ) : null}
+            <button type="button" disabled={disabled} onClick={onCancelReservation} className={dangerTextClass}>
+              予約ごと取り消す
             </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onCancelReservation}
-            className={destructiveButtonClass}
-          >
-            この予約枠を取り消す
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className={secondaryButtonClass}
-          >
-            閉じる
-          </button>
+          </div>
         </div>
       </div>
-    </div>
+    </CenterCard>
   );
 }
+
+const dangerTextClass =
+  "inline-flex h-11 items-center px-4 text-[15px] font-medium text-[var(--danger-solid)] active:opacity-60 disabled:opacity-40";

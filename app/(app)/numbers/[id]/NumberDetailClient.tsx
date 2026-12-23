@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AttendanceSheet } from "@/components/AttendanceSheet";
 import { FilterMenu } from "@/components/FilterMenu";
+import { LabelCalendar } from "@/components/LabelCalendar";
 import { Sheet } from "@/components/Sheet";
 import {
   ErrorMessage,
@@ -21,15 +23,16 @@ import { GENRES, GENRE_BY_ID } from "@/lib/constants";
 import { formatSpanRange, spansMidnight } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
 import { splitMemberName } from "@/lib/member-name";
-import { numberColor, performanceCountdown } from "@/lib/numbers";
-import { useCanWrite } from "@/lib/role";
+import { numberColor, performanceCountdown, practicesByDate } from "@/lib/numbers";
+import { useCanWrite, useRole } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
 import { showToast } from "@/lib/toast";
 import {
+  addMonths,
   finalizeTimeInput,
   formatDateLabel,
-  normalizeDateInput,
   normalizeTimeInput,
+  startOfMonth,
   todayInTokyo,
 } from "@/lib/time";
 
@@ -90,7 +93,10 @@ export function NumberDetailClient({
   isAdmin?: boolean;
 }) {
   const canWrite = useCanWrite();
+  const role = useRole();
   const isMember = members.some((m) => m.userId === currentUserId);
+  // 空きの申請はメンバーなら主催でなくてもできる (RLS ins_claims と同じ。OB・閲覧のみは不可)
+  const canClaim = isMember && canWrite && role !== "ob";
   // 主催でも、閲覧のみ (v1.30) になったら編集の操作は出さない。
   const isOwner = number.ownerId === currentUserId && canWrite;
   const adminReadOnly = isAdmin && !isMember && !isOwner;
@@ -152,6 +158,7 @@ export function NumberDetailClient({
           numberName={number.name}
           events={events}
           isOwner={isOwner}
+          canClaim={canClaim}
           readOnly={adminReadOnly}
           currentUserId={currentUserId}
           onError={setError}
@@ -277,6 +284,7 @@ function EventsTab({
   numberName,
   events,
   isOwner,
+  canClaim,
   readOnly,
   currentUserId,
   onError,
@@ -290,6 +298,8 @@ function EventsTab({
   numberName: string;
   events: NumberEvent[];
   isOwner: boolean;
+  /** 空き時間から申請する入口を出す */
+  canClaim: boolean;
   readOnly: boolean;
   currentUserId: string;
   onError: (message: string | null) => void;
@@ -431,6 +441,23 @@ function EventsTab({
     );
   };
 
+  const freeRow = canClaim ? (
+    <li className="pl-4">
+      <Link
+        href={`/numbers/${numberId}/free`}
+        prefetch
+        className="flex min-h-12 w-full items-center gap-3 border-t border-[var(--separator)] pr-4 text-[16px] text-[var(--tint)]"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+          <path d="M3.5 10h17M8 3v4M16 3v4M9 15l2.2 2.2L15.5 13" />
+        </svg>
+        <span className="flex-1">空き時間から申請する</span>
+        <span aria-hidden className="text-[18px] text-[var(--muted)]">›</span>
+      </Link>
+    </li>
+  ) : null;
+
   const addRow = isOwner ? (
     <li className="pl-4">
       <button
@@ -440,7 +467,7 @@ function EventsTab({
           onError(null);
           setCreating(true);
         }}
-        className="flex min-h-12 w-full items-center gap-3 border-t border-[var(--separator)] pr-4 text-left text-[16px] text-[var(--tint)] first:border-t-0"
+        className="flex min-h-12 w-full items-center gap-3 border-t border-[var(--separator)] pr-4 text-left text-[16px] text-[var(--tint)]"
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
           <path d="M12 5v14M5 12h14" />
@@ -470,8 +497,9 @@ function EventsTab({
           <GroupHeader>これからの練習</GroupHeader>
           <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
             <li className="px-4 py-4 text-[15px] text-[var(--muted)]">
-              {isOwner ? "練習の予定はまだありません" : "練習の予定はまだありません。日程を変えられるのは主催だけです。"}
+              {isOwner || canClaim ? "練習の予定はまだありません" : "練習の予定はまだありません。日程を変えられるのは主催だけです。"}
             </li>
+            {freeRow}
             {addRow}
           </ul>
         </div>
@@ -481,7 +509,12 @@ function EventsTab({
             <GroupHeader>{month.label}</GroupHeader>
             <ul className="overflow-hidden rounded-2xl bg-[var(--cell)]">
               {month.events.map((event, index) => row(event, index, false))}
-              {monthIndex === months.length - 1 ? addRow : null}
+              {monthIndex === months.length - 1 ? (
+                <>
+                  {freeRow}
+                  {addRow}
+                </>
+              ) : null}
             </ul>
           </div>
         ))
@@ -511,6 +544,8 @@ function EventsTab({
         <EventEditor
           numberId={numberId}
           initial={editing}
+          events={events}
+          today={today}
           onClose={() => {
             setCreating(false);
             setEditing(null);
@@ -556,22 +591,29 @@ function EventsTab({
 function EventEditor({
   numberId,
   initial,
+  events,
+  today,
   onClose,
   onDelete,
   onError,
 }: {
   numberId: string;
   initial: NumberEvent | null;
+  /** いまある練習。日付のカレンダーに出す */
+  events: NumberEvent[];
+  today: string;
   onClose: () => void;
   /** 直しているときだけ「この練習を削除」を出す (v1.66。行の削除ボタンをここへ移した) */
   onDelete?: () => void;
   onError: (message: string | null) => void;
 }) {
   const router = useRouter();
-  // **新規は空で開く。** 今日の日付が入っていると、iOS の数字キーボードでは
-  // ハイフンを打てないので「20260910」と入れるために10回以上消す必要があった。
+  // 日付はカレンダーから選ぶ (数字を打たせない)。新規は選ばずに開き、選んだら閉じて1行に畳む。
   // 編集のときは今の値を見せる (何を直しているのか分からなくなるため)
   const [date, setDate] = useState(initial?.date ?? "");
+  const [pickingDate, setPickingDate] = useState(!initial);
+  const [month, setMonth] = useState(startOfMonth(initial?.date ?? today));
+  const practiceMap = useMemo(() => practicesByDate(numberId, events), [numberId, events]);
   const [startTime, setStartTime] = useState(initial?.startTime ?? "");
   const [endTime, setEndTime] = useState(initial?.endTime ?? "");
   const [place, setPlace] = useState(initial?.place ?? "");
@@ -642,22 +684,46 @@ function EventEditor({
           {initial ? "日程を編集" : "日程を追加"}
         </h3>
 
-        <label className="block">
+        <div>
           <span className="text-[15px] font-medium">日付</span>
-          <input
-            value={date}
-            placeholder="20260910"
-            inputMode="numeric"
+          <button
+            type="button"
             disabled={pending}
-            autoFocus={!initial}
-            onChange={(e) => setDate(normalizeDateInput(e.target.value))}
-            onBlur={(e) => setDate(normalizeDateInput(e.target.value))}
-            className={inputClass}
-          />
-          <span className="mt-1 block text-[13px] text-[var(--muted)]">
-            数字だけで入力できます (20260910 → 2026-09-10)
-          </span>
-        </label>
+            aria-expanded={pickingDate}
+            aria-label={date ? `日付 ${formatDateLabel(date)}` : "日付を選ぶ"}
+            onClick={() => setPickingDate((open) => !open)}
+            className={`${inputClass} flex items-center justify-between text-left tabular-nums`}
+          >
+            <span className={date ? "" : "text-[var(--muted)]"}>
+              {date ? `${date.slice(0, 4)}年 ${formatDateLabel(date)}` : "日付を選ぶ"}
+            </span>
+            <svg
+              viewBox="0 0 14 8"
+              width="13"
+              height="8"
+              aria-hidden
+              className={`text-[var(--tint)] transition-transform duration-300 ${pickingDate ? "rotate-180" : ""}`}
+            >
+              <path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+          </button>
+          {pickingDate ? (
+            <div className="mt-2">
+              <LabelCalendar
+                basePath={`/numbers/${numberId}`}
+                monthAnchor={month}
+                selectedDate={date}
+                today={today}
+                eventsByDate={practiceMap}
+                onSelectDate={(next) => {
+                  setDate(next);
+                  setPickingDate(false);
+                }}
+                onChangeMonth={(diff) => setMonth((current) => addMonths(current, diff))}
+              />
+            </div>
+          ) : null}
+        </div>
 
         <div className="flex items-end gap-2">
           <label className="block flex-1">

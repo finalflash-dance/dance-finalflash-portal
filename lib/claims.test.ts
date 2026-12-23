@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  claimChoices,
   claimDisplayLabel,
+  claimTitle,
   claimVisibleNote,
   freeRanges,
+  isPastStart,
+  remainingRange,
   validateClaim,
   validateClaimTarget,
   type ClaimInfo,
@@ -127,4 +131,43 @@ test("非参加者のナンバー練は名前もメモも伏せる", () => {
     purpose: "自主練",
   });
   assert.equal(claimDisplayLabel(legacyClaim), "自主練");
+});
+
+test("バトル・セッション会のボタンは、申請できる人にだけ出す", () => {
+  assert.deepEqual(claimChoices(false).map((c) => c.usageType), ["genre", "number"]);
+  assert.deepEqual(
+    claimChoices(true).map((c) => c.usageType),
+    ["genre", "number", "battle", "session"],
+  );
+});
+
+test("バトル・セッション会は対象を選ばずに申請でき、用途の名前で出す", () => {
+  assert.deepEqual(validateClaimTarget({ usageType: "battle" }, [], []), { ok: true });
+  assert.equal(claimDisplayLabel(sampleClaim({ usageType: "battle", purpose: "新歓" })), "バトル");
+  assert.equal(claimTitle(sampleClaim({ usageType: "session" })), "セッション会(空き申請)");
+  assert.equal(claimTitle(sampleClaim({ usageType: "legacy", purpose: "自主練" })), "自主練");
+});
+
+const at = (now: string) => ({ today: "2027-01-06", now });
+
+test("今日の空きは、今を10分単位に切り上げた時刻から選べる", () => {
+  const range = { startTime: "13:00", endTime: "17:00" };
+  assert.deepEqual(remainingRange(range, "2027-01-06", at("15:24")), { startTime: "15:30", endTime: "17:00" });
+  assert.deepEqual(remainingRange(range, "2027-01-06", at("15:30")), { startTime: "15:30", endTime: "17:00" });
+  // まだ始まっていない空きと、ほかの日の空きはそのまま
+  assert.deepEqual(remainingRange(range, "2027-01-06", at("09:00")), range);
+  assert.deepEqual(remainingRange(range, "2027-01-07", at("15:24")), range);
+});
+
+test("10分も残っていない今日の空きは、もう選べない", () => {
+  const range = { startTime: "13:00", endTime: "17:00" };
+  assert.deepEqual(remainingRange(range, "2027-01-06", at("16:50")), { startTime: "16:50", endTime: "17:00" });
+  assert.equal(remainingRange(range, "2027-01-06", at("16:51")), null);
+  assert.equal(remainingRange(range, "2027-01-06", at("20:00")), null);
+});
+
+test("送る直前に、過ぎた開始時刻を弾く。確認しているあいだの数分は通す", () => {
+  assert.equal(isPastStart("15:30", "2027-01-06", at("15:34")), false);
+  assert.equal(isPastStart("15:30", "2027-01-06", at("15:40")), true);
+  assert.equal(isPastStart("15:30", "2027-01-07", at("20:00")), false);
 });

@@ -14,7 +14,7 @@ import { SwipeTabs } from "@/components/SwipeTabs";
 import { TabBar } from "@/components/TabBar";
 import { Tour } from "@/components/Tour";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { ROLE_LABELS, isActiveMember } from "@/lib/constants";
+import { canClaimForEvent, isActiveMember, roleLabel } from "@/lib/constants";
 import { VAPID_PUBLIC_KEY, hasSupabaseEnv } from "@/lib/env";
 import { RoleProvider } from "@/lib/role";
 import { RoomsProvider } from "@/lib/rooms";
@@ -80,13 +80,13 @@ export default async function AppLayout({
           {profile ? (
             <HeaderIdentity
               username={profile.username}
-              roleLabel={profile.role !== "member" ? ROLE_LABELS[profile.role] : null}
+              roleLabel={profile.role !== "member" || profile.is_organizer ? roleLabel(profile) : null}
             />
           ) : null}
         </div>
         {/* ? と歯車 (v1.30 §6.7.8)。どちらも同じ丸い浮いたボタン */}
         <div className="flex shrink-0 items-center gap-2">
-          <BellButton unread={unread} />
+          <BellButton unread={unread} countedAt={Date.now()} />
           <HelpButton />
           <SettingsButton />
         </div>
@@ -94,7 +94,7 @@ export default async function AppLayout({
 
 
       {/* 閲覧のみ (v1.30) に書き込みのボタンを出さないため、ロールを配る */}
-      <RoleProvider role={role}>
+      <RoleProvider role={role} canClaimForEvent={profile ? canClaimForEvent(profile) : true}>
         <SchemaProvider v2={schemaV2}>
         <RoomsProvider rooms={rooms}>
           <PullToRefresh>
@@ -117,6 +117,8 @@ export default async function AppLayout({
           vapidPublicKey={VAPID_PUBLIC_KEY}
           // デモ (Supabase 未設定) は現役として出す
           isActiveMember={profile ? isActiveMember(profile.role) : true}
+          userId={profile?.user_id ?? "demo"}
+          mainGenreId={profile?.main_genre_id ?? 1}
         />
       ) : null}
 
