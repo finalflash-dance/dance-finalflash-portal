@@ -264,9 +264,9 @@ export function AttendanceSheet({
       },
       { onConflict: `user_id,${key}` },
     );
-    setPending(false);
 
     if (writeError) {
+      setPending(false);
       if (target.kind === "claim" && isMissingRelation(writeError)) {
         setError("出欠の保存にはデータベース更新(0034)の適用が必要です。");
         return;
@@ -286,11 +286,13 @@ export function AttendanceSheet({
         .in("slot_id", others);
     }
 
+    // 読み直してから入力欄を閉じる。先に閉じると、欠席を登録した直後に「参加」が選ばれて見える (v1.93)
+    await load();
+    setPending(false);
     setDraftStatus(null);
     setDraftTime("");
     setDraftReason("");
     showToast(`${STATUS_WORD[status]}で登録しました`);
-    load();
   }
 
   async function reset() {
@@ -311,15 +313,16 @@ export function AttendanceSheet({
           : target.kind === "claim"
             ? await remove.eq("claim_id", target.id)
             : await remove.eq("number_event_id", target.id);
-    setPending(false);
 
     if (deleteError) {
+      setPending(false);
       setError(dbErrorMessage("取り消せませんでした", deleteError));
       return;
     }
+    await load();
+    setPending(false);
     setDraftStatus(null);
     if (byDefault) showToast("参加に戻しました");
-    load();
   }
 
   /** 「参加」を押した。最初から参加の練習では行を作らず、欠席などの行を消して戻す (v1.93) */
