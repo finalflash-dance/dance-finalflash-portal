@@ -86,6 +86,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `app/globals.css` | — | 色のトークン(ライト/ダーク)、共通のアニメーション |
 | `app/manifest.ts` | `/manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン |
 | `app/(public)/login`・`signup` | `/login` `/signup` | ログインと新規登録 |
+| `app/(public)/number-invite/[token]` | `/number-invite/…` | ナンバーの招待リンクから参加する画面(ログインが要る) |
 | `app/(app)/layout.tsx` | ログイン後の全画面 | ヘッダー(ベル・?・歯車)、下のタブバー、初回ツアー、起動時の案内 |
 | `app/(app)/(calendar)/page.tsx` | `/` | **ホーム**。サーバーで予定・コマ・締切などを並列に取り、`CalendarHome.tsx` に渡す |
 | `app/(app)/(calendar)/CalendarHome.tsx` | 〃 | ホームの操作部分(今日・自主練できる部屋・週の帯・その日の予定・絞り込み) |

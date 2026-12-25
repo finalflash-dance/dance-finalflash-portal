@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getCurrentProfile } from "@/lib/auth/session";
+import { safeNextPath } from "@/lib/login-next";
 
 import { LoginScreen } from "./LoginScreen";
 
@@ -14,13 +15,15 @@ import { LoginScreen } from "./LoginScreen";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ username?: string; error?: string }>;
+  searchParams: Promise<{ username?: string; error?: string; next?: string }>;
 }) {
-  if (await getCurrentProfile()) redirect("/");
-  const { username, error } = await searchParams;
+  const { username, error, next } = await searchParams;
+  const nextPath = safeNextPath(next) ?? "/";
+  if (await getCurrentProfile()) redirect(nextPath);
   return (
     <LoginScreen
       initialUsername={username ?? ""}
+      nextPath={nextPath}
       error={error === "profile" ? "プロフィールが見つかりませんでした。3役に確認してください。" : null}
     />
   );

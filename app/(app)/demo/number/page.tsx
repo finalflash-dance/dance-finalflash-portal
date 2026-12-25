@@ -32,6 +32,8 @@ export default async function DemoNumber({
       ]}
       currentUserId={DEMO_USER_ID}
       isAdmin={asAdmin}
+      initialInvite={asMember || asAdmin ? undefined : null}
+      demo
     />
   );
 }

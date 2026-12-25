@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { SetupNotice } from "@/components/SetupNotice";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
+import { readNumberInvite } from "@/lib/number-invites";
 import { isMissingRelation } from "@/lib/schema-errors";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeTime } from "@/lib/time";
@@ -126,6 +127,10 @@ export default async function NumberDetailPage({
       })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
+  // 招待リンク (0044)。service role で読むので、**主催のときだけ読む**
+  const invite =
+    row.owner_id === profile.user_id ? await readNumberInvite(id).catch(() => undefined) : undefined;
+
   return (
     <NumberDetailClient
       number={{
@@ -144,6 +149,7 @@ export default async function NumberDetailPage({
       events={events}
       currentUserId={profile.user_id}
       isAdmin={profile.role === "admin"}
+      initialInvite={invite}
     />
   );
 }
