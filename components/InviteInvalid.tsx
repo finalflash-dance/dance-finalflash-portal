@@ -9,9 +9,12 @@ import { pillSecondaryButtonClass } from "@/components/ui";
 export function InviteInvalid({
   title = "この招待URLは使えません",
   message = "期限が切れたか、止められています。3役に新しいURLをもらってください。",
+  action = { href: "/login", label: "ログイン画面へ" },
 }: {
   title?: string;
   message?: string;
+  /** 下のボタン。ナンバーの招待リンク (v1.95) はログイン済みで開くのでホームへ */
+  action?: { href: string; label: string };
 }) {
   return (
     <div className="fixed inset-0 flex flex-col bg-[var(--background)]">
@@ -25,8 +28,8 @@ export function InviteInvalid({
         <p className="mt-3 text-[17px] text-[var(--muted)]">{message}</p>
       </div>
       <div className="mx-auto w-full max-w-sm px-5 pb-[calc(env(safe-area-inset-bottom)+20px)]">
-        <Link href="/login" className={pillSecondaryButtonClass}>
-          ログイン画面へ
+        <Link href={action.href} className={pillSecondaryButtonClass}>
+          {action.label}
         </Link>
       </div>
     </div>

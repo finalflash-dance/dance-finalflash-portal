@@ -23,6 +23,7 @@ import { GENRES, GENRE_BY_ID } from "@/lib/constants";
 import { formatSpanRange, spansMidnight } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
 import { splitMemberName } from "@/lib/member-name";
+import type { NumberInvite } from "@/lib/number-invites";
 import { numberColor, performanceCountdown, practicesByDate } from "@/lib/numbers";
 import { useCanWrite, useRole } from "@/lib/role";
 import { createClient } from "@/lib/supabase/client";
@@ -37,13 +38,14 @@ import {
 } from "@/lib/time";
 
 import { AttendanceTable } from "./AttendanceTable";
+import { InviteSheet } from "./InviteSheet";
 
 /**
  * ナンバー詳細 (SPEC.md §6.3 / §6.7.12 / v1.56)
  *
  * - ① メンバー → ② 練習予定 → ③ 出欠表 の3段階で状況を見渡せる
  * - 日程: メンバーは閲覧のみ。owner は追加/編集/削除
- * - メンバー: owner は名簿から追加/削除。メンバーは自分の脱退のみ
+ * - メンバー: owner は名簿から追加/削除・招待リンク (v1.95)。メンバーは自分の脱退のみ
  * - 参加外の 3役(admin) は閲覧専用(「3役閲覧モード(参加外)」)
  *
  * 書き込みはすべて RLS 経由。`mod_nevents` と `ins_nmembers` が owner を、
@@ -85,12 +87,17 @@ export function NumberDetailClient({
   events,
   currentUserId,
   isAdmin = false,
+  initialInvite,
+  demo = false,
 }: {
   number: NumberInfo;
   members: Member[];
   events: NumberEvent[];
   currentUserId: string;
   isAdmin?: boolean;
+  /** 今の招待リンク (v1.95)。undefined は主催でないか 0044 が未適用で、ボタンを出さない */
+  initialInvite?: NumberInvite | null;
+  demo?: boolean;
 }) {
   const canWrite = useCanWrite();
   const role = useRole();
@@ -105,6 +112,8 @@ export function NumberDetailClient({
     isOwner && members.length <= 1 && events.length === 0 ? "members" : "events",
   );
   const [error, setError] = useState<string | null>(null);
+  // タブを移っても、作ったリンクを覚えておく
+  const [invite, setInvite] = useState(initialInvite);
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
@@ -171,6 +180,9 @@ export function NumberDetailClient({
           members={members}
           isOwner={isOwner}
           currentUserId={currentUserId}
+          invite={invite}
+          onInviteChange={setInvite}
+          demo={demo}
           onError={setError}
         />
       )}
@@ -810,6 +822,10 @@ function EventEditor({
   );
 }
 
+/** 「メンバーを追加」「招待リンク」。並べて入らない幅では縦に積む */
+const memberActionClass =
+  "flex h-[50px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--fill)] px-3 text-[17px] font-semibold text-[var(--tint)] active:opacity-70";
+
 /**
  * メンバー管理 (SPEC §6.3)
  *
@@ -822,12 +838,18 @@ function MembersTab({
   members,
   isOwner,
   currentUserId,
+  invite,
+  onInviteChange,
+  demo,
   onError,
 }: {
   number: NumberInfo;
   members: Member[];
   isOwner: boolean;
   currentUserId: string;
+  invite: NumberInvite | null | undefined;
+  onInviteChange: (invite: NumberInvite | null) => void;
+  demo: boolean;
   onError: (message: string | null) => void;
 }) {
   const router = useRouter();
@@ -840,6 +862,7 @@ function MembersTab({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   /** 「メンバーを追加」の窓 (Figma C4) */
   const [adding, setAdding] = useState(false);
+  const [inviting, setInviting] = useState(false);
 
   // 名簿は owner が「追加」を開いたときだけ取りに行く。
   // 閲覧しかしないメンバーには不要なクエリなので既定では引かない
@@ -962,16 +985,26 @@ function MembersTab({
   return (
     <div className="space-y-5">
       {isOwner ? (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--fill)] text-[17px] font-semibold text-[var(--tint)] active:opacity-70"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 20a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6" />
-          </svg>
-          メンバーを追加
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className={memberActionClass}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 20a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6" />
+            </svg>
+            メンバーを追加
+          </button>
+          {invite !== undefined ? (
+            <button type="button" onClick={() => setInviting(true)} className={memberActionClass}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
+              </svg>
+              招待リンク
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <section>
@@ -1036,6 +1069,17 @@ function MembersTab({
           })}
         </ul>
       </section>
+
+      {isOwner && inviting && invite !== undefined ? (
+        <InviteSheet
+          numberId={number.id}
+          numberName={number.name}
+          invite={invite}
+          onChange={onInviteChange}
+          onClose={() => setInviting(false)}
+          demo={demo}
+        />
+      ) : null}
 
       {isOwner && adding ? (
         <Sheet

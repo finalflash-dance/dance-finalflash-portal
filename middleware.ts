@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabaseEnv } from "@/lib/env";
+import { safeNextPath } from "@/lib/login-next";
 
 /**
  * セッション更新と未ログインリダイレクト (SPEC.md §7)
@@ -105,6 +106,9 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
+    // ナンバーの招待リンクは、ログインのあとに戻す (v1.95)
+    const next = safeNextPath(pathname);
+    if (next) url.searchParams.set("next", next);
     return NextResponse.redirect(url);
   }
 
