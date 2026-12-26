@@ -250,7 +250,7 @@ export function HelpButton() {
                 <>
                   <HelpCard title="出欠を登録" icon="M9 11l3 3 8-8">
                     <div className="grid grid-cols-4 gap-1.5 text-center text-[12px] font-semibold" aria-hidden>
-                      <span className="rounded-xl py-2.5 text-white" style={{ backgroundColor: "var(--status-present-solid)" }}>✓ 出席</span>
+                      <span className="rounded-xl py-2.5 text-white" style={{ backgroundColor: "var(--status-present-solid)" }}>✓ 参加</span>
                       <span className="rounded-xl bg-[var(--background)] py-2.5 text-[var(--status-partial-fg)]">⏰ 遅刻</span>
                       <span className="rounded-xl bg-[var(--background)] py-2.5 text-[var(--status-partial-fg)]">↩ 早退</span>
                       <span className="rounded-xl bg-[var(--background)] py-2.5 text-[var(--status-absent-fg)]">✕ 欠席</span>
@@ -267,7 +267,7 @@ export function HelpButton() {
                         <span className="rounded-full bg-[var(--fill)] px-2 py-0.5">体調不良</span>
                       </div>
                     </div>
-                    <p className="text-[13px] text-[var(--muted)]">予定を押すと開きます。遅刻・早退・欠席は理由も添えられます。</p>
+                    <p className="text-[13px] text-[var(--muted)]">1月からの練習は、最初から参加になっています。来られないときや遅れるときだけ、予定を押して変えます。理由も添えられます。</p>
                   </HelpCard>
 
                   <HelpCard title="練習メモ(誰でも編集)" icon="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z">

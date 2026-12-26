@@ -1,8 +1,8 @@
 /**
  * 出欠管理 (SPEC.md §6.4.2)
  *
- * 「行が無い人 = 出席」が大前提。既定行を作らないので、参加者名簿と
- * `attendances` を突き合わせて初めて一覧が作れる。
+ * 既定の行は作らない。参加者名簿と `attendances` を突き合わせて初めて一覧が作れる。
+ * 行が無い人の読み方は練習の日付で決まる (`attendsByDefault`。v1.93)。
  *
  * **認可は RLS が持っている** (`mod_att` が「自分の出欠のみ・かつ参加者のみ」を
  * DB で強制し、`sel_att` がナンバー練の出欠を非メンバーから隠す)。
@@ -10,7 +10,18 @@
  */
 
 import { fromMinutes, toMinutes } from "@/lib/time";
-import type { AttendanceStatus, TimeString } from "@/lib/types";
+import type { AttendanceStatus, DateString, TimeString } from "@/lib/types";
+
+/**
+ * この日からの練習は、答えていない人 (行が無い人) を参加として扱う (SPEC §6.4.2 / v1.93)。
+ * これより前の練習では「未回答」のまま。
+ */
+export const ATTEND_BY_DEFAULT_FROM = "2027-01-01";
+
+/** 行が無い人を参加として扱う練習か。date は練習が始まる日 */
+export function attendsByDefault(date: DateString): boolean {
+  return date >= ATTEND_BY_DEFAULT_FROM;
+}
 
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
   present: "出席",
@@ -40,7 +51,7 @@ export interface AttendanceRow {
  * 押すだけで入る理由 (SPEC §6.4.2 / v1.33)。毎回打つのは面倒で、
  * 結局書かれなくなるので、よくあるものを並べておく
  */
-export const ATTENDANCE_REASON_PRESETS = ["授業", "バイト", "体調不良", "就活", "用事"] as const;
+export const ATTENDANCE_REASON_PRESETS = ["授業", "バイト", "体調不良", "就活", "ジャンル被り", "用事"] as const;
 
 /** 理由の長さの上限。DB の CHECK (0024) と同じ */
 export const ATTENDANCE_REASON_MAX = 40;
@@ -48,39 +59,54 @@ export const ATTENDANCE_REASON_MAX = 40;
 export interface Participant {
   userId: string;
   username: string;
-  /** 行が無ければ null = 未回答 (v1.36。それまでは出席扱い) */
+  /** 登録した行。無ければ null */
   attendance: AttendanceRow | null;
-}
-
-/** 一覧に出す表示。「出席」「欠席」「遅刻 15:00」「早退 15:00」/ 行が無ければ「未回答」 */
-export function formatAttendance(row: AttendanceRow | null, unansweredLabel = "未回答"): string {
-  if (!row) return unansweredLabel;
-  const label = ATTENDANCE_LABELS[row.status];
-  return row.timeValue ? `${label} ${row.timeValue}` : label;
+  /** 画面に出す状態。行が無い人は、最初から参加の練習なら present、そうでなければ null = 未回答 */
+  status: AttendanceStatus | null;
 }
 
 /**
- * 参加者名簿と出欠行を突き合わせる。
- * 未登録(=出席)を先に、登録済みを後ろにまとめると、
- * 「誰が来られないのか」を上から探さずに済む。
+ * 参加者名簿と出欠行を突き合わせる。byDefault なら、行が無い人を参加とする。
  */
 export function buildParticipants(
   people: { userId: string; username: string }[],
   attendances: AttendanceRow[],
+  byDefault: boolean,
 ): Participant[] {
   const byUser = new Map(attendances.map((row) => [row.userId, row]));
   return people
-    .map((person) => ({
-      userId: person.userId,
-      username: person.username,
-      attendance: byUser.get(person.userId) ?? null,
-    }))
+    .map((person) => {
+      const attendance = byUser.get(person.userId) ?? null;
+      return {
+        userId: person.userId,
+        username: person.username,
+        attendance,
+        status: attendance?.status ?? (byDefault ? ("present" as const) : null),
+      };
+    })
     .sort((a, b) => {
       // 来られない人 → 未回答 → 出席 の順。誰が来られないかを上から探さずに済む
       const rank = (p: Participant) =>
-        !p.attendance ? 1 : p.attendance.status === "present" ? 2 : 0;
+        !p.status ? 1 : p.status === "present" ? 2 : 0;
       return rank(a) - rank(b) || a.username.localeCompare(b.username, "ja");
     });
+}
+
+/** 人数の帯のまとまり。遅刻と早退は「一部だけ出る」としてまとめる */
+export type AttendanceBucket = "present" | "partial" | "absent" | "none";
+
+export function attendanceBucket(status: AttendanceStatus | null): AttendanceBucket {
+  if (!status) return "none";
+  if (status === "present" || status === "absent") return status;
+  return "partial";
+}
+
+export function countAttendance(
+  list: readonly { status: AttendanceStatus | null }[],
+): Record<AttendanceBucket, number> {
+  const counts: Record<AttendanceBucket, number> = { present: 0, partial: 0, absent: 0, none: 0 };
+  for (const { status } of list) counts[attendanceBucket(status)] += 1;
+  return counts;
 }
 
 /**

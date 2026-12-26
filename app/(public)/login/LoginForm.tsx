@@ -14,7 +14,7 @@ import {
  * ログインフォーム (SPEC.md §3.3)
  * username + マイパスワードを POST /api/auth/login に送る。
  */
-export function LoginForm({ initialUsername }: { initialUsername: string }) {
+export function LoginForm({ initialUsername, nextPath }: { initialUsername: string; nextPath: string }) {
   const router = useRouter();
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
@@ -41,7 +41,7 @@ export function LoginForm({ initialUsername }: { initialUsername: string }) {
 
       // Server Component 側のキャッシュを捨ててから遷移する
       router.refresh();
-      router.push("/");
+      router.push(nextPath);
     } catch {
       setError("通信に失敗しました。電波状況を確認してください。");
     } finally {

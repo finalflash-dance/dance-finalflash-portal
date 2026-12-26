@@ -19,7 +19,7 @@ export type Role = "ob" | "member" | "coordinator" | "admin" | "viewer";
 export type SlotStatus = "genre" | "open" | "unavailable";
 export type ReservationStatus = "active" | "cancelled";
 export type ImportFileStatus = "pending" | "confirmed";
-/** present = 出席と答えた (v1.36)。行が無い人は「未回答」 */
+/** present = 出席と答えた (v1.36)。行が無い人は、2027年1月からの練習では参加、それより前は「未回答」(v1.93) */
 export type AttendanceStatus = "present" | "absent" | "late" | "leave_early";
 export type NotificationType =
   | "number_added"

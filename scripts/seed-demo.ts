@@ -62,7 +62,7 @@ const NAMES = [
   "美月", "大翔", "紬", "陸斗", "心春", "朝陽", "花音", "奏", "琴葉", "優希",
 ];
 
-const REASONS = ["授業", "バイト", "体調不良", "就活", "用事", null, null];
+const REASONS = ["授業", "バイト", "体調不良", "就活", "ジャンル被り", "用事", null, null];
 // 空き申請のメモ (v1.57 から用途はジャンル練かナンバー練だけ。メモは任意)
 const CLAIM_PURPOSES = ["振り入れ", "動画撮影", "通し", "基礎練", null];
 
@@ -470,7 +470,7 @@ async function seed(sql: postgres.Sql): Promise<string> {
     seenSlotTime.add(key);
     for (const m of active) {
       if (m.mainGenreId !== s.genre_id && !m.subgenres.includes(s.genre_id!)) continue;
-      // 来られない人に加え、4割ほどは「出席」と答えている (v1.36)。残りは未回答
+      // 来られない人に加え、4割ほどは「出席」と答えている (v1.36)。残りは未回答 (1月からの練習では参加。v1.93)
       const r = rand();
       if (r > 0.55) continue;
       const status = r < 0.07 ? "absent" : r < 0.1 ? "late" : r < 0.12 ? "leave_early" : "present";

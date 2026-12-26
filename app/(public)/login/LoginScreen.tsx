@@ -15,7 +15,16 @@ const lightPill =
 const darkPill =
   "flex h-[52px] w-full items-center justify-center rounded-full border border-white/15 bg-white/[0.14] px-5 text-[17px] font-semibold text-white backdrop-blur-xl transition-opacity active:opacity-70";
 
-export function LoginScreen({ initialUsername, error }: { initialUsername: string; error: string | null }) {
+export function LoginScreen({
+  initialUsername,
+  error,
+  nextPath,
+}: {
+  initialUsername: string;
+  error: string | null;
+  /** ログインのあとに開く画面 (ふだんはホーム。ナンバーの招待リンクから来たらそこ。v1.95) */
+  nextPath: string;
+}) {
   const [sheet, setSheet] = useState<"password" | "help" | null>(initialUsername ? "password" : null);
 
   return (
@@ -37,7 +46,11 @@ export function LoginScreen({ initialUsername, error }: { initialUsername: strin
       </div>
       <div className="mx-auto w-full max-w-sm space-y-3 px-5 pb-[calc(env(safe-area-inset-bottom)+20px)]">
         <ErrorMessage>{error}</ErrorMessage>
-        <PasskeyAction mode="signin" buttonClassName={lightPill} />
+        <PasskeyAction
+          mode="signin"
+          buttonClassName={lightPill}
+          onSuccess={() => window.location.replace(nextPath)}
+        />
         <button type="button" onClick={() => setSheet("password")} className={darkPill}>
           パスワードでログイン
         </button>
@@ -53,7 +66,7 @@ export function LoginScreen({ initialUsername, error }: { initialUsername: strin
       {sheet === "password" ? (
         <Sheet title="パスワードでログイン" onClose={() => setSheet(null)}>
           <div className="text-[var(--foreground)]">
-            <LoginForm initialUsername={initialUsername} />
+            <LoginForm initialUsername={initialUsername} nextPath={nextPath} />
           </div>
         </Sheet>
       ) : sheet === "help" ? (
