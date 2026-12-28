@@ -70,6 +70,15 @@ export function cronSecret(): string | undefined {
 }
 
 /**
+ * スプレッドシートなど外からの読み取り用の鍵 (SPEC §8.18)。**サーバー専用**。
+ * 短い鍵は推測されうるので、32文字より短ければ未設定と同じに扱う
+ */
+export function sheetApiKey(): string | undefined {
+  const key = (process.env.SHEET_API_KEY ?? "").trim();
+  return key.length >= 32 ? key : undefined;
+}
+
+/**
  * Web Push の公開鍵 (SPEC §6.6)。**ブラウザに渡す前提の値**で、秘密ではない。
  * 購読を作るときに `applicationServerKey` として要る。
  */

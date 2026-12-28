@@ -249,7 +249,7 @@ async function getGenrePracticeEvents(
 }
 
 /** まとめのために部屋の並び順を添えたもの。MyEvent 自体は汚さない */
-interface GenreEvent {
+export interface GenreEvent {
   roomSortOrder: number;
   event: MyEvent;
 }
@@ -267,8 +267,10 @@ interface GenreEvent {
  *
  * 代表の id は**並べ替えて先頭のもの**に固定する。ics の UID に使うため、
  * 取得順で変わると購読側で予定が消えて再登場してしまう (SPEC §10)。
+ *
+ * スプレッドシート用の読み取り (lib/genre-schedule-server.ts。v1.96) も同じまとめ方を使う。
  */
-function mergeSameTimeGenreEvents(entries: GenreEvent[]): MyEvent[] {
+export function mergeSameTimeGenreEvents(entries: GenreEvent[]): MyEvent[] {
   const groups = new Map<string, GenreEvent[]>();
   for (const entry of entries) {
     const { date, startTime, endTime, genreCode } = entry.event;

@@ -111,6 +111,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `generation-periods`・`generation-periods/delete` | 公式練の対象期の期間の保存・削除。公開済みの練習が変わるときは対象の人に通知する |
 | `push/subscribe`・`unsubscribe` | 端末の通知登録 |
 | `cal/[token]`・`cal/regenerate` | カレンダー購読用の .ics を返す / 購読URLの作り直し |
+| `sheet/schedule` | スプレッドシートが読む、ジャンルの練習日程と出欠(鍵が要る。読み取り専用) |
 | `cron/reminders` | 毎朝7時のリマインド(今日の予定・締切) |
 | `health` | 毎晩 DB を軽く叩いて、Supabase の無料枠が休止しないようにする |
 | `admin/…` | 3役の操作(ユーザー削除・パスワード再設定・一括 OB 化など) |
@@ -144,6 +145,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `auth/session.ts`・`guard.ts` | ログイン中の本人の取得、API の権限チェック |
 | `auth/email.ts`・`username.ts`・`token.ts` | メールを使わないための仮メール作成、ユーザーIDの組み立て、購読URL用の乱数 |
 | `events.ts` | **自分の予定を集める中心の関数**(公式練・申請・ナンバー・スタ練・イベント・締切)。ホームと購読カレンダーの両方が使う |
+| `genre-schedule.ts`・`genre-schedule-server.ts` | 1つのジャンルの練習日程と出欠を、スプレッドシート用にまとめる(組み立て / DB からの読み出し) |
 | `event-display.ts` | 予定の色・短い名前・日ごとへの分け方 |
 | `ics.ts` | 予定をカレンダーアプリ用の .ics 形式に書き出す |
 | `push.ts`・`push-client.ts` | 通知を送る(サーバー)/ 端末を登録する(ブラウザ) |
@@ -159,6 +161,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `home-layout.ts` | ホームの欄の並びと表示/非表示 (端末に保存) |
 | `rate-limit.ts` | ログイン・登録・権限追加の試行回数の制限。DB (`rate_limits` テーブル) で数えるので、サーバーが複数あっても効く |
 | `cron-auth.ts` | Cron からの呼び出しかどうかの確認 |
+| `api-key.ts` | スプレッドシート用の鍵の確認 |
 | `use-live-refresh.ts`・`refresh-signal.ts`・`nav-direction.ts` | 鍵のボードの自動更新、引っぱって更新の合図、タブ移動の向き |
 
 ### 3.5 そのほか
