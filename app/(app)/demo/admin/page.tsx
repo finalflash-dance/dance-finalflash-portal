@@ -11,5 +11,15 @@ export default function DemoAdmin() {
     displayName: row.display_name as string,
     role: row.role as AdminUser["role"],
   }));
-  return <AdminClient currentUserId={users[0]?.userId ?? ""} initialUsers={users} loadError={null} />;
+  const lead = users.find((user) => user.role === "member" && user.mainGenreId === 1);
+  return (
+    <AdminClient
+      currentUserId={users[0]?.userId ?? ""}
+      initialUsers={users}
+      initialGenreLeads={
+        lead ? [{ genreId: 1, userId: lead.userId, username: lead.username }] : []
+      }
+      loadError={null}
+    />
+  );
 }

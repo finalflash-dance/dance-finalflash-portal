@@ -33,7 +33,22 @@ export default function DemoNumbers() {
           {
             id: 1,
             code: "BREAK",
+            leads: [{ userId: DEMO_USER_ID, username: "22BREAKたろう" }],
+            showcases: [
+              {
+                id: "sc1", genreId: 1, name: "追いコン BREAK", performanceDate: addDays(today, 60),
+                choreographers: [
+                  { userId: "demo-choreo", username: "23BREAKじろう" },
+                  { userId: "demo-other", username: "23POPはなこ" },
+                ],
+              },
+            ],
             practices: [
+              {
+                id: "s3", date: addDays(today, 3), startTime: "18:00", endTime: "20:00",
+                place: "スタジオA", note: "振り入れ", targetGenerations: null,
+                createdBy: "demo-other", createdByName: "23POPはなこ", showcaseId: "sc1",
+              },
               {
                 id: "s1", date: addDays(today, 5), startTime: "20:00", endTime: "22:00",
                 place: "スタジオB", note: null, targetGenerations: null,
@@ -45,16 +60,24 @@ export default function DemoNumbers() {
           {
             id: 3,
             code: "POP",
+            leads: [],
+            showcases: [
+              {
+                id: "sc2", genreId: 3, name: "追いコン POP", performanceDate: addDays(today, 60),
+                choreographers: [],
+              },
+            ],
             practices: [
               {
                 id: "s2", date: addDays(today, 9), startTime: "18:00", endTime: "20:00",
                 place: "スタジオA", note: "ショーケースの通し", targetGenerations: null,
-                createdBy: "demo-other", createdByName: "23POPはなこ",
+                createdBy: "demo-other", createdByName: "23POPはなこ", showcaseId: "sc2",
               },
             ],
           },
         ]}
         generations={[25, 24, 23, 22]}
+        viewer={{ userId: DEMO_USER_ID, role: "member", leadGenreIds: [1] }}
       />
     </main>
   );

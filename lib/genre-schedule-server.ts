@@ -15,6 +15,7 @@ import {
   sortSchedule,
 } from "@/lib/genre-schedule";
 import { isMissingRelation } from "@/lib/schema-errors";
+import { type ShowcasePerson, loadShowcaseChoreographers, withChoreographers } from "@/lib/showcases";
 import { selectAll } from "@/lib/supabase/select-all";
 import { normalizeTime } from "@/lib/time";
 import type { AttendanceStatus, DateString, EventAnswerStatus } from "@/lib/types";
@@ -66,9 +67,27 @@ export async function loadGenreSchedule(
     return found;
   };
 
+  // ほかのジャンルから入ったコレオも、その枠の練習の対象に入れる (§3.10)
+  const choreographers = new Map<string, Promise<ShowcasePerson[]>>();
+  const choreographersOf = (showcaseId: string | null | undefined) => {
+    if (!showcaseId) return Promise.resolve([]);
+    let found = choreographers.get(showcaseId);
+    if (!found) {
+      found = loadShowcaseChoreographers(admin, showcaseId).then((result) => {
+        if (result.error) throw new Error(result.error.message);
+        return result.people;
+      });
+      choreographers.set(showcaseId, found);
+    }
+    return found;
+  };
+
   const items = await Promise.all(
-    [...slots, ...studios, ...claims, ...events].map(async ({ sourceIds, generations, ...item }) => {
-      const audience = await audienceOf(generations, item.date);
+    [...slots, ...studios, ...claims, ...events].map(async ({ sourceIds, generations, showcaseId, ...item }) => {
+      const audience = withChoreographers(
+        await audienceOf(generations, item.date),
+        await choreographersOf(showcaseId),
+      );
       return {
         ...item,
         people:
@@ -89,6 +108,8 @@ type Draft = Omit<ScheduleItem, "people"> & {
   /** 出欠の行を引く元の id。先頭が代表 */
   sourceIds: string[];
   generations: number[] | null;
+  /** ショーケースの枠 (0045 の列が無い DB では undefined) */
+  showcaseId?: string | null;
 };
 
 async function loadSlots(
@@ -161,7 +182,8 @@ async function loadStudios(
 ): Promise<Draft[]> {
   const { data, error } = await admin
     .from("genre_practices")
-    .select("id, date, start_time, end_time, place, target_generations")
+    // showcase_id は 0045 から。列を名指しすると無い DB で読めなくなるので全部読む
+    .select("*")
     .eq("genre_id", genre.id)
     .gte("date", from)
     .lte("date", to);
@@ -175,10 +197,12 @@ async function loadStudios(
       end_time: string;
       place: string;
       target_generations: number[] | null;
+      showcase_id?: string | null;
     }[]
   ).map((row) => ({
     ids: [`studio:${row.id}`],
     sourceIds: [row.id],
+    showcaseId: row.showcase_id,
     generations: row.target_generations,
     kind: "studio",
     title: `${genre.code}スタ練`,
@@ -200,7 +224,7 @@ async function loadClaims(
   const { data, error } = await selectAll((rowFrom, rowTo) =>
     admin
       .from("claims")
-      .select("id, start_time, end_time, slots!inner(date, published, rooms(name))")
+      .select("*, slots!inner(date, published, rooms(name))")
       .eq("usage_type", "genre")
       .eq("genre_id", genre.id)
       .eq("slots.published", true)
@@ -216,11 +240,13 @@ async function loadClaims(
       id: string;
       start_time: string;
       end_time: string;
+      showcase_id?: string | null;
       slots: { date: DateString; rooms: { name: string } | null };
     }[]
   ).map((row) => ({
     ids: [`claim:${row.id}`],
     sourceIds: [row.id],
+    showcaseId: row.showcase_id,
     generations: null,
     kind: "claim",
     title: `${genre.code}練(空き申請)`,

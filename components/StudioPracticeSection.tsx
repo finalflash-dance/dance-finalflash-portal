@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AttendanceSheet } from "@/components/AttendanceSheet";
+import { ShowcaseSection } from "@/components/ShowcaseSection";
 import {
   ErrorMessage,
   buttonClass,
@@ -17,6 +18,12 @@ import {
 import { confirmAction } from "@/lib/confirm";
 import { formatSpanRange, spansMidnight } from "@/lib/day-span";
 import { dbErrorMessage } from "@/lib/error-message";
+import {
+  canEditShowcasePractice,
+  type Showcase,
+  type ShowcasePerson,
+  type ShowcaseViewer,
+} from "@/lib/showcases";
 import { createClient } from "@/lib/supabase/client";
 import { showToast } from "@/lib/toast";
 import {
@@ -24,6 +31,7 @@ import {
   formatDateLabel,
   normalizeDateInput,
   normalizeTimeInput,
+  todayInTokyo,
 } from "@/lib/time";
 
 /**
@@ -32,7 +40,8 @@ import {
  * 公式練とは別に、ジャンルの有志がスタジオを取って行う練習と、
  * 学内の空き枠から申請されたジャンル練を統合表示する。
  *
- * 直せる・取り消せるのは登録/申請した本人だけ。
+ * 直せる・取り消せるのは登録/申請した本人だけ。ただしショーケースの枠 (§3.10 / v1.97) に
+ * 入った練習は、部門長・コレオ・3役なら誰が足したものでも扱える。
  */
 
 export interface StudioPractice {
@@ -48,7 +57,13 @@ export interface StudioPractice {
   createdByName: string;
   /** 外部スタジオのスタ練か学内空き申請か */
   source?: "studio" | "claim";
+  /** ショーケースの枠 (0045)。入っていなければ null */
+  showcaseId?: string | null;
 }
+
+/** 書き込みが0件で返ったとき。開いているあいだにコレオから外れた・先に消されたなど */
+const NOT_EDITABLE =
+  "変えられませんでした。先に消されたか、権限が変わっています。画面を更新してください。";
 
 export function StudioPracticeSection({
   genreCode,
@@ -56,6 +71,10 @@ export function StudioPracticeSection({
   practices,
   generations,
   currentUserId,
+  member = true,
+  showcases = null,
+  leads = [],
+  viewer,
   tour = false,
 }: {
   genreCode: string;
@@ -65,6 +84,13 @@ export function StudioPracticeSection({
   /** 対象期の候補 (現役に実在する期。新しい順) */
   generations: number[];
   currentUserId: string;
+  /** 自分のジャンルか。false (ほかのジャンルのコレオ・部門長) は枠の練習だけ足せる */
+  member?: boolean;
+  /** このジャンルのショーケースの枠。null = 0045 の無い DB (欄を出さない) */
+  showcases?: Showcase[] | null;
+  /** このジャンルの部門長 */
+  leads?: ShowcasePerson[];
+  viewer: ShowcaseViewer;
   /** 初回ツアーの吹き出しを付ける欄か (並んだ欄の最初だけ) */
   tour?: boolean;
 }) {
@@ -79,12 +105,33 @@ export function StudioPracticeSection({
   const [note, setNote] = useState("");
   /** null = 全期対象。公式練と同じ約束 */
   const [targets, setTargets] = useState<number[] | null>(null);
+  /** 入れるショーケースの枠。null = 枠に入れない */
+  const [showcaseId, setShowcaseId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 出欠管理窓を開いているスタ練 (v1.24)。行をタップして開く */
   const [attending, setAttending] = useState<StudioPractice | null>(null);
+  const attendingShowcase = showcases?.find((s) => s.id === attending?.showcaseId);
+
+  const today = todayInTokyo();
+  const editable = (showcases ?? []).filter((s) => canEditShowcasePractice(viewer, s, today));
+  const showcaseById = new Map((showcases ?? []).map((s) => [s.id, s]));
+  // 枠に入れない練習は、そのジャンルの人の自分の練習だけ
+  const canBePlain = member && (editing === null || editing.createdBy === currentUserId);
+  const chosen = showcaseId ? showcaseById.get(showcaseId) : undefined;
+  const afterPerformance = chosen !== undefined && date > chosen.performanceDate;
+
+  /** その練習を直す・消すボタンを出すか。RLS (0045) と同じ条件 */
+  function canEdit(practice: StudioPractice): boolean {
+    if (!practice.showcaseId) return practice.createdBy === currentUserId;
+    // 枠に入っていても、部屋を押さえた本人は申請を取り消せる
+    if (practice.source === "claim" && practice.createdBy === currentUserId) return true;
+    return editable.some((s) => s.id === practice.showcaseId);
+  }
 
   const valid =
+    !afterPerformance &&
+    (canBePlain || showcaseId !== null) &&
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) &&
@@ -99,8 +146,16 @@ export function StudioPracticeSection({
     setPlace("");
     setNote("");
     setTargets(null);
+    setShowcaseId(null);
     setEditing(null);
     setOpen(false);
+  }
+
+  function startNew() {
+    setError(null);
+    // ほかのジャンルの人は枠に入れるしかないので、最初から選んでおく
+    setShowcaseId(member ? null : (editable[0]?.id ?? null));
+    setOpen(true);
   }
 
   /** 既存の内容を欄に載せて開く (v1.25) */
@@ -113,6 +168,7 @@ export function StudioPracticeSection({
     setPlace(practice.place);
     setNote(practice.note ?? "");
     setTargets(practice.targetGenerations);
+    setShowcaseId(practice.showcaseId ?? null);
     setOpen(true);
   }
 
@@ -143,24 +199,31 @@ export function StudioPracticeSection({
       place: place.trim(),
       note: note.trim() || null,
       target_generations: targets,
+      // 0045 の無い DB には列が無いので送らない
+      ...(showcases ? { showcase_id: showcaseId } : {}),
     };
-    // RLS が genre_id = 自分のジャンル と created_by = auth.uid() を要求する。
-    // ここで genreId を渡しても、他ジャンルには書けない
-    const { error: writeError } = editing
+    // RLS が genre_id = 自分のジャンル (枠に入れるなら、その枠を扱えること) と
+    // created_by = auth.uid() を要求する。ここで genreId を渡しても、他ジャンルには書けない
+    const { data: written, error: writeError } = editing
       ? await supabase
           .from("genre_practices")
           .update(payload)
           .eq("id", editing.id)
+          .select("id")
       : await supabase.from("genre_practices").insert({
           ...payload,
           genre_id: genreId,
           created_by: currentUserId,
-        });
+        }).select("id");
     setPending(false);
     if (writeError) {
       setError(
         dbErrorMessage(`${editing ? "変更" : "登録"}できませんでした`, writeError),
       );
+      return;
+    }
+    if (!written?.length) {
+      setError(NOT_EDITABLE);
       return;
     }
     showToast(editing ? "スタ練を変更しました" : `${genreCode}スタ練を登録しました`);
@@ -182,13 +245,14 @@ export function StudioPracticeSection({
     setPending(true);
     setError(null);
     const supabase = createClient();
-    const { error: deleteError } = await supabase
+    const { data: deleted, error: deleteError } = await supabase
       .from("genre_practices")
       .delete()
-      .eq("id", practice.id);
+      .eq("id", practice.id)
+      .select("id");
     setPending(false);
-    if (deleteError) {
-      setError(dbErrorMessage("削除できませんでした", deleteError));
+    if (deleteError || !deleted?.length) {
+      setError(deleteError ? dbErrorMessage("削除できませんでした", deleteError) : NOT_EDITABLE);
       return;
     }
     showToast("スタ練を削除しました");
@@ -201,7 +265,9 @@ export function StudioPracticeSection({
         `${formatDateLabel(practice.date)} ${formatSpanRange(
           practice.startTime,
           practice.endTime,
-        )} の申請を取り消しますか?`,
+        )} の申請を取り消しますか?${
+          practice.createdBy === currentUserId ? "" : `\n${practice.createdByName} の申請です。`
+        }`,
       )
     ) {
       return;
@@ -209,13 +275,14 @@ export function StudioPracticeSection({
     setPending(true);
     setError(null);
     const supabase = createClient();
-    const { error: deleteError } = await supabase
+    const { data: deleted, error: deleteError } = await supabase
       .from("claims")
       .delete()
-      .eq("id", practice.id);
+      .eq("id", practice.id)
+      .select("id");
     setPending(false);
-    if (deleteError) {
-      setError(dbErrorMessage("取消できませんでした", deleteError));
+    if (deleteError || !deleted?.length) {
+      setError(deleteError ? dbErrorMessage("取消できませんでした", deleteError) : NOT_EDITABLE);
       return;
     }
     showToast("申請を取り消しました");
@@ -226,12 +293,25 @@ export function StudioPracticeSection({
     <section className="space-y-2" data-tour={tour ? "studio" : undefined}>
       <h2 className="text-[15px] font-bold">{genreCode}スタ練</h2>
 
+      {showcases ? (
+        <ShowcaseSection
+          genreCode={genreCode}
+          genreId={genreId}
+          showcases={showcases}
+          leads={leads}
+          viewer={viewer}
+        />
+      ) : null}
+
       <ErrorMessage>{error}</ErrorMessage>
 
       {practices.length > 0 ? (
         <ul className="divide-y divide-[var(--separator)] rounded-xl bg-[var(--cell)]">
           {practices.map((practice) => {
             const isClaim = practice.source === "claim";
+            const showcase = practice.showcaseId
+              ? showcaseById.get(practice.showcaseId)
+              : undefined;
             return (
               <li key={practice.id} className="flex items-center gap-2 px-3 py-2">
                 <button
@@ -255,6 +335,11 @@ export function StudioPracticeSection({
                       </span>
                     ) : null}
                   </p>
+                  {showcase ? (
+                    <p className="truncate text-[14px] font-semibold leading-[20px]">
+                      {showcase.name}
+                    </p>
+                  ) : null}
                   <p className="truncate text-[14px] leading-[20px] text-[var(--muted)]">
                     {[practice.place, practice.note].filter(Boolean).join("・")}
                     {`(${practice.createdByName})`}
@@ -265,8 +350,8 @@ export function StudioPracticeSection({
                     </p>
                   ) : null}
                 </button>
-                {/* 直せる・消せるのは登録/申請した本人だけ。RLS も同じ条件 */}
-                {practice.createdBy === currentUserId ? (
+                {/* 直せる・消せるのは登録/申請した本人と、枠の部門長・コレオ・3役。RLS も同じ条件 */}
+                {canEdit(practice) ? (
                   isClaim ? (
                     <button
                       type="button"
@@ -305,6 +390,36 @@ export function StudioPracticeSection({
 
       {open ? (
         <div className="space-y-2 rounded-xl bg-[var(--cell)] p-3">
+          {editable.length > 0 ? (
+            <div role="group" aria-label="ショーケース">
+              <span className="text-[15px] font-medium">ショーケース</span>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {[
+                  ...(canBePlain ? [{ id: null, name: "なし" }] : []),
+                  ...editable.map((s) => ({ id: s.id as string | null, name: s.name })),
+                ].map((option) => {
+                  const on = showcaseId === option.id;
+                  return (
+                    <button
+                      key={option.id ?? "none"}
+                      type="button"
+                      disabled={pending}
+                      aria-pressed={on}
+                      onClick={() => setShowcaseId(option.id)}
+                      className={`rounded-full border px-3 py-1 text-[13px] ${
+                        on
+                          ? "border-[var(--primary)] bg-[var(--primary)] font-bold text-[var(--primary-fg)]"
+                          : "border-[var(--border)] text-[var(--muted)]"
+                      }`}
+                    >
+                      {option.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           <label className="block">
             <span className="text-[15px] font-medium">日付</span>
             <input
@@ -317,6 +432,12 @@ export function StudioPracticeSection({
               className={inputClass}
             />
           </label>
+
+          {afterPerformance ? (
+            <p className="text-[13px] text-[var(--danger-fg)]">
+              {chosen.name}の本番({formatDateLabel(chosen.performanceDate)})より後の日付です。
+            </p>
+          ) : null}
 
           <div className="flex items-end gap-2">
             <label className="block flex-1">
@@ -428,15 +549,11 @@ export function StudioPracticeSection({
             やめる
           </button>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={secondaryButtonClass}
-        >
+      ) : member || editable.length > 0 ? (
+        <button type="button" onClick={startNew} className={secondaryButtonClass}>
           スタ練の日程を追加する
         </button>
-      )}
+      ) : null}
 
       <Link
         href="/"
@@ -464,7 +581,11 @@ export function StudioPracticeSection({
                 }
           }
           title={
-            attending.source === "claim" ? `${genreCode}練(空き申請)` : `${genreCode}スタ練`
+            attending.source === "claim"
+              ? `${attendingShowcase?.name ?? `${genreCode}練`}(空き申請)`
+              : attendingShowcase
+                ? `${attendingShowcase.name}(スタ練)`
+                : `${genreCode}スタ練`
           }
           date={attending.date}
           startTime={attending.startTime}

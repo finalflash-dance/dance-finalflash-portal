@@ -5,6 +5,7 @@ import { passkeyCounts } from "@/lib/auth/passkey-admin";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
 import { dbErrorMessage } from "@/lib/error-message";
+import { loadGenreLeads } from "@/lib/showcases";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 
@@ -51,7 +52,10 @@ export default async function AdminPage() {
       | "is_organizer"
     >[]
   );
-  const counts = await passkeyCounts(rows.map((row) => row.user_id), profile.user_id);
+  const [counts, genreLeads] = await Promise.all([
+    passkeyCounts(rows.map((row) => row.user_id), profile.user_id),
+    loadGenreLeads(supabase),
+  ]);
   const users: AdminUser[] = rows.map((row) => ({
     userId: row.user_id,
     username: row.username,
@@ -67,6 +71,7 @@ export default async function AdminPage() {
     <AdminClient
       currentUserId={profile.user_id}
       initialUsers={users}
+      initialGenreLeads={genreLeads}
       loadError={error ? dbErrorMessage("名簿を取得できませんでした", error) : null}
     />
   );

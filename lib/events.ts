@@ -38,20 +38,26 @@ export async function getMyEvents(
   options: { includeDeadlines?: boolean } = {},
 ): Promise<MyEvent[]> {
   const events: MyEvent[] = [];
+  let showcases = NO_SHOWCASES;
 
   // ---- 1. 公式練 (現役のみ) ----
   if (profile.role !== "ob") {
-    events.push(...(await getGenrePracticeEvents(supabase, profile, from, to)));
+    const [genreEvents, mine] = await Promise.all([
+      getGenrePracticeEvents(supabase, profile, from, to),
+      getMyShowcases(supabase, profile),
+    ]);
+    events.push(...genreEvents);
+    showcases = mine;
   }
 
   // ---- 2. 自分の空き申請 (現役のみ) ----
   if (profile.role !== "ob") {
-    events.push(...(await getClaimEvents(supabase, profile, from, to)));
+    events.push(...(await getClaimEvents(supabase, profile, from, to, showcases)));
   }
 
   // ---- 3. スタ練 (現役のみ。公式練と同じ扱い。§6.3.1 / v1.23) ----
   if (profile.role !== "ob") {
-    events.push(...(await getStudioPracticeEvents(supabase, profile, from, to)));
+    events.push(...(await getStudioPracticeEvents(supabase, profile, from, to, showcases)));
   }
 
   // ---- 4. ナンバー練 (OB も対象。縦イベに参加し続けられるようにするため) ----
@@ -175,6 +181,31 @@ async function getDeadlineEvents(
     dueTime: row.due_time ? normalizeTime(row.due_time) : null,
     note: row.note,
   }));
+}
+
+/** 自分がコレオをしているショーケースの枠 (§3.10 / v1.97) */
+interface MyShowcases {
+  /** 0045 の列と表があるか。無い DB では枠の列を読まない */
+  available: boolean;
+  ids: ReadonlySet<string>;
+}
+const NO_SHOWCASES: MyShowcases = { available: false, ids: new Set() };
+
+/**
+ * ほかのジャンルから入ったコレオにも、その枠の練習を出すために引く。
+ * 閲覧のみになった人は、前に指名されていても対象にしない (§3.8)
+ */
+async function getMyShowcases(supabase: SupabaseClient, profile: Profile): Promise<MyShowcases> {
+  const { data, error } = await supabase
+    .from("showcase_choreographers")
+    .select("showcase_id")
+    .eq("user_id", profile.user_id);
+  if (isMissingRelation(error)) return NO_SHOWCASES;
+  if (error) {
+    throw new Error(`ショーケースの取得に失敗しました: ${error.message}`);
+  }
+  const ids = ((data ?? []) as { showcase_id: string }[]).map((row) => row.showcase_id);
+  return { available: true, ids: new Set(profile.role === "viewer" ? [] : ids) };
 }
 
 /** SPEC §6.4-1: 自分のジャンル・期に該当する公開済みの公式練 */
@@ -316,6 +347,7 @@ async function getClaimEvents(
   profile: Profile,
   from: DateString,
   to: DateString,
+  showcases: MyShowcases,
 ): Promise<MyEvent[]> {
   const [genres, membershipsResult, v2Result] = await Promise.all([
     getMyGenreHistory(supabase, profile),
@@ -324,7 +356,7 @@ async function getClaimEvents(
       supabase
         .from("claims")
         .select(
-          "id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), slots!inner(date, published, rooms(name))",
+          `id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), slots!inner(date, published, rooms(name))${showcases.available ? ", showcase_id, showcases(name)" : ""}`,
         )
         .eq("slots.published", true)
         .gte("slots.date", from)
@@ -401,6 +433,8 @@ async function getClaimEvents(
     number_id: string | null;
     numbers: { name: string } | null;
     slots: { date: DateString; rooms: { name: string } | null } | null;
+    showcase_id?: string | null;
+    showcases?: { name: string } | null;
   }[];
 
   const events: MyEvent[] = [];
@@ -415,7 +449,8 @@ async function getClaimEvents(
 
     if (usageType === "genre") {
       const targetGenre = row.genre_id != null && genres.activeOn(row.genre_id, date);
-      if (!targetGenre && !isMine) continue;
+      const isChoreo = row.showcase_id != null && showcases.ids.has(row.showcase_id);
+      if (!targetGenre && !isMine && !isChoreo) continue;
       const code = row.genre_id != null ? (GENRE_BY_ID.get(row.genre_id)?.code ?? null) : null;
       events.push({
         kind: "claim",
@@ -424,7 +459,7 @@ async function getClaimEvents(
         date,
         startTime,
         endTime,
-        title: `${code ?? "ジャンル"}練(空き申請)`,
+        title: `${row.showcases?.name ?? `${code ?? "ジャンル"}練`}(空き申請)`,
         location,
         numberId: null,
         genreCode: code,
@@ -589,13 +624,21 @@ async function getStudioPracticeEvents(
   profile: Profile,
   from: DateString,
   to: DateString,
+  showcases: MyShowcases,
 ): Promise<MyEvent[]> {
   const genres = await getMyGenreHistory(supabase, profile);
 
-  const { data, error } = await supabase
+  const query = supabase
     .from("genre_practices")
-    .select("id, genre_id, date, start_time, end_time, place, note, target_generations")
-    .in("genre_id", genres.ids)
+    .select(
+      `id, genre_id, date, start_time, end_time, place, note, target_generations${showcases.available ? ", showcase_id, showcases(name)" : ""}`,
+    );
+  // コレオをしている枠の練習は、ジャンルが違っても引く (§3.10)
+  const { data, error } = await (showcases.ids.size > 0
+    ? query.or(
+        `genre_id.in.(${genres.ids.join(",")}),showcase_id.in.(${[...showcases.ids].join(",")})`,
+      )
+    : query.in("genre_id", genres.ids))
     // 前日から跨いできた予定を拾う (v1.21 と同じ理由)
     .gte("date", addDays(from, -1))
     .lte("date", to);
@@ -613,15 +656,19 @@ async function getStudioPracticeEvents(
     place: string;
     note: string | null;
     target_generations: number[] | null;
+    showcase_id?: string | null;
+    showcases?: { name: string } | null;
   }[])
-    // その日に自分のジャンルだったか (v1.31.9。公式練と同じ)
-    .filter((row) => genres.activeOn(row.genre_id, row.date))
-    // 対象期の判定 (v1.25)。公式練と同じ約束で null は期を問わない。
-    // 配列の包含は JS 側で絞る (件数が少なく、条件が読みやすいため)
     .filter(
       (row) =>
-        row.target_generations === null ||
-        row.target_generations.includes(profile.generation),
+        // 自分がコレオなら、ジャンルも対象期も問わない (§3.10)
+        (row.showcase_id != null && showcases.ids.has(row.showcase_id)) ||
+        // その日に自分のジャンルだったか (v1.31.9。公式練と同じ)
+        (genres.activeOn(row.genre_id, row.date) &&
+          // 対象期の判定 (v1.25)。公式練と同じ約束で null は期を問わない。
+          // 配列の包含は JS 側で絞る (件数が少なく、条件が読みやすいため)
+          (row.target_generations === null ||
+            row.target_generations.includes(profile.generation))),
     )
     .map((row) => {
     const code = GENRE_BY_ID.get(row.genre_id)?.code ?? null;
@@ -633,8 +680,9 @@ async function getStudioPracticeEvents(
       startTime: normalizeTime(row.start_time),
       endTime: normalizeTime(row.end_time),
       // 見出しは「{ジャンル}スタ練」。公式練と並んだとき、
-      // 同じ色でも何の予定か読んで分かるようにする
-      title: `${code ?? "?"}スタ練`,
+      // 同じ色でも何の予定か読んで分かるようにする。
+      // ショーケースの枠に入っていれば、枠の名前を出す (§3.10)
+      title: row.showcases?.name ? `${row.showcases.name}(スタ練)` : `${code ?? "?"}スタ練`,
       location: row.place,
       numberId: null,
       genreCode: code,
