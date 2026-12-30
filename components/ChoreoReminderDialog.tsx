@@ -2,7 +2,6 @@
 
 import { CenterDialog } from "@/components/CenterDialog";
 import { fillButtonClass, primaryButtonClass } from "@/components/ui";
-import { GENRE_BY_ID, GENRE_COLORS } from "@/lib/constants";
 import { showcaseEventLabel, type ChoreoReminder } from "@/lib/showcase-events";
 
 /**
@@ -26,27 +25,9 @@ export function ChoreoReminderDialog({
       <h2 id="choreo-reminder-title" className="text-center text-[20px] font-bold">
         {showcaseEventLabel(reminder.kind)}のコレオを決めましょう
       </h2>
-      <p className="mt-4 text-center text-[13px] text-[var(--muted)]">
-        まだ決まっていないジャンル
+      <p className="mt-2 text-center text-[15px] text-[var(--muted)]">
+        あと{reminder.genreIds.length}ジャンル
       </p>
-      <ul className="mt-2 flex flex-wrap justify-center gap-1.5">
-        {reminder.genreIds.map((id) => {
-          const code = GENRE_BY_ID.get(id)?.code;
-          return code ? (
-            <li
-              key={id}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cell)] px-3 text-[14px] font-semibold"
-            >
-              <span
-                aria-hidden
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ background: GENRE_COLORS[code].bg }}
-              />
-              {code}
-            </li>
-          ) : null;
-        })}
-      </ul>
       <div className="mt-5 space-y-2">
         <button type="button" onClick={onDecide} className={primaryButtonClass}>
           コレオを決める

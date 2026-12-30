@@ -8,6 +8,7 @@ import { ErrorMessage, buttonClass, groupClass } from "@/components/ui";
 import { GENRES, isActiveMember, type GenreDef } from "@/lib/constants";
 import { splitMemberName } from "@/lib/member-name";
 import type { GenreLead, ShowcasePerson } from "@/lib/showcases";
+import { showToast } from "@/lib/toast";
 
 import type { AdminUser } from "./AdminClient";
 
@@ -18,17 +19,16 @@ import type { AdminUser } from "./AdminClient";
  * 次の人を付けるのを1つの窓でできるようにするため。
  */
 export function GenreLeadsSection({
-  initialLeads,
+  leads,
+  onChange,
   users,
-  onError,
-  onNotice,
 }: {
-  initialLeads: GenreLead[];
+  leads: GenreLead[];
+  onChange: (next: GenreLead[]) => void;
   users: AdminUser[];
-  onError: (message: string | null) => void;
-  onNotice: (message: string | null) => void;
 }) {
-  const [leads, setLeads] = useState(initialLeads);
+  /** 保存はできたが、続きの処理が残ったときの知らせ */
+  const [warning, setWarning] = useState<string | null>(null);
   const [editing, setEditing] = useState<GenreDef | null>(null);
 
   // OB化などで現役から外れた人は DB のトリガが外す。名前の変更にもここで追いつかせる
@@ -44,8 +44,8 @@ export function GenreLeadsSection({
       });
 
   return (
-    <section className="space-y-3">
-      <h2 className="text-[17px] font-semibold">部門長</h2>
+    <section className="space-y-2">
+      <h3 className="px-4 text-[13px] text-[var(--muted)]">部門長</h3>
       <ul className={groupClass}>
         {GENRES.map((genre) => {
           const people = leadsOf(genre.id);
@@ -68,6 +68,7 @@ export function GenreLeadsSection({
           );
         })}
       </ul>
+      <ErrorMessage>{warning}</ErrorMessage>
 
       {editing ? (
         <LeadsSheet
@@ -77,13 +78,13 @@ export function GenreLeadsSection({
           users={users}
           onClose={() => setEditing(null)}
           onSaved={(next, warning) => {
-            setLeads((prev) => [
-              ...prev.filter((lead) => lead.genreId !== editing.id),
+            onChange([
+              ...leads.filter((lead) => lead.genreId !== editing.id),
               ...next.map((person) => ({ ...person, genreId: editing.id })),
             ]);
             setEditing(null);
-            onError(warning);
-            onNotice(`${editing.code}の部門長を変更しました`);
+            setWarning(warning);
+            showToast(`${editing.code}の部門長を保存しました`);
           }}
         />
       ) : null}
@@ -139,14 +140,17 @@ function LeadsSheet({
       title={`${genre.code}の部門長`}
       onClose={onClose}
       footer={
-        <button
-          type="button"
-          disabled={pending || add.length + remove.length === 0}
-          onClick={save}
-          className={buttonClass}
-        >
-          {pending ? "保存中…" : "保存する"}
-        </button>
+        <div className="space-y-2">
+          <ErrorMessage>{error}</ErrorMessage>
+          <button
+            type="button"
+            disabled={pending || add.length + remove.length === 0}
+            onClick={save}
+            className={buttonClass}
+          >
+            {pending ? "保存中…" : "保存する"}
+          </button>
+        </div>
       }
     >
       <div className="space-y-3">
@@ -166,7 +170,6 @@ function LeadsSheet({
         <p className="text-xs text-[var(--muted)]">
           部門長は、{genre.code}のショーケースの練習を足す・直す・消せます。外しても、足した練習は残ります。
         </p>
-        <ErrorMessage>{error}</ErrorMessage>
       </div>
     </Sheet>
   );

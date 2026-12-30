@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { MemberPicker, type PickerPerson } from "@/components/MemberPicker";
 import { Sheet } from "@/components/Sheet";
@@ -25,37 +25,30 @@ import {
 } from "@/lib/showcase-events";
 import type { ShowcasePerson } from "@/lib/showcases";
 import { formatDateLabel, isValidDateString, normalizeDateInput, todayInTokyo } from "@/lib/time";
+import { showToast } from "@/lib/toast";
 
 import type { AdminUser } from "./AdminClient";
 
-/** 行事ごとのコレオ (SPEC.md §3.10 / §6.5 / v1.97)。リマインドからもここへ来る */
+/** 行事ごとのコレオ (SPEC.md §3.10 / §6.5 / v1.97) */
 export function ShowcaseEventsSection({
-  initialEvents,
+  events,
+  onChange,
   users,
-  onError,
-  onNotice,
 }: {
-  initialEvents: ShowcaseEvent[];
+  events: ShowcaseEvent[];
+  onChange: (next: ShowcaseEvent[]) => void;
   users: AdminUser[];
-  onError: (message: string | null) => void;
-  onNotice: (message: string | null) => void;
 }) {
-  const [events, setEvents] = useState(initialEvents);
   const [editing, setEditing] = useState<{
     kind: ShowcaseEventKind;
     event: ShowcaseEvent | null;
   } | null>(null);
-  const section = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (window.location.hash === "#choreographers") {
-      section.current?.scrollIntoView({ block: "center" });
-    }
-  }, []);
+  /** 保存はできたが、続きの処理が残ったときの知らせ */
+  const [warning, setWarning] = useState<string | null>(null);
 
   return (
-    <section ref={section} id="choreographers" className="scroll-mt-24 space-y-3">
-      <h2 className="text-[17px] font-semibold">コレオ</h2>
+    <section id="choreographers" className="scroll-mt-24 space-y-2">
+      <h3 className="px-4 text-[13px] text-[var(--muted)]">コレオ</h3>
       <ul className={groupClass}>
         {upcomingShowcaseEvents(events, todayInTokyo()).map((row) => {
           const undecided = undecidedGenreIds(row.event).length;
@@ -78,6 +71,7 @@ export function ShowcaseEventsSection({
           );
         })}
       </ul>
+      <ErrorMessage>{warning}</ErrorMessage>
 
       {editing ? (
         <EventSheet
@@ -93,10 +87,10 @@ export function ShowcaseEventsSection({
             }))}
           onClose={() => setEditing(null)}
           onSaved={(next, notice, warning) => {
-            if (next) setEvents(next);
+            if (next) onChange(next);
             setEditing(null);
-            onNotice(notice);
-            onError(
+            showToast(notice);
+            setWarning(
               warning ?? (next ? null : "最新の内容を読めませんでした。画面を更新してください。"),
             );
           }}
@@ -194,20 +188,23 @@ function EventSheet({
       title={`${label}のコレオ`}
       onClose={onClose}
       footer={
-        <button
-          type="button"
-          disabled={pending || !dateReady || !changed}
-          onClick={() =>
-            send(
-              "PUT",
-              { id: event?.id ?? null, kind, performanceDate: date, genres: changes },
-              `${label}のコレオを保存しました`,
-            )
-          }
-          className={buttonClass}
-        >
-          {pending ? "保存中…" : "保存する"}
-        </button>
+        <div className="space-y-2">
+          <ErrorMessage>{error}</ErrorMessage>
+          <button
+            type="button"
+            disabled={pending || !dateReady || !changed}
+            onClick={() =>
+              send(
+                "PUT",
+                { id: event?.id ?? null, kind, performanceDate: date, genres: changes },
+                `${label}のコレオを保存しました`,
+              )
+            }
+            className={buttonClass}
+          >
+            {pending ? "保存中…" : "保存する"}
+          </button>
+        </div>
       }
     >
       <div className="space-y-4">
@@ -288,7 +285,6 @@ function EventSheet({
         <p className="text-xs text-[var(--muted)]">
           コレオは、そのジャンルのショーケースの練習を本番の日まで足す・直す・消せます。
         </p>
-        <ErrorMessage>{error}</ErrorMessage>
         {event ? (
           <button
             type="button"
