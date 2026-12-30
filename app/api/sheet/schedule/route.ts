@@ -15,7 +15,7 @@ import { daysBetween, isValidDateString } from "@/lib/time";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 1回で読める日数の上限 */
+/** 1回で読める日数の上限 (両端を入れて数える) */
 const MAX_DAYS = 186;
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   if (!isValidDateString(from) || !isValidDateString(to) || from > to) {
     return badRequest("from と to は 2027-01-01 の形で、from を先の日付にしてください");
   }
-  if (daysBetween(from, to) > MAX_DAYS) {
+  if (daysBetween(from, to) + 1 > MAX_DAYS) {
     return badRequest(`期間は${MAX_DAYS}日までです`);
   }
 
