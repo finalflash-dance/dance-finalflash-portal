@@ -38,8 +38,43 @@ test("1月からの練習は、答えていない人も参加", () => {
 });
 
 test("12月までの練習で答えていない人は、参加にしない", () => {
-  const people = practicePeople(audience, [], "2026-12-30");
+  const people = practicePeople(audience, [], "2026-12-31");
   assert.deepEqual(new Set(people.map((p) => p.status)), new Set(["unanswered"]));
+});
+
+test("最初から参加になるのは1月1日の練習から", () => {
+  const people = practicePeople(audience, [], "2027-01-01");
+  assert.deepEqual(new Set(people.map((p) => p.status)), new Set(["present"]));
+});
+
+test("12月までの練習でも、出席と答えた人は参加", () => {
+  const people = practicePeople(
+    audience,
+    [{ userId: "a", status: "present", timeValue: null }],
+    "2026-12-31",
+  );
+  assert.equal(people.find((p) => p.name === "あおい")?.status, "present");
+});
+
+test("時刻を返すのは遅刻と早退だけ", () => {
+  const people = practicePeople(
+    audience,
+    [
+      { userId: "a", status: "leave_early", timeValue: "20:15" },
+      { userId: "b", status: "absent", timeValue: "20:15" },
+      { userId: "c", status: "present", timeValue: "20:15" },
+    ],
+    "2027-01-06",
+  );
+  assert.deepEqual(
+    Object.fromEntries(people.map((p) => [p.name, p.time])),
+    { あおい: "20:15", はると: null, ゆい: null },
+  );
+});
+
+test("イベントの「未定」は、未回答と分けて返す", () => {
+  const people = eventPeople(audience, [{ userId: "a", status: "undecided" }]);
+  assert.deepEqual(people.map((p) => p.status), ["undecided", "unanswered", "unanswered"]);
 });
 
 test("理由は返さない", () => {

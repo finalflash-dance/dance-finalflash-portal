@@ -47,6 +47,12 @@ test("32文字より短い鍵は、設定していないのと同じ", () => {
   assert.equal(sheetApiKey(), undefined);
   process.env.SHEET_API_KEY = "short";
   assert.equal(sheetApiKey(), undefined);
+  process.env.SHEET_API_KEY = "x".repeat(31);
+  assert.equal(sheetApiKey(), undefined);
+  process.env.SHEET_API_KEY = " ".repeat(40);
+  assert.equal(sheetApiKey(), undefined);
+  process.env.SHEET_API_KEY = "x".repeat(32);
+  assert.equal(sheetApiKey(), "x".repeat(32));
   process.env.SHEET_API_KEY = ` ${KEY}\n`;
   assert.equal(sheetApiKey(), KEY);
 });

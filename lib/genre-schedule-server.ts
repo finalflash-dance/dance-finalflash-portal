@@ -4,9 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AttendanceRow } from "@/lib/attendance";
 import { type GenreEvent, mergeSameTimeGenreEvents } from "@/lib/events";
-import { loadGenreAudience } from "@/lib/genre-audience";
+import { audienceOn, loadGenreRoster } from "@/lib/genre-audience";
 import {
-  type AudienceMember,
   type ScheduleItem,
   eventPeople,
   mergeGenerations,
@@ -29,7 +28,7 @@ const ID_CHUNK = 100;
  * **service role で呼ぶ** (RLS が効かない) ので、返す範囲の条件をすべてここに書く:
  *   - 公式練・空き申請は公開済みのコマだけ
  *   - そのジャンルのものだけ。ナンバー練はメンバー以外に見せないので読まない
- *   - 出欠は、その練習の対象の現役だけ (loadGenreAudience。画面の出欠の窓と同じ)
+ *   - 出欠は、その練習の対象の現役だけ (lib/genre-audience.ts。画面の出欠の窓と同じ)
  */
 export async function loadGenreSchedule(
   admin: SupabaseClient,
@@ -44,62 +43,40 @@ export async function loadGenreSchedule(
     loadEvents(admin, from, to),
   ]);
 
-  const [slotRows, studioRows, claimRows, answerRows] = await Promise.all([
+  const drafts = [...slots, ...studios, ...claims, ...events];
+  if (drafts.length === 0) return [];
+
+  // 名簿は期間ぶんを1回で読む。合宿は from より前に始まることがあるので、予定の日付から決める
+  const dates = drafts.map((draft) => draft.date).sort();
+  const [rosterResult, slotRows, studioRows, claimRows, answerRows] = await Promise.all([
+    loadGenreRoster(admin, genre.id, dates[0], dates[dates.length - 1]),
     loadAttendances(admin, "slot_id", slots.flatMap((s) => s.sourceIds)),
     loadAttendances(admin, "genre_practice_id", studios.flatMap((s) => s.sourceIds)),
     loadAttendances(admin, "claim_id", claims.flatMap((s) => s.sourceIds)),
     loadEventAnswers(admin, events.flatMap((s) => s.sourceIds)),
   ]);
+  if (rosterResult.error) throw new Error(rosterResult.error);
   const attendances = [...slotRows, ...studioRows, ...claimRows];
 
-  // 同じ日・同じ対象期の名簿は1回だけ引く
-  const audiences = new Map<string, Promise<AudienceMember[]>>();
-  const audienceOf = (generations: number[] | null, date: DateString) => {
-    const key = `${date}|${generations?.join(",") ?? "*"}`;
-    let found = audiences.get(key);
-    if (!found) {
-      found = loadGenreAudience(admin, genre.id, generations, date).then((result) => {
-        if (result.error) throw new Error(result.error);
-        return result.people;
-      });
-      audiences.set(key, found);
-    }
-    return found;
-  };
-
   // ほかのジャンルから入ったコレオも、その枠の練習の対象に入れる (§3.10)
-  const choreographers = new Map<string, Promise<ShowcasePerson[]>>();
-  const choreographersOf = (showcaseId: string | null | undefined) => {
-    if (!showcaseId) return Promise.resolve([]);
-    let found = choreographers.get(showcaseId);
-    if (!found) {
-      found = loadShowcaseChoreographers(admin, showcaseId).then((result) => {
-        if (result.error) throw new Error(result.error.message);
-        return result.people;
-      });
-      choreographers.set(showcaseId, found);
-    }
-    return found;
-  };
+  const choreographers = await loadChoreographersOf(admin, drafts);
 
-  const items = await Promise.all(
-    [...slots, ...studios, ...claims, ...events].map(async ({ sourceIds, generations, showcaseId, ...item }) => {
-      const audience = withChoreographers(
-        await audienceOf(generations, item.date),
-        await choreographersOf(showcaseId),
-      );
-      return {
-        ...item,
-        people:
-          item.kind === "event"
-            ? eventPeople(
-                audience,
-                answerRows.filter((row) => row.eventId === sourceIds[0]),
-              )
-            : practicePeople(audience, pickAttendances(attendances, sourceIds), item.date),
-      };
-    }),
-  );
+  const items = drafts.map(({ sourceIds, generations, showcaseId, ...item }) => {
+    const audience = withChoreographers(
+      audienceOn(rosterResult.roster, generations, item.date),
+      (showcaseId && choreographers.get(showcaseId)) || [],
+    );
+    return {
+      ...item,
+      people:
+        item.kind === "event"
+          ? eventPeople(
+              audience,
+              answerRows.filter((row) => row.eventId === sourceIds[0]),
+            )
+          : practicePeople(audience, pickAttendances(attendances, sourceIds), item.date),
+    };
+  });
   return sortSchedule(items);
 }
 
@@ -111,6 +88,22 @@ type Draft = Omit<ScheduleItem, "people"> & {
   /** ショーケースの枠 (0045 の列が無い DB では undefined) */
   showcaseId?: string | null;
 };
+
+/** 予定に出てくる枠のコレオ。枠ごとに1回だけ引く */
+async function loadChoreographersOf(
+  admin: SupabaseClient,
+  drafts: readonly Draft[],
+): Promise<Map<string, ShowcasePerson[]>> {
+  const ids = [...new Set(drafts.flatMap((draft) => draft.showcaseId ?? []))];
+  const entries = await Promise.all(
+    ids.map(async (id) => {
+      const { people, error } = await loadShowcaseChoreographers(admin, id);
+      if (error) throw new Error(`showcase_choreographers: ${error.message}`);
+      return [id, people] as const;
+    }),
+  );
+  return new Map(entries);
+}
 
 async function loadSlots(
   admin: SupabaseClient,
@@ -180,17 +173,21 @@ async function loadStudios(
   from: DateString,
   to: DateString,
 ): Promise<Draft[]> {
-  const { data, error } = await admin
-    .from("genre_practices")
-    // showcase_id は 0045 から。列を名指しすると無い DB で読めなくなるので全部読む
-    .select("*")
-    .eq("genre_id", genre.id)
-    .gte("date", from)
-    .lte("date", to);
+  const { data, error } = await selectAll((rowFrom, rowTo) =>
+    admin
+      .from("genre_practices")
+      // showcase_id は 0045 から。列を名指しすると無い DB で読めなくなるので全部読む
+      .select("*")
+      .eq("genre_id", genre.id)
+      .gte("date", from)
+      .lte("date", to)
+      .order("id")
+      .range(rowFrom, rowTo),
+  );
   if (error) throw new Error(`genre_practices: ${error.message}`);
 
   return (
-    (data ?? []) as {
+    data as {
       id: string;
       date: DateString;
       start_time: string;
@@ -264,15 +261,19 @@ async function loadEvents(
   from: DateString,
   to: DateString,
 ): Promise<Draft[]> {
-  const { data, error } = await admin
-    .from("circle_events")
-    .select("id, title, date, end_date, start_time, end_time, place")
-    .lte("date", to)
-    .gte("end_date", from);
+  const { data, error } = await selectAll((rowFrom, rowTo) =>
+    admin
+      .from("circle_events")
+      .select("id, title, date, end_date, start_time, end_time, place")
+      .lte("date", to)
+      .gte("end_date", from)
+      .order("id")
+      .range(rowFrom, rowTo),
+  );
   if (error) throw new Error(`circle_events: ${error.message}`);
 
   return (
-    (data ?? []) as {
+    data as {
       id: string;
       title: string;
       date: DateString;
