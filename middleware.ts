@@ -19,8 +19,8 @@ import { safeNextPath } from "@/lib/login-next";
 
 /** 未ログインでもアクセスできるパス */
 const PUBLIC_PATHS = ["/login", "/signup"];
-/** 認証を要求しない API (トークン自体が鍵 / cron 用) */
-const PUBLIC_API_PREFIXES = ["/api/auth", "/api/cal", "/api/health", "/api/cron"];
+/** ログインを要求しない API (トークン自体が鍵 / cron 用 / スプレッドシート用の鍵 §8.18) */
+const PUBLIC_API_PREFIXES = ["/api/auth", "/api/cal", "/api/health", "/api/cron", "/api/sheet/"];
 
 /**
  * Supabase 未設定の手元の環境で、ふだんのアドレスをデモの画面に差し替える
@@ -120,7 +120,7 @@ export const config = {
     /*
      * 以下を除く全パスに適用:
      *   _next/static, _next/image, favicon.ico, 画像ファイル
-     * /api/cal と /api/health と /api/cron (v1.30) は上の PUBLIC_API_PREFIXES で通しているが、
+     * /api/cal と /api/health と /api/cron (v1.30) と /api/sheet (v1.96) は上の PUBLIC_API_PREFIXES で通しているが、
      * セッション更新のコストを避けるため matcher からも外しておく。
      *
      * **manifest.webmanifest も外す。** ここを通すと未ログインのとき
@@ -132,6 +132,6 @@ export const config = {
      * ことがあり、ログインHTMLが返るとスクリプトとして解釈できず
      * 登録そのものが失敗する (SPEC §6.6)。中身は固定のコードだけ。
      */
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|api/cal|api/health|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|api/cal|api/health|api/cron|api/sheet/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
