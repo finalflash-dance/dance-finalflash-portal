@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { EVENT_CLAIM_LABELS, isEventClaim } from "@/lib/claims";
 import { GENRE_BY_ID } from "@/lib/constants";
 import { isMissingRelation } from "@/lib/schema-errors";
+import { showcaseName, type ShowcaseEventKind } from "@/lib/showcase-events";
 import { selectAll } from "@/lib/supabase/select-all";
 import { addDays, normalizeTime } from "@/lib/time";
 import type { ClaimUsageType, DateString, MyEvent, Profile } from "@/lib/types";
@@ -189,6 +190,14 @@ interface MyShowcases {
   available: boolean;
   ids: ReadonlySet<string>;
 }
+/** 練習が入っている枠。名前は行事とジャンルから作る */
+const SHOWCASE_COLUMNS = ", showcase_id, showcases(genre_id, showcase_events(kind))";
+interface ShowcaseRef {
+  genre_id: number;
+  showcase_events: { kind: ShowcaseEventKind } | null;
+}
+const showcaseTitle = (ref: ShowcaseRef | null | undefined): string | null =>
+  ref?.showcase_events ? showcaseName(ref.showcase_events.kind, ref.genre_id) : null;
 const NO_SHOWCASES: MyShowcases = { available: false, ids: new Set() };
 
 /**
@@ -356,7 +365,7 @@ async function getClaimEvents(
       supabase
         .from("claims")
         .select(
-          `id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), slots!inner(date, published, rooms(name))${showcases.available ? ", showcase_id, showcases(name)" : ""}`,
+          `id, user_id, start_time, end_time, purpose, usage_type, genre_id, number_id, numbers(name), slots!inner(date, published, rooms(name))${showcases.available ? SHOWCASE_COLUMNS : ""}`,
         )
         .eq("slots.published", true)
         .gte("slots.date", from)
@@ -434,7 +443,7 @@ async function getClaimEvents(
     numbers: { name: string } | null;
     slots: { date: DateString; rooms: { name: string } | null } | null;
     showcase_id?: string | null;
-    showcases?: { name: string } | null;
+    showcases?: ShowcaseRef | null;
   }[];
 
   const events: MyEvent[] = [];
@@ -459,7 +468,7 @@ async function getClaimEvents(
         date,
         startTime,
         endTime,
-        title: `${row.showcases?.name ?? `${code ?? "ジャンル"}練`}(空き申請)`,
+        title: `${showcaseTitle(row.showcases) ?? `${code ?? "ジャンル"}練`}(空き申請)`,
         location,
         numberId: null,
         genreCode: code,
@@ -631,7 +640,7 @@ async function getStudioPracticeEvents(
   const query = supabase
     .from("genre_practices")
     .select(
-      `id, genre_id, date, start_time, end_time, place, note, target_generations${showcases.available ? ", showcase_id, showcases(name)" : ""}`,
+      `id, genre_id, date, start_time, end_time, place, note, target_generations${showcases.available ? SHOWCASE_COLUMNS : ""}`,
     );
   // コレオをしている枠の練習は、ジャンルが違っても引く (§3.10)
   const { data, error } = await (showcases.ids.size > 0
@@ -657,7 +666,7 @@ async function getStudioPracticeEvents(
     note: string | null;
     target_generations: number[] | null;
     showcase_id?: string | null;
-    showcases?: { name: string } | null;
+    showcases?: ShowcaseRef | null;
   }[])
     .filter(
       (row) =>
@@ -672,6 +681,7 @@ async function getStudioPracticeEvents(
     )
     .map((row) => {
     const code = GENRE_BY_ID.get(row.genre_id)?.code ?? null;
+    const showcase = showcaseTitle(row.showcases);
     return {
       kind: "studio" as const,
       sourceId: row.id,
@@ -682,7 +692,7 @@ async function getStudioPracticeEvents(
       // 見出しは「{ジャンル}スタ練」。公式練と並んだとき、
       // 同じ色でも何の予定か読んで分かるようにする。
       // ショーケースの枠に入っていれば、枠の名前を出す (§3.10)
-      title: row.showcases?.name ? `${row.showcases.name}(スタ練)` : `${code ?? "?"}スタ練`,
+      title: showcase ? `${showcase}(スタ練)` : `${code ?? "?"}スタ練`,
       location: row.place,
       numberId: null,
       genreCode: code,

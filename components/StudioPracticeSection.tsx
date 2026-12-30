@@ -294,13 +294,7 @@ export function StudioPracticeSection({
       <h2 className="text-[15px] font-bold">{genreCode}スタ練</h2>
 
       {showcases ? (
-        <ShowcaseSection
-          genreCode={genreCode}
-          genreId={genreId}
-          showcases={showcases}
-          leads={leads}
-          viewer={viewer}
-        />
+        <ShowcaseSection showcases={showcases} leads={leads} viewer={viewer} />
       ) : null}
 
       <ErrorMessage>{error}</ErrorMessage>

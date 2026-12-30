@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ChoreoReminderDialog } from "@/components/ChoreoReminderDialog";
 import { GenreCheckDialog } from "@/components/GenreCheckDialog";
 import { Sheet } from "@/components/Sheet";
 import { TOUR_DONE_KEY } from "@/components/Tour";
@@ -22,6 +23,13 @@ import {
   isStandalone,
   subscribePush,
 } from "@/lib/push-client";
+import {
+  CHOREO_SETTINGS_PATH,
+  choreoReminder,
+  choreoReminderWeek,
+  loadShowcaseEvents,
+  type ChoreoReminder,
+} from "@/lib/showcase-events";
 import { createClient } from "@/lib/supabase/client";
 import { todayInTokyo } from "@/lib/time";
 
@@ -32,6 +40,7 @@ import { todayInTokyo } from "@/lib/time";
  * - **通知をオンにする**: 通知を受け取れるのに、まだ登録していない現役へ
  * - **ジャンルの確認**: 「終わったらジャンルを確認」を付けた締切が過ぎた現役へ。
  *   期間が決まっているので回数は数えず、答えるまで起動のたびに、ほかの案内より先に出す
+ * - **コレオの再設定**: 前の行事が終わり、次のコレオが決まっていないときの3役へ。週に1回
  *
  * 通知の設定は設定画面の奥にあり、**大半の人が存在に気付いていなかった**。
  * かといって毎回出すとうるさいので、起動回数を端末に数えて
@@ -47,7 +56,20 @@ const SESSION_KEY = "launch-counted";
 const DISMISS_INSTALL_KEY = "prompt-install-off";
 const DISMISS_PUSH_KEY = "prompt-push-off";
 
-type Prompt = "install" | "push" | "genre" | null;
+type Prompt = "install" | "push" | "genre" | "choreo" | null;
+
+const choreoSeenKey = (userId: string) => `choreo-reminder-seen:${userId}`;
+
+/** 今週まだ見せていない、コレオの再設定。無ければ null */
+async function loadChoreoReminder(userId: string): Promise<ChoreoReminder | null> {
+  const today = todayInTokyo();
+  // 読めないときは出さないだけにする (朝の通知がある)
+  const { events } = await loadShowcaseEvents(createClient(), today);
+  const reminder = choreoReminder(events ?? [], today);
+  if (!reminder) return null;
+  const seen = localStorage.getItem(choreoSeenKey(userId));
+  return seen === choreoReminderWeek(reminder, today) ? null : reminder;
+}
 
 interface GenreCheck {
   deadlines: GenreCheckDeadline[];
@@ -98,17 +120,21 @@ export function shouldPromptOnLaunch(count: number): boolean {
 export function LaunchPrompts({
   vapidPublicKey,
   isActiveMember,
+  isAdmin,
   userId,
   mainGenreId,
 }: {
   vapidPublicKey: string;
   /** 現役か。通知の案内は現役だけ (OB には届く通知が無い。§6.6) */
   isActiveMember: boolean;
+  /** 3役か。コレオの再設定は3役だけに出す (§3.10) */
+  isAdmin: boolean;
   userId: string;
   mainGenreId: number;
 }) {
   const router = useRouter();
   const [genreCheck, setGenreCheck] = useState<GenreCheck | null>(null);
+  const [choreo, setChoreo] = useState<ChoreoReminder | null>(null);
   const [prompt, setPrompt] = useState<Prompt>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +178,15 @@ export function LaunchPrompts({
           return;
         }
       }
+      if (isAdmin) {
+        const reminder = await loadChoreoReminder(userId).catch(() => null);
+        if (cancelled) return;
+        if (reminder) {
+          setChoreo(reminder);
+          window.setTimeout(() => setPrompt("choreo"), 2000);
+          return;
+        }
+      }
       if (!shouldPromptOnLaunch(count)) return;
       // iOS アプリはもうアプリで、通知の許可もアプリが聞く (SPEC §2.3.1 / v1.38)
       if (isNativeApp()) return;
@@ -175,7 +210,7 @@ export function LaunchPrompts({
     return () => {
       cancelled = true;
     };
-  }, [vapidPublicKey, isActiveMember, userId]);
+  }, [vapidPublicKey, isActiveMember, isAdmin, userId]);
 
   function never() {
     try {
@@ -209,6 +244,29 @@ export function LaunchPrompts({
   function answerGenre() {
     if (genreCheck) saveAnsweredGenreChecks(userId, genreCheck.deadlines);
     setPrompt(null);
+  }
+
+  function answerChoreo() {
+    if (choreo) {
+      try {
+        localStorage.setItem(choreoSeenKey(userId), choreoReminderWeek(choreo, todayInTokyo()));
+      } catch {}
+    }
+    setPrompt(null);
+  }
+
+  if (prompt === "choreo" && choreo) {
+    return (
+      <ChoreoReminderDialog
+        reminder={choreo}
+        onDecide={() => {
+          answerChoreo();
+          router.push(CHOREO_SETTINGS_PATH);
+        }}
+        onLater={answerChoreo}
+        onClose={() => setPrompt(null)}
+      />
+    );
   }
 
   if (prompt === "genre" && genreCheck) {

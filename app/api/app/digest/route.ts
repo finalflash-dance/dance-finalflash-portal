@@ -7,6 +7,7 @@ import { getMyEvents } from "@/lib/events";
 import { IMPORTANT_DEADLINE_LEAD_DAYS } from "@/lib/reminders";
 import { getOpenRound } from "@/lib/scheduling/live";
 import { liveDemoRound, roundTitle } from "@/lib/scheduling/round";
+import { loadShowcaseEvents } from "@/lib/showcase-events";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, nowTimeInTokyo, todayInTokyo } from "@/lib/time";
 
@@ -43,7 +44,7 @@ export async function GET() {
   const supabase = await createClient();
   const isOb = profile.role === "ob";
   const none = Promise.resolve({ data: [] as unknown[] });
-  const [events, roomStatus, keyHolder] = await Promise.all([
+  const [events, roomStatus, keyHolder, showcaseEvents] = await Promise.all([
     // 前日 … 日をまたぐ深夜練 / 先の7日 … 「1週間後に締切」
     getMyEvents(
       supabase,
@@ -60,6 +61,10 @@ export async function GET() {
           .select("profiles(username)")
           .order("taken_at", { ascending: false })
           .limit(1),
+    // コレオの再設定は3役だけ (§3.10)
+    profile.role === "admin"
+      ? loadShowcaseEvents(supabase, today)
+      : Promise.resolve({ events: null, error: null }),
   ]);
 
   // 日程調整の回はホームのカードと同じもの (§6.8.4)
@@ -78,7 +83,7 @@ export async function GET() {
     buildAppDigest(events, today, now, {
       round: round && round.status === "open" ? { title: roundTitle(round), deadline: round.deadline } : null,
       keys,
-    }),
+    }, showcaseEvents.events ?? []),
     { headers: { "cache-control": "no-store" } },
   );
 }

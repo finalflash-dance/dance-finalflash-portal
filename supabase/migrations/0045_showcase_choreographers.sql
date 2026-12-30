@@ -2,7 +2,8 @@
 -- 0045_showcase_choreographers.sql
 -- SPEC.md §3.10 / §6.3.1 / v1.97 の差分。
 -- ① 部門長 (genre_leads)。ジャンルごと。3役だけが付け外しする
--- ② ジャンルショーケースの枠 (showcases) とコレオ (showcase_choreographers)
+-- ② 行事 (showcase_events)・ジャンルごとの枠 (showcases)・コレオ (showcase_choreographers)。
+--    どれも書くのは 3役の API (service role) だけ
 -- ③ スタ練・空き申請のジャンル練を枠に入れる (showcase_id)
 -- ④ 枠に入った練習は、部門長・コレオ・3役なら誰が足したものでも直せる
 -- ⑤ ほかのジャンルから入ったコレオも、その枠の練習の出欠を見られる・付けられる
@@ -21,17 +22,28 @@ create table if not exists public.genre_leads (
 );
 create index if not exists genre_leads_user_idx on public.genre_leads (user_id);
 
-create table if not exists public.showcases (
+-- 行事は4つ: フレパ freshman / 大祭 festival / クリパ christmas / 追いコン farewell
+create table if not exists public.showcase_events (
   id uuid primary key default gen_random_uuid(),
-  genre_id smallint not null references public.genres(id),
-  name text not null check (char_length(btrim(name)) between 1 and 40),
+  kind text not null check (kind in ('freshman', 'festival', 'christmas', 'farewell')),
   performance_date date not null,
-  -- 部門長が替わっても、アカウントが消えても、枠と練習は残す
+  -- 登録した人のアカウントが消えても、行事は残す
   created_by uuid references public.profiles(user_id) on delete set null,
   created_at timestamptz not null default now()
 );
-create index if not exists showcases_genre_date_idx
-  on public.showcases (genre_id, performance_date);
+-- 同じ行事は1年に1回。3役の2人が同時に登録しても2つにならない
+create unique index if not exists showcase_events_kind_year_key
+  on public.showcase_events (kind, (extract(year from performance_date)));
+
+create table if not exists public.showcases (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.showcase_events(id) on delete cascade,
+  genre_id smallint not null references public.genres(id),
+  -- その行事に出ないジャンル
+  skipped boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (event_id, genre_id)
+);
 
 create table if not exists public.showcase_choreographers (
   showcase_id uuid not null references public.showcases(id) on delete cascade,
@@ -42,7 +54,7 @@ create table if not exists public.showcase_choreographers (
 create index if not exists showcase_choreographers_user_idx
   on public.showcase_choreographers (user_id);
 
--- 枠を消しても練習は残り、枠に入っていないふつうの練習に戻る
+-- 行事を消しても練習は残り、枠に入っていないふつうの練習に戻る
 alter table public.genre_practices
   add column if not exists showcase_id uuid references public.showcases(id) on delete set null;
 create index if not exists genre_practices_showcase_idx
@@ -75,13 +87,6 @@ returns boolean language sql stable security definer set search_path = public as
                        where genre_id = p_genre and user_id = auth.uid()))
 $$;
 
--- 自分がその枠の部門長か (枠を直す・コレオを決める)
-create or replace function public.can_manage_showcase(p_showcase uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.showcases s
-                  where s.id = p_showcase and public.is_genre_lead(s.genre_id))
-$$;
-
 -- 自分がその枠の練習を足す・直す・消せるか。
 -- 部門長と3役はいつでも、コレオは本番の日まで (翌日に切れる)。
 -- 枠と練習のジャンルが食い違うものは通さない
@@ -89,12 +94,14 @@ create or replace function public.can_edit_showcase_practice(p_showcase uuid, p_
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.showcases s
+      join public.showcase_events e on e.id = s.event_id
      where s.id = p_showcase
        and s.genre_id = p_genre
+       and not s.skipped
        and (
          public.is_genre_lead(s.genre_id)
          or (public.is_active_user(auth.uid())
-             and s.performance_date >= (now() at time zone 'Asia/Tokyo')::date
+             and e.performance_date >= (now() at time zone 'Asia/Tokyo')::date
              and exists (select 1 from public.showcase_choreographers c
                           where c.showcase_id = s.id and c.user_id = auth.uid()))
        )
@@ -111,62 +118,40 @@ $$;
 
 revoke all on function public.is_active_user(uuid) from public, anon;
 revoke all on function public.is_genre_lead(smallint) from public, anon;
-revoke all on function public.can_manage_showcase(uuid) from public, anon;
 revoke all on function public.can_edit_showcase_practice(uuid, smallint) from public, anon;
 revoke all on function public.is_showcase_choreographer(uuid) from public, anon;
 grant execute on function public.is_active_user(uuid) to authenticated, service_role;
 grant execute on function public.is_genre_lead(smallint) to authenticated, service_role;
-grant execute on function public.can_manage_showcase(uuid) to authenticated, service_role;
 grant execute on function public.can_edit_showcase_practice(uuid, smallint) to authenticated, service_role;
 grant execute on function public.is_showcase_choreographer(uuid) to authenticated, service_role;
 
 -- ---------- 3. 新しい表の RLS ----------
+-- 見るのは現役全員 (スタ練と同じ。ナンバーと違って隠さない)。
+-- 書くのは 3役の API (service role) だけ。監査ログに残すため、書き込みの policy は作らない
 alter table public.genre_leads enable row level security;
+alter table public.showcase_events enable row level security;
 alter table public.showcases enable row level security;
 alter table public.showcase_choreographers enable row level security;
 
-revoke all on public.genre_leads, public.showcases, public.showcase_choreographers
-  from public, anon, authenticated;
-grant all privileges on public.genre_leads, public.showcases, public.showcase_choreographers
-  to service_role;
+revoke all on public.genre_leads, public.showcase_events, public.showcases,
+  public.showcase_choreographers from public, anon, authenticated;
+grant all privileges on public.genre_leads, public.showcase_events, public.showcases,
+  public.showcase_choreographers to service_role;
+grant select on public.genre_leads, public.showcase_events, public.showcases,
+  public.showcase_choreographers to authenticated;
 
--- 部門長の付け外しは 3役の API (service role) だけ。監査ログに残すため
-grant select on public.genre_leads to authenticated;
 drop policy if exists sel_genre_leads on public.genre_leads;
 create policy sel_genre_leads on public.genre_leads for select to authenticated
   using (public.app_role() <> 'ob');
-
--- 枠は現役全員が見られる (スタ練と同じ。ナンバーと違って隠さない)
-grant select, delete on public.showcases to authenticated;
-grant insert (genre_id, name, performance_date, created_by) on public.showcases to authenticated;
--- ジャンルと作った人は、あとから変えられない
-grant update (name, performance_date) on public.showcases to authenticated;
+drop policy if exists sel_showcase_events on public.showcase_events;
+create policy sel_showcase_events on public.showcase_events for select to authenticated
+  using (public.app_role() <> 'ob');
 drop policy if exists sel_showcases on public.showcases;
 create policy sel_showcases on public.showcases for select to authenticated
   using (public.app_role() <> 'ob');
-drop policy if exists ins_showcases on public.showcases;
-create policy ins_showcases on public.showcases for insert to authenticated
-  with check (created_by = auth.uid() and public.is_genre_lead(genre_id));
-drop policy if exists upd_showcases on public.showcases;
-create policy upd_showcases on public.showcases for update to authenticated
-  using (public.is_genre_lead(genre_id))
-  with check (public.is_genre_lead(genre_id));
-drop policy if exists del_showcases on public.showcases;
-create policy del_showcases on public.showcases for delete to authenticated
-  using (public.is_genre_lead(genre_id));
-
--- コレオを決めるのは部門長と3役だけ。コレオはコレオを足せない
-grant select, delete on public.showcase_choreographers to authenticated;
-grant insert (showcase_id, user_id) on public.showcase_choreographers to authenticated;
 drop policy if exists sel_showcase_choreo on public.showcase_choreographers;
 create policy sel_showcase_choreo on public.showcase_choreographers for select to authenticated
   using (public.app_role() <> 'ob');
-drop policy if exists ins_showcase_choreo on public.showcase_choreographers;
-create policy ins_showcase_choreo on public.showcase_choreographers for insert to authenticated
-  with check (public.can_manage_showcase(showcase_id) and public.is_active_user(user_id));
-drop policy if exists del_showcase_choreo on public.showcase_choreographers;
-create policy del_showcase_choreo on public.showcase_choreographers for delete to authenticated
-  using (public.can_manage_showcase(showcase_id));
 
 -- ---------- 4. スタ練 ----------
 -- 枠に入っていない練習は 0024 / 0012 のまま: 足せるのはそのジャンルの現役、直せるのは足した本人。
@@ -360,10 +345,11 @@ begin
   if new.role in ('ob', 'viewer') and old.role is distinct from new.role then
     delete from public.genre_leads where user_id = new.user_id;
     delete from public.showcase_choreographers c
-     using public.showcases s
+     using public.showcases s, public.showcase_events e
      where c.showcase_id = s.id
+       and e.id = s.event_id
        and c.user_id = new.user_id
-       and s.performance_date >= (now() at time zone 'Asia/Tokyo')::date;
+       and e.performance_date >= (now() at time zone 'Asia/Tokyo')::date;
   end if;
   return new;
 end

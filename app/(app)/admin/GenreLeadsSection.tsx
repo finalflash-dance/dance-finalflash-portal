@@ -164,7 +164,7 @@ function LeadsSheet({
           onChange={setPicked}
         />
         <p className="text-xs text-[var(--muted)]">
-          部門長は、{genre.code}のショーケースを作り、コレオを決められます。外しても、作ったショーケースと練習は残ります。
+          部門長は、{genre.code}のショーケースの練習を足す・直す・消せます。外しても、足した練習は残ります。
         </p>
         <ErrorMessage>{error}</ErrorMessage>
       </div>

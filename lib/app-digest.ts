@@ -5,6 +5,11 @@ import {
   buildTodayReminder,
   type DeadlineRow,
 } from "@/lib/reminders";
+import {
+  CHOREO_SETTINGS_PATH,
+  buildChoreoNotification,
+  type ShowcaseEvent,
+} from "@/lib/showcase-events";
 import { addDays } from "@/lib/time";
 import type { DateString, MyEvent } from "@/lib/types";
 
@@ -78,6 +83,7 @@ const DASHBOARD_DEADLINE_DAYS = 14;
 /**
  * @param events today-1 〜 today+DIGEST_DAYS+7 の予定 (締切を含む)。
  *   前日ぶんは日をまたぐ深夜練、7日先ぶんは「1週間後に締切」のため
+ * @param showcaseEvents 3役にだけ渡す。コレオの再設定の通知を作る (§3.10 / v1.97)
  * @param now いまの日本時間 (YYYY-MM-DDTHH:MM)。過ぎた時刻の通知は作らない
  */
 export function buildAppDigest(
@@ -85,6 +91,7 @@ export function buildAppDigest(
   today: DateString,
   now: string,
   extras: Pick<DigestDashboard, "round" | "keys"> = { round: null, keys: null },
+  showcaseEvents: readonly ShowcaseEvent[] = [],
 ): AppDigest {
   const last = addDays(today, DIGEST_DAYS - 1);
   const plain = events.filter((event) => event.kind !== "deadline");
@@ -156,6 +163,18 @@ export function buildAppDigest(
         title: message.title,
         body: message.body,
         path: "/",
+      });
+    }
+
+    const choreo = buildChoreoNotification(showcaseEvents, date);
+    if (choreo) {
+      notifications.push({
+        id: notificationId(choreo.tag),
+        category: "deadline",
+        at: iso,
+        title: choreo.title,
+        body: choreo.body,
+        path: CHOREO_SETTINGS_PATH,
       });
     }
   }

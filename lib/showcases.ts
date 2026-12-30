@@ -1,5 +1,6 @@
 import { OFF_ROSTER_ROLES, isActiveMember } from "@/lib/constants";
 import { isMissingRelation } from "@/lib/schema-errors";
+import { showcaseName, type ShowcaseEventKind } from "@/lib/showcase-events";
 import type { DateString, Role } from "@/lib/types";
 
 /**
@@ -14,9 +15,11 @@ export interface ShowcasePerson {
   username: string;
 }
 
+/** 枠 (行事 × ジャンル)。「出ない」にしたジャンルは入れない */
 export interface Showcase {
   id: string;
   genreId: number;
+  /** 「追いコン BREAK」 */
   name: string;
   /** 本番の日。コレオが練習を扱えるのはこの日まで */
   performanceDate: DateString;
@@ -106,11 +109,10 @@ export async function loadShowcases(
   const { data, error } = await supabase
     .from("showcases")
     .select(
-      "id, genre_id, name, performance_date, showcase_choreographers(user_id, profiles(username))",
+      "id, genre_id, showcase_events!inner(kind, performance_date), showcase_choreographers(user_id, profiles(username))",
     )
-    .gte("performance_date", from)
-    .order("performance_date")
-    .order("created_at");
+    .eq("skipped", false)
+    .gte("showcase_events.performance_date", from);
   if (isMissingRelation(error)) return { showcases: null, error: null };
   if (error) return { showcases: null, error };
   return {
@@ -118,21 +120,22 @@ export async function loadShowcases(
       (data ?? []) as {
         id: string;
         genre_id: number;
-        name: string;
-        performance_date: DateString;
+        showcase_events: { kind: ShowcaseEventKind; performance_date: DateString };
         showcase_choreographers:
           | { user_id: string; profiles: { username: string } | null }[]
           | null;
       }[]
-    ).map((row) => ({
-      id: row.id,
-      genreId: row.genre_id,
-      name: row.name,
-      performanceDate: row.performance_date,
-      choreographers: (row.showcase_choreographers ?? [])
-        .map((c) => ({ userId: c.user_id, username: c.profiles?.username ?? "(不明)" }))
-        .sort((a, b) => a.username.localeCompare(b.username, "ja")),
-    })),
+    )
+      .map((row) => ({
+        id: row.id,
+        genreId: row.genre_id,
+        name: showcaseName(row.showcase_events.kind, row.genre_id),
+        performanceDate: row.showcase_events.performance_date,
+        choreographers: (row.showcase_choreographers ?? [])
+          .map((c) => ({ userId: c.user_id, username: c.profiles?.username ?? "(不明)" }))
+          .sort((a, b) => a.username.localeCompare(b.username, "ja")),
+      }))
+      .sort((a, b) => a.performanceDate.localeCompare(b.performanceDate)),
     error: null,
   };
 }
