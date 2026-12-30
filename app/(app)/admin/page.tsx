@@ -5,7 +5,10 @@ import { passkeyCounts } from "@/lib/auth/passkey-admin";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { hasSupabaseEnv } from "@/lib/env";
 import { dbErrorMessage } from "@/lib/error-message";
+import { loadShowcaseEvents } from "@/lib/showcase-events";
+import { loadGenreLeads } from "@/lib/showcases";
 import { createClient } from "@/lib/supabase/server";
+import { todayInTokyo } from "@/lib/time";
 import type { Profile } from "@/lib/types";
 
 import { AdminClient, type AdminUser } from "./AdminClient";
@@ -51,7 +54,11 @@ export default async function AdminPage() {
       | "is_organizer"
     >[]
   );
-  const counts = await passkeyCounts(rows.map((row) => row.user_id), profile.user_id);
+  const [counts, genreLeads, showcaseEvents] = await Promise.all([
+    passkeyCounts(rows.map((row) => row.user_id), profile.user_id),
+    loadGenreLeads(supabase),
+    loadShowcaseEvents(supabase, todayInTokyo()),
+  ]);
   const users: AdminUser[] = rows.map((row) => ({
     userId: row.user_id,
     username: row.username,
@@ -67,7 +74,15 @@ export default async function AdminPage() {
     <AdminClient
       currentUserId={profile.user_id}
       initialUsers={users}
-      loadError={error ? dbErrorMessage("名簿を取得できませんでした", error) : null}
+      initialGenreLeads={genreLeads}
+      initialShowcaseEvents={showcaseEvents.events}
+      loadError={
+        error
+          ? dbErrorMessage("名簿を取得できませんでした", error)
+          : showcaseEvents.error
+            ? dbErrorMessage("コレオを取得できませんでした", showcaseEvents.error)
+            : null
+      }
     />
   );
 }

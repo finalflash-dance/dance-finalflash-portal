@@ -10,6 +10,7 @@ import {
 import { Segmented } from "@/components/ui";
 import { useCanWrite } from "@/lib/role";
 import { GENRE_COLORS, type GenreCode } from "@/lib/constants";
+import type { Showcase, ShowcasePerson, ShowcaseViewer } from "@/lib/showcases";
 
 /**
  * タブ② ナンバー / ジャンル練 (SPEC.md §6.3 / §6.3.1 / §6.7.12 / v1.56)
@@ -23,17 +24,27 @@ export function NumberCalendarClient({
   numbersError,
   studioGenres,
   generations,
+  viewer,
 }: {
   currentUserId: string;
   numbers: NumberSummary[];
   numbersError: string | null;
   /**
    * スタ練を立てられるジャンル (1ジャン → 2ジャン → 3ジャン。v1.33) と、
-   * それぞれの今日以降のスタ練。OB は空 (§3.6)
+   * それぞれの今日以降のスタ練。OB は空 (§3.6)。
+   * 部門長・コレオとして関わっているほかのジャンルは、うしろに member: false で並ぶ (§3.10)
    */
-  studioGenres: { id: number; code: string; practices: StudioPractice[] }[];
+  studioGenres: {
+    id: number;
+    code: string;
+    practices: StudioPractice[];
+    member?: boolean;
+    showcases?: Showcase[] | null;
+    leads?: ShowcasePerson[];
+  }[];
   /** 対象期の候補 (現役に実在する期。新しい順) */
   generations: number[];
+  viewer: ShowcaseViewer;
 }) {
   const [section, setSection] = useState<"numbers" | "studio">("numbers");
   const [genreFilter, setGenreFilter] = useState<number | null>(null);
@@ -139,6 +150,10 @@ export function NumberCalendarClient({
               practices={genre.practices}
               generations={generations}
               currentUserId={currentUserId}
+              member={genre.member}
+              showcases={genre.showcases}
+              leads={genre.leads}
+              viewer={viewer}
               // ツアーの吹き出しは最初の欄にだけ付ける
               tour={index === 0}
             />

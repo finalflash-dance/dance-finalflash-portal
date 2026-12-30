@@ -23,6 +23,7 @@ import { GroupHeader } from "@/components/ui";
 import { confirmAction } from "@/lib/confirm";
 import { formatSpanRange } from "@/lib/day-span";
 import { loadGenreAudience } from "@/lib/genre-audience";
+import { loadShowcaseChoreographers, withChoreographers } from "@/lib/showcases";
 import { memberCodeLabel, splitMemberName } from "@/lib/member-name";
 import { dbErrorMessage } from "@/lib/error-message";
 import { useCanClaimForEvent, useCanWrite, useRole } from "@/lib/role";
@@ -145,7 +146,7 @@ export function AttendanceSheet({
           : target.kind === "claim"
             ? target.usageType === "genre"
               ? target.genreId != null
-                ? await loadGenreParticipants(supabase, target.genreId, null, date)
+                ? await loadGenreClaimParticipants(supabase, target.id, target.genreId, date)
                 : { people: [] }
               : target.numberId
                 ? await loadNumberMembersById(supabase, target.numberId)
@@ -882,19 +883,55 @@ async function loadStudioParticipants(
 ): Promise<People> {
   const { data, error } = await supabase
     .from("genre_practices")
-    .select("target_generations")
+    // showcase_id は 0045 から。列を名指しすると無い DB で読めなくなるので全部読む
+    .select("*")
     .eq("id", practiceId)
     .maybeSingle();
 
   if (error || !data) {
     return { people: [], error: "スタ練の情報を取得できませんでした。" };
   }
-  return loadGenreParticipants(
+  const practice = data as { target_generations: number[] | null; showcase_id?: string | null };
+  return addChoreographers(
     supabase,
-    genreId,
-    (data as { target_generations: number[] | null }).target_generations,
-    date,
+    practice.showcase_id,
+    loadGenreParticipants(supabase, genreId, practice.target_generations, date),
   );
+}
+
+/** 空き申請のジャンル練の参加者。対象期は無く、ショーケースの枠に入っていればコレオも足す */
+async function loadGenreClaimParticipants(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  claimId: string,
+  genreId: number,
+  date: DateString,
+): Promise<People> {
+  const people = loadGenreParticipants(supabase, genreId, null, date);
+  const { data } = await supabase.from("claims").select("*").eq("id", claimId).maybeSingle();
+  return addChoreographers(
+    supabase,
+    (data as { showcase_id?: string | null } | null)?.showcase_id,
+    people,
+  );
+}
+
+/** ほかのジャンルから入ったコレオも参加者に入れる (SPEC §3.10 / v1.97) */
+async function addChoreographers(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  showcaseId: string | null | undefined,
+  audience: Promise<People>,
+): Promise<People> {
+  const [people, choreographers] = await Promise.all([
+    audience,
+    loadShowcaseChoreographers(supabase, showcaseId),
+  ]);
+  if (people.error) return people;
+  if (choreographers.error) {
+    return { people: [], error: dbErrorMessage("コレオを取得できませんでした", choreographers.error) };
+  }
+  return { people: withChoreographers(people.people, choreographers.people) };
 }
 
 /** そのジャンルを1〜3ジャンに持つ現役 (SPEC §6.4.2)。条件は lib/genre-audience.ts に1つだけ置く */

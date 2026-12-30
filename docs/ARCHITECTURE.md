@@ -111,6 +111,8 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `generation-periods`・`generation-periods/delete` | 公式練の対象期の期間の保存・削除。公開済みの練習が変わるときは対象の人に通知する |
 | `push/subscribe`・`unsubscribe` | 端末の通知登録 |
 | `cal/[token]`・`cal/regenerate` | カレンダー購読用の .ics を返す / 購読URLの作り直し |
+| `admin/genre-leads` | 3役がジャンルの部門長を付け外しする |
+| `admin/showcase-events` | 3役が行事(フレパ・大祭・クリパ・追いコン)の本番の日と、ジャンルごとのコレオを決める |
 | `sheet/schedule` | スプレッドシートが読む、ジャンルの練習日程と出欠(鍵が要る。読み取り専用) |
 | `cron/reminders` | 毎朝7時のリマインド(今日の予定・締切) |
 | `health` | 毎晩 DB を軽く叩いて、Supabase の無料枠が休止しないようにする |
@@ -133,6 +135,7 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `ClaimSheet.tsx`・`AttendanceSheet.tsx` | 空き申請の窓、出欠の窓 |
 | `RoomStatusBoard.tsx`・`ClubKeyBoard.tsx`・`RoundReportButton.tsx`・`BoardMessages.tsx`・`KeysHistory.tsx` | 鍵のボードと報告の丸いボタン、連絡欄、これまでの記録 |
 | `NotificationList.tsx`・`NumberList.tsx`・`StudioPracticeSection.tsx` | お知らせ一覧・ナンバー一覧・スタ練 |
+| `ShowcaseSection.tsx`・`MemberPicker.tsx` | ジャンルショーケースの一覧、名簿から人を選ぶ欄 |
 | `GenerationPeriods.tsx` | 公式練の対象期の期間の一覧と編集の窓(折衝の ④ 公開と管理画面で使う) |
 | `PullToRefresh.tsx`・`ServiceWorkerRegistrar.tsx` | 引っぱって更新、Service Worker の登録 |
 
@@ -146,6 +149,8 @@ Next.js の決まりで、**フォルダの並びがそのまま URL になる**
 | `auth/email.ts`・`username.ts`・`token.ts` | メールを使わないための仮メール作成、ユーザーIDの組み立て、購読URL用の乱数 |
 | `events.ts` | **自分の予定を集める中心の関数**(公式練・申請・ナンバー・スタ練・イベント・締切)。ホームと購読カレンダーの両方が使う |
 | `genre-schedule.ts`・`genre-schedule-server.ts` | 1つのジャンルの練習日程と出欠を、スプレッドシート用にまとめる(組み立て / DB からの読み出し) |
+| `showcases.ts` | ジャンルショーケースの枠・部門長・コレオの読み出しと、誰が何をできるかの判定(DB の 0045 と同じ規則) |
+| `showcase-events.ts` | 行事の順番と、コレオの再設定のリマインド(いつ・何を知らせるか)、行事の読み出し |
 | `event-display.ts` | 予定の色・短い名前・日ごとへの分け方 |
 | `ics.ts` | 予定をカレンダーアプリ用の .ics 形式に書き出す |
 | `push.ts`・`push-client.ts` | 通知を送る(サーバー)/ 端末を登録する(ブラウザ) |

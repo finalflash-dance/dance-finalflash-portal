@@ -11,6 +11,14 @@ import {
 import { hasSupabaseEnv } from "@/lib/env";
 import { hasSchemaV2 } from "@/lib/schema";
 import { isMissingRelation } from "@/lib/schema-errors";
+import {
+  isChoreographer,
+  isGenreLead,
+  loadGenreLeads,
+  loadShowcases,
+  studioGenres,
+  type ShowcaseViewer,
+} from "@/lib/showcases";
 import { createClient } from "@/lib/supabase/server";
 import { loadNumberSummaries } from "@/lib/number-summaries";
 import { normalizeTime, todayInTokyo } from "@/lib/time";
@@ -37,19 +45,36 @@ export default async function NumberTabPage() {
   const isOb = !isActiveMember(profile.role);
   const supabase = await createClient();
 
-  const { data: subgenreRows } = isOb || !(await hasSchemaV2())
-    ? { data: [] }
-    : await supabase
-        .from("user_subgenres")
-        .select("slot, genre_id")
-        .eq("user_id", profile.user_id)
-        .order("slot");
-  const studioGenreIds = isOb
+  const schemaV2 = isOb ? false : await hasSchemaV2();
+  const [{ data: subgenreRows }, showcaseResult, genreLeads] = await Promise.all([
+    schemaV2
+      ? supabase
+          .from("user_subgenres")
+          .select("slot, genre_id")
+          .eq("user_id", profile.user_id)
+          .order("slot")
+      : Promise.resolve({ data: [] }),
+    isOb ? Promise.resolve({ showcases: null, error: null }) : loadShowcases(supabase, today),
+    isOb ? Promise.resolve(null) : loadGenreLeads(supabase),
+  ]);
+  // null = 0045 を流していない DB。枠の列も読まない
+  const showcases = showcaseResult.showcases;
+  const viewer: ShowcaseViewer = {
+    userId: profile.user_id,
+    role: profile.role,
+    leadGenreIds: (genreLeads ?? [])
+      .filter((lead) => lead.userId === profile.user_id)
+      .map((lead) => lead.genreId),
+  };
+  const ownGenreIds = isOb
     ? []
     : [
         profile.main_genre_id,
         ...((subgenreRows ?? []) as { genre_id: number }[]).map((row) => row.genre_id),
       ].filter((id, index, all) => all.indexOf(id) === index);
+  const genres = isOb ? [] : studioGenres(ownGenreIds, viewer, showcases ?? []);
+  const studioGenreIds = genres.map((genre) => genre.id);
+  const showcaseColumn = showcases ? ", showcase_id" : "";
 
   const [numbersResult, practicesResult, genreClaimsResult, generationsResult] =
     await Promise.all([
@@ -59,7 +84,7 @@ export default async function NumberTabPage() {
         : supabase
             .from("genre_practices")
             .select(
-              "id, genre_id, date, start_time, end_time, place, note, target_generations, created_by, profiles(username)",
+              `id, genre_id, date, start_time, end_time, place, note, target_generations, created_by, profiles(username)${showcaseColumn}`,
             )
             .in("genre_id", studioGenreIds)
             .gte("date", today)
@@ -69,7 +94,7 @@ export default async function NumberTabPage() {
         : supabase
             .from("claims")
             .select(
-              "id, genre_id, user_id, start_time, end_time, purpose, profiles(username), slots!inner(date, published, rooms(name))",
+              `id, genre_id, user_id, start_time, end_time, purpose, profiles(username), slots!inner(date, published, rooms(name))${showcaseColumn}`,
             )
             .eq("usage_type", "genre")
             .in("genre_id", studioGenreIds)
@@ -107,6 +132,7 @@ export default async function NumberTabPage() {
         target_generations: number[] | null;
         created_by: string;
         profiles: { username: string } | null;
+        showcase_id?: string | null;
       }[]
     ).map((row) => ({
       genreId: row.genre_id,
@@ -121,6 +147,7 @@ export default async function NumberTabPage() {
         createdBy: row.created_by,
         createdByName: row.profiles?.username ?? "(不明)",
         source: "studio" as const,
+        showcaseId: row.showcase_id ?? null,
       },
     })),
     ...(!genreClaimsResult.error
@@ -134,6 +161,7 @@ export default async function NumberTabPage() {
             purpose: string | null;
             profiles: { username: string } | null;
             slots: { date: string; rooms: { name: string } | null } | null;
+            showcase_id?: string | null;
           }[]
         )
           .filter((row) => row.genre_id !== null && row.slots !== null)
@@ -150,6 +178,7 @@ export default async function NumberTabPage() {
               createdBy: row.user_id,
               createdByName: row.profiles?.username ?? "(不明)",
               source: "claim" as const,
+              showcaseId: row.showcase_id ?? null,
             },
           }))
       : []),
@@ -159,7 +188,28 @@ export default async function NumberTabPage() {
     genreClaimsResult.error && !isMissingRelation(genreClaimsResult.error)
       ? genreClaimsResult.error
       : null;
-  const loadError = practicesResult.error ?? genreClaimsError;
+  const loadError = practicesResult.error ?? genreClaimsError ?? showcaseResult.error;
+
+  /** ほかのジャンルのコレオには、自分が入っている枠だけを出す。部門長には全部 */
+  const sections = genres.map(({ id, member }) => {
+    const all = member || isGenreLead(viewer, id);
+    const shown = (showcases ?? []).filter(
+      (s) => s.genreId === id && (all || isChoreographer(s, profile.user_id)),
+    );
+    const shownIds = new Set(shown.map((s) => s.id));
+    return {
+      id,
+      member,
+      code: GENRE_BY_ID.get(id)?.code ?? "?",
+      showcases: showcases ? shown : null,
+      leads: (genreLeads ?? []).filter((lead) => lead.genreId === id),
+      practices: practiceRows
+        .filter((row) => row.genreId === id)
+        .map((row) => row.practice)
+        .filter((practice) => all || (practice.showcaseId && shownIds.has(practice.showcaseId)))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
+    };
+  });
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 py-3">
@@ -177,15 +227,9 @@ export default async function NumberTabPage() {
         currentUserId={profile.user_id}
         numbers={numbers}
         numbersError={numbersResult.error}
-        studioGenres={studioGenreIds.map((id) => ({
-          id,
-          code: GENRE_BY_ID.get(id)?.code ?? "?",
-          practices: practiceRows
-            .filter((row) => row.genreId === id)
-            .map((row) => row.practice)
-            .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
-        }))}
+        studioGenres={sections}
         generations={generations}
+        viewer={viewer}
       />
     </main>
   );

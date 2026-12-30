@@ -19,6 +19,9 @@ export type AdminAction =
   | "restore_member" // 現役へ復帰 (§3.6)
   | "reset_password" // 仮パスワード再設定 (§3.5)
   | "delete_user" // アカウント削除
+  | "update_genre_lead" // 部門長の付け外し (§3.10 / v1.97)
+  | "update_choreographer" // コレオの付け外し (§3.10 / v1.97)
+  | "update_showcase_event" // 行事の登録・日付・「出ない」・削除 (§3.10 / v1.97)
   | "update_passphrase"; // 合言葉変更 (§3.5)
 
 /**

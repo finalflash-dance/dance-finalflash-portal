@@ -9,6 +9,7 @@ import {
   type DeadlineRow,
 } from "@/lib/reminders";
 import { hasSchemaV2 } from "@/lib/schema";
+import { CHOREO_SETTINGS_PATH, buildChoreoNotification, choreoReminder, loadShowcaseEvents } from "@/lib/showcase-events";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, isValidDateString, todayInTokyo } from "@/lib/time";
 import type { Profile } from "@/lib/types";
@@ -19,6 +20,7 @@ import type { Profile } from "@/lib/types";
  * 毎朝 7:00 (JST) に Vercel Cron から呼ばれ、
  *   1. 今日予定がある人に「今日の予定」
  *   2. 現役全員に「今日締切」と、大事な締切の「1週間後に締切」
+ *   3. 3役に、コレオの再設定 (前の行事の翌朝から7日ごと。§3.10 / v1.97)
  * を送る。
  *
  * **「今日の予定」は通知を受け取る設定の端末を持つ人だけ計算する。**
@@ -145,6 +147,29 @@ export async function GET(request: Request) {
     }
   }
 
+  // ---- 3. コレオの再設定 ----
+  // 読めなくても、もう送った予定と締切を失敗にしない (Cron の再実行で二重に届くため)
+  const { events: showcaseEvents, error: showcaseError } = await loadShowcaseEvents(admin, today);
+  if (showcaseError) {
+    console.error("[reminders] 行事を読めませんでした", showcaseError);
+    failures.push(`コレオ: ${showcaseError.message}`);
+  }
+  const choreoMessage = buildChoreoNotification(showcaseEvents ?? [], today);
+  let choreoSent = 0;
+  if (!dry && choreoMessage) {
+    const { data, error } = await admin.from("profiles").select("user_id").eq("role", "admin");
+    if (error) {
+      failures.push(`コレオ: ${error.message}`);
+    } else {
+      const result = await sendPush({
+        category: "deadline",
+        userIds: ((data ?? []) as { user_id: string }[]).map((row) => row.user_id),
+        payload: { ...choreoMessage, url: CHOREO_SETTINGS_PATH },
+      });
+      choreoSent = result.sent;
+    }
+  }
+
   if (failures.length > 0) {
     console.error("[reminders] 一部の人の予定を引けませんでした", failures);
   }
@@ -155,6 +180,11 @@ export async function GET(request: Request) {
     dry,
     today: { users: todayUsers, sent: todaySent, failed: failures.length },
     deadlines: { count: deadlineMessages.length, sent: deadlineSent },
+    choreographers: {
+      pending: choreoReminder(showcaseEvents ?? [], today)?.genreIds.length ?? 0,
+      due: choreoMessage !== null,
+      sent: choreoSent,
+    },
   });
 }
 

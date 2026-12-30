@@ -20,7 +20,8 @@ type Filter = (row: Record<string, unknown>) => boolean;
  */
 function builder(table: string, single = false, filters: Filter[] = [], write = false): unknown {
   const result = (): Result => {
-    if (write) return { data: single ? null : [], error: null, count: 0 };
+    // 書いた行を返してもらって0件かどうかを見る所があるので、1行だけ返す
+    if (write) return { data: single ? { id: "demo" } : [{ id: "demo" }], error: null, count: 1 };
     const rows = demoRows(table).filter((row) => filters.every((f) => f(row)));
     return { data: single ? (rows[0] ?? null) : rows, error: null, count: rows.length };
   };

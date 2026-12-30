@@ -34,9 +34,16 @@ import {
   GENRE_COLORS,
 } from "@/lib/constants";
 import { dbErrorMessage } from "@/lib/error-message";
-import { useCanClaimForEvent } from "@/lib/role";
+import { useCanClaimForEvent, useRole } from "@/lib/role";
 import { useRoomById } from "@/lib/rooms";
 import { isMissingRelation } from "@/lib/schema-errors";
+import {
+  canEditShowcasePractice,
+  isChoreographer,
+  loadGenreLeads,
+  loadShowcases,
+  type Showcase,
+} from "@/lib/showcases";
 import { createClient } from "@/lib/supabase/client";
 import {
   CLAIM_STEP_MINUTES,
@@ -229,7 +236,56 @@ export function ClaimSheet({
     };
   }, [currentUserId, myGenres, myNumbers]);
 
-  const resolvedGenres = myGenres ?? fetchedGenres;
+  // 自分が扱えるショーケースの枠 (SPEC §3.10 / v1.97)。0045 の無い DB・読めないときは出さない
+  const role = useRole();
+  const [showcases, setShowcases] = useState<Showcase[]>([]);
+  /** コレオ・部門長として関わっているジャンル。自分のジャンルでなくても選べるようにする */
+  const [involvedGenreIds, setInvolvedGenreIds] = useState<number[]>([]);
+  const [selectedShowcaseId, setSelectedShowcaseId] = useState<string | null>(null);
+  useEffect(() => {
+    if (numberOnly) return;
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      // 本番より後の練習は枠に入れない
+      const [loaded, leads] = await Promise.all([
+        loadShowcases(supabase, date),
+        loadGenreLeads(supabase),
+      ]);
+      if (cancelled) return;
+      const viewer = {
+        userId: currentUserId,
+        role,
+        leadGenreIds: (leads ?? [])
+          .filter((lead) => lead.userId === currentUserId)
+          .map((lead) => lead.genreId),
+      };
+      const editable = (loaded.showcases ?? []).filter((s) =>
+        canEditShowcasePractice(viewer, s, todayInTokyo()),
+      );
+      setShowcases(editable);
+      // 3役はどの枠も扱えるので、扱える枠の全部でなく、自分が関わっているものだけにする
+      setInvolvedGenreIds(
+        editable
+          .filter((s) => isChoreographer(s, currentUserId) || viewer.leadGenreIds.includes(s.genreId))
+          .map((s) => s.genreId),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, date, numberOnly, role]);
+
+  const ownGenres = myGenres ?? fetchedGenres;
+  // ほかのジャンルのコレオ・部門長なら、そのジャンルも選べるようにする (枠に入れる申請だけ)
+  const resolvedGenres = useMemo(() => {
+    const list = [...ownGenres];
+    for (const id of involvedGenreIds) {
+      const def = GENRE_BY_ID.get(id);
+      if (def && !list.some((g) => g.id === def.id)) list.push({ id: def.id, code: def.code });
+    }
+    return list;
+  }, [ownGenres, involvedGenreIds]);
   const resolvedNumbers = myNumbers ?? fetchedNumbers;
 
   const [selectedGenreId, setSelectedGenreId] = useState<number | null>(
@@ -316,6 +372,14 @@ export function ClaimSheet({
   );
   const validation = !timeValidation.ok ? timeValidation : targetValidation;
 
+  // 選んだジャンルの枠。ほかのジャンルでは「なし」を選べないので、先頭の枠にする
+  const showcaseOptions =
+    usageType === "genre" ? showcases.filter((s) => s.genreId === selectedGenreId) : [];
+  const ownGenre = ownGenres.some((g) => g.id === selectedGenreId);
+  const showcase =
+    showcaseOptions.find((s) => s.id === selectedShowcaseId) ??
+    (ownGenre ? null : (showcaseOptions[0] ?? null));
+
   const selectedGenre = resolvedGenres.find((g) => g.id === selectedGenreId);
   const selectedNumber = resolvedNumbers.find((n) => n.id === selectedNumberId);
   const targetLabel =
@@ -358,11 +422,12 @@ export function ClaimSheet({
       genre_id: usageType === "genre" ? selectedGenreId : null,
       number_id: usageType === "number" ? selectedNumberId : null,
       purpose: trimmedPurpose,
+      ...(showcase ? { showcase_id: showcase.id } : {}),
     });
 
     // マイグレーション 0034 未適用の環境でも動作させるフォールバック。
     // ナンバー名は平文メモに入れない (非参加者にも見える旧列のため)。
-    if (insertError && isMissingRelation(insertError) && !isEventClaim(usageType)) {
+    if (insertError && isMissingRelation(insertError) && !isEventClaim(usageType) && !showcase) {
       const fallbackPurpose =
         usageType === "genre"
           ? trimmedPurpose
@@ -439,6 +504,7 @@ export function ClaimSheet({
                 value={`${formatDateLabel(date)} ${formatTimeRange(startTime, endTime)}`}
               />
               <Row label="用途" value={targetLabel} />
+              {showcase ? <Row label="枠" value={showcase.name} /> : null}
               {purpose.trim() ? (
                 <Row label="メモ" value={purpose.trim()} />
               ) : null}
@@ -579,6 +645,34 @@ export function ClaimSheet({
                         })}
                       </div>
                     )}
+                    {showcaseOptions.length > 0 ? (
+                      <div role="group" aria-label="ショーケース" className="mt-3">
+                        <span className="block text-[15px] font-medium">ショーケース</span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {[
+                            ...(ownGenre ? [{ id: null, name: "なし" }] : []),
+                            ...showcaseOptions.map((s) => ({ id: s.id as string | null, name: s.name })),
+                          ].map((option) => {
+                            const selected = (showcase?.id ?? null) === option.id;
+                            return (
+                              <button
+                                key={option.id ?? "none"}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setSelectedShowcaseId(option.id)}
+                                className={`min-h-[36px] rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                                  selected
+                                    ? "bg-[var(--tint-solid)] text-white"
+                                    : "border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)]"
+                                }`}
+                              >
+                                {option.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div>

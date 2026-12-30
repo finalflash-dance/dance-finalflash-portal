@@ -178,9 +178,14 @@ export function normalizeDateInput(value: string): string {
 
 /** JST の今日を 'YYYY-MM-DD' で返す */
 export function todayInTokyo(): DateString {
+  return formatAsTokyoDate(new Date());
+}
+
+/** timestamptz (ISO文字列) や Date の、JST での日付 */
+export function formatAsTokyoDate(value: string | Date): DateString {
   // en-CA ロケールは 'YYYY-MM-DD' 形式を返す
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE }).format(
-    new Date(),
+    typeof value === "string" ? new Date(value) : value,
   );
 }
 
