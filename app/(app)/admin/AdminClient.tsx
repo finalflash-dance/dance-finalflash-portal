@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { GenreLeadsSection } from "./GenreLeadsSection";
-import { ShowcaseEventsSection } from "./ShowcaseEventsSection";
+import { ShowcaseRolesSection } from "./ShowcaseRolesSection";
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
 import { FilterMenu } from "@/components/FilterMenu";
@@ -186,23 +185,11 @@ export function AdminClient({
         }
       />
 
-      {initialGenreLeads ? (
-        <GenreLeadsSection
-          initialLeads={initialGenreLeads}
-          users={users}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      ) : null}
-
-      {initialShowcaseEvents ? (
-        <ShowcaseEventsSection
-          initialEvents={initialShowcaseEvents}
-          users={users}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      ) : null}
+      <ShowcaseRolesSection
+        initialLeads={initialGenreLeads}
+        initialEvents={initialShowcaseEvents}
+        users={users}
+      />
 
       <section className="space-y-3" data-tour="admin-users">
         <h2 className="text-[17px] font-semibold">
