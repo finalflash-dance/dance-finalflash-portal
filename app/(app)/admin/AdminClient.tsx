@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { ShowcaseRolesSection } from "./ShowcaseRolesSection";
 import { PasskeyRecoveryControl } from "./PasskeyRecoveryControl";
 
 import { FilterMenu } from "@/components/FilterMenu";
@@ -17,6 +18,8 @@ import {
   roleLabel,
 } from "@/lib/constants";
 import { changedFields } from "@/lib/profile-patch";
+import type { ShowcaseEvent } from "@/lib/showcase-events";
+import type { GenreLead } from "@/lib/showcases";
 import type { Role } from "@/lib/types";
 
 /**
@@ -59,10 +62,16 @@ const ENROLLMENT_LABELS: Record<Enrollment, string> = {
 export function AdminClient({
   currentUserId,
   initialUsers,
+  initialGenreLeads = null,
+  initialShowcaseEvents = null,
   loadError,
 }: {
   currentUserId: string;
   initialUsers: AdminUser[];
+  /** 部門長 (SPEC §3.10)。null = 0045 の表が無い DB で、欄を出さない */
+  initialGenreLeads?: GenreLead[] | null;
+  /** 行事とコレオ (SPEC §3.10)。null = 0045 の表が無い DB で、欄を出さない */
+  initialShowcaseEvents?: ShowcaseEvent[] | null;
   loadError: string | null;
 }) {
   const [users, setUsers] = useState(initialUsers);
@@ -174,6 +183,12 @@ export function AdminClient({
             ),
           )
         }
+      />
+
+      <ShowcaseRolesSection
+        initialLeads={initialGenreLeads}
+        initialEvents={initialShowcaseEvents}
+        users={users}
       />
 
       <section className="space-y-3" data-tour="admin-users">
